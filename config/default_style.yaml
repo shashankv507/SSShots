@@ -41,10 +41,14 @@ tour:                     # Zoom & Pan Detail Tour
   n_details: 3
   min_native_ratio: 0.8   # crop must have >= 80% of output pixels (no visible upscaling)
   max_iou: 0.25
+  max_overlap_small: 0.4  # overlap / smaller box: no detail nested inside another
+  detector_bonus: 0.4     # score bonus for boxes around a detected object (building, boat, ...)
+  subject_bonus: 1.0      # bonus for people and animals (labels: tour.subject_labels)
   dwell_s: 2.5
   reveal_s: 3.5
   max_pan_speed: 0.15     # screen widths per second
-  reveal_mode: crop       # crop | blurfill
+  reveal_mode: auto       # crop | blurfill | auto (blurfill when a crop would hide >25% of the photo)
+  auto_crop_min_area: 0.75
   establishing_s: 0.0
 
 montage:                  # Smart Mixed Montage

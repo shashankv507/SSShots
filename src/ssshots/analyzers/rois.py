@@ -30,7 +30,7 @@ from . import vision_models as vm
 log = logging.getLogger(__name__)
 
 ANALYZER = "roi_candidates"
-VERSION = 3  # 2: larger scales (12 MP only allows ~2.6x zoom at 1080p); 3: k_eff for every candidate
+VERSION = 4  # 2: larger scales; 3: k_eff for every candidate; 4: de-duplicated candidates
 WORK = 1536  # long side of the working image for candidate search
 SCALES = (0.18, 0.25, 0.33, 0.45, 0.55, 0.65)  # candidate width / largest fitting view; budget picks
 PER_SCALE = 12
@@ -215,6 +215,15 @@ def compute_candidates(photos: list[tuple[Asset, Path]], cache: AnalyzerCache, a
                     cands[a.id] += extra
         except Exception as e:  # noqa: BLE001 - detection is an enhancement, not a requirement
             log.warning("Florence-2 unavailable (%s); using window/saliency candidates only", e)
+
+    for a, _m in todo:  # several saliency peaks near an edge can shift to the very same box
+        unique: list[dict] = []
+        for c in cands[a.id]:
+            if all(iou(c["box"], u["box"]) < 0.85 for u in unique):
+                unique.append(c)
+            elif c.get("label"):  # keep a detector label on the surviving near-twin
+                next(u for u in unique if iou(c["box"], u["box"]) >= 0.85).setdefault("label", c["label"])
+        cands[a.id] = unique
 
     with gpu_model("clip-vit-b32", lambda d: vm.load_clip(d, cache.root)) as (clip, _):
         for a, _m in todo:

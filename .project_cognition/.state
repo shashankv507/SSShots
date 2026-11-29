@@ -1,1 +1,1 @@
-{ "phase": "implementation", "command": "phase-3", "note": "PLAN_001 Phase 3 built; G1 needs samples, G2 needs a visual check on a real photo", "timestamp": "2026-11-29T19:40:00+05:30" }
+{ "phase": "validation", "command": "samples", "note": "G1: labels.yaml awaiting user corrections (photos only; videos still needed). G2: user to watch samples tour for pacing/judder", "timestamp": "2026-11-29T21:10:00+05:30" }

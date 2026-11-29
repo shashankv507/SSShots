@@ -39,6 +39,7 @@ class PhotoTour:
     details: list[dict]
     rejected: list[dict] = field(default_factory=list)
     rank: float = 0.0
+    mode: str = "fill"
 
 
 # --- selection ----------------------------------------------------------------------
@@ -69,7 +70,11 @@ def select_details(asset: Asset, cands: list[dict], master_w: int, out_w: int, a
         pool = [dict(c) for c in cands if c.get("k_eff")]
         metrics = {k: _z([c.get(k, 0.0) for c in pool]) for k in tp.weights}
         for i, c in enumerate(pool):
-            c["score"] = round(sum(tp.weights[k] * metrics[k][i] for k in tp.weights), 4)
+            bonus = 0.0
+            if c["source"] == "florence":  # a detected object is worth a visit; a person or animal even more
+                is_subject = str(c.get("label", "")).lower() in {s.lower() for s in tp.subject_labels}
+                bonus = tp.subject_bonus if is_subject else tp.detector_bonus
+            c["score"] = round(sum(tp.weights[k] * metrics[k][i] for k in tp.weights) + bonus, 4)
         pool.sort(key=lambda c: (-c["score"], c["box"]))
 
     selected: list[dict] = []
@@ -77,6 +82,16 @@ def select_details(asset: Asset, cands: list[dict], master_w: int, out_w: int, a
     for c in pool:
         x0, y0, x1, y1 = c["box"]
         bw = x1 - x0
+        # A *detected* subject smaller than the pixel budget allows is not dropped: the view grows around it
+        # (same centre, less zoom); small subjects such as a person or a bird are often the best details.
+        # Generic windows are not grown: their scores describe the small crop, and larger windows exist anyway.
+        min_bw = tp.min_native_ratio * out_w * c["k_eff"] / m_per_src
+        if bw < min_bw and c["source"] == "florence":
+            grown = roi_an.shape_box((x0 + x1) / 2, (y0 + y1) / 2, min_bw * 1.001, aspect, img_w, img_h)
+            if grown:
+                c["box"], c["grown_from"] = list(grown), round(bw, 1)
+                x0, y0, x1, y1 = c["box"]
+                bw = x1 - x0
         c["r_eff"] = round(bw * m_per_src / c["k_eff"] / out_w, 3)
         c["zoom"] = round(fit_w / bw, 2)
         reason = None
@@ -85,7 +100,8 @@ def select_details(asset: Asset, cands: list[dict], master_w: int, out_w: int, a
                 reason = "low_resolution"
             elif c["zoom"] < tp.min_zoom:
                 reason = "too_wide"
-            elif any(roi_an.iou(c["box"], s["box"]) >= tp.max_iou for s in selected):
+            elif any(roi_an.iou(c["box"], s["box"]) >= tp.max_iou
+                     or _overlap_small(c["box"], s["box"]) >= tp.max_overlap_small for s in selected):
                 reason = "overlaps"
             elif any(math.dist(_centre(c), _centre(s)) < tp.min_center_dist * diag for s in selected):
                 reason = "too_close"
@@ -95,6 +111,14 @@ def select_details(asset: Asset, cands: list[dict], master_w: int, out_w: int, a
         else:
             rejected.append({**c, "reason": reason or "not_needed"})
     return selected, rejected
+
+
+def _overlap_small(a, b) -> float:
+    """Intersection over the smaller box: 1.0 when one view sits entirely inside the other."""
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    small = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+    return ix * iy / small if small > 0 else 0.0
 
 
 def _centre(c: dict) -> tuple[float, float]:
@@ -186,6 +210,16 @@ def build_camera(asset: Asset, details: list[dict], full: View, aspect: float, m
 
 
 # --- photo choice + plan ---------------------------------------------------------------------
+def _reveal_mode(a: Asset, aspect: float, tp: TourParams) -> str:
+    """\"fill\" (crop to the output aspect) or \"blurfill\" (whole photo over a blurred background)."""
+    if tp.reveal_mode != "auto":
+        return "blurfill" if tp.reveal_mode == "blurfill" else "fill"
+    w, h = float(a.width), float(a.height)
+    crop_w = min(w, h * aspect)
+    kept = crop_w * (crop_w / aspect) / (w * h)  # share of the photo a full-aspect crop shows
+    return "fill" if kept >= tp.auto_crop_min_area else "blurfill"
+
+
 def _match(index: MediaIndex, names: list[str]) -> list[Asset]:
     out = []
     for n in names:
@@ -205,7 +239,6 @@ def plan_detail_tour(ws: Workspace, style: StyleConfig, overrides: Overrides | N
     index = MediaIndex.model_validate(read_json(ws.assets_path))
     out_w, out_h = style.output_size()
     aspect = out_w / out_h
-    mode = "blurfill" if tp.reveal_mode == "blurfill" else "fill"
     cache = ws.cache()
 
     if photos:
@@ -227,13 +260,14 @@ def plan_detail_tour(ws: Workspace, style: StyleConfig, overrides: Overrides | N
                                       use_florence=tp.use_florence, retention=tp.effective_retention, progress=progress)
     tours: list[PhotoTour] = []
     for a in chosen:
+        mode = _reveal_mode(a, aspect, tp)
         with Image.open(masters[a.id]) as im:
             master_w = im.width
         sel, rej = select_details(a, cands[a.id], master_w, out_w, aspect, tp, overrides.rois_for(a))
         _write_rois(ws, a, sel, rej)
         if len(sel) >= 2:
             rank = sum(d.get("interest", 0) + d.get("aesthetic", 0) for d in sel) / len(sel)
-            tours.append(PhotoTour(a, sel, rej, rank))
+            tours.append(PhotoTour(a, sel, rej, rank, mode))
     if photos:
         order = {a.id: i for i, a in enumerate(chosen)}
         tours.sort(key=lambda t: order[t.asset.id])
@@ -248,6 +282,7 @@ def plan_detail_tour(ws: Workspace, style: StyleConfig, overrides: Overrides | N
     start = 0
     xfade = round(tp.crossfade_s * style.fps)
     for i, t in enumerate(tours):
+        mode = t.mode
         full = full_view(t.asset, aspect, mode, t.details)
         ordered = order_details(t.details, full, tp.rho)
         item_id = f"tour-{i}"

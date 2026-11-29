@@ -28,3 +28,15 @@
 - Findings: a 12 MP photo only allows ~2.6x zoom at 1080p (budget is real); k_eff must be checked for every candidate (top-N by detail density excluded the only usable large crops); a popping test must isolate the level switch (eps 1e-4), or zoom change masks it
 - Defaults changed: max_pan_speed 0.25 view-widths/s (0.15 made moves ~13 s), rho 1.2, CLIP B-32
 - G2 open item: visual judder check on a real high-res photo
+
+<!-- 2026-11-29T21:10:00+05:30 [validation] [samples] First real sample set: 30 Sony A7C II JPEGs (33 MP), no videos -->
+- analyze: 30 photos in ~5 s; 29 keep, 1 blurry (DSC06572, sharp 10.6 vs 110-7000 others). Times exif+offset on all.
+- Possible missed burst: DSC06203/06204 (1 s apart) at pHash distance 12 vs threshold 6; next-closest different scenes are 18 and minutes apart -> candidate for `quality.dup_phash_max_distance` ~12-14 once labels confirm.
+- samples/labels.yaml written (pre-filled predictions); awaiting user corrections for G1.
+- Detail Tour on real photos exposed four selection flaws, all fixed with tests:
+  1. small detected subjects (a person, 5.6x) failed the budget and were dropped -> detector boxes now grow to the budget around the subject
+  2. CLIP prompts lacked travel scenery (canal bridge scored low) -> added bridge/river/village/temple/people/boat/waterfall/bird (prompts v2)
+  3. a detail nested inside another passed IoU (0.18) -> also reject on intersection/smaller-box >= 0.4
+  4. the photo's real subject (person on rock) lost to foliage texture -> subject bonus 1.0 for people/animals, 0.4 other detections; and reveal_mode auto (whole photo + blurred background when a crop would hide >25%, e.g. portrait photo in 16:9)
+- Result: DSC06179 tour = village -> houses/boulders -> person -> full reveal; 44.7 s, min 0.80 px/px, 1080p render 59 s. Pacing (10-20 s moves at 0.25 view-widths/s) needs the user's judgement.
+- Also: duplicate candidates (saliency peaks clamped to one edge box) de-duplicated (rois v4).

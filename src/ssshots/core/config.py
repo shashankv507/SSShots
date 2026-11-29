@@ -55,7 +55,12 @@ class TourParams(_Strict):
     effective_retention: float = 0.8  # detail energy kept by a down/up-scale to count as "no real detail"
     min_zoom: float = 1.4  # a detail must be at least this much tighter than the full view
     max_iou: float = 0.25
-    min_center_dist: float = 0.12  # fraction of the image diagonal between detail centres
+    max_overlap_small: float = 0.4  # intersection / smaller box: stops a detail nesting inside another
+    min_center_dist: float = 0.12
+    detector_bonus: float = 0.4  # added to the score of boxes Florence-2 found an object in
+    subject_bonus: float = 1.0  # instead, for living subjects (people, animals): usually the point of the photo
+    subject_labels: list[str] = ["person", "man", "woman", "boy", "girl", "child", "human face", "people", "dog",
+                                 "cat", "bird", "animal", "cow", "horse", "monkey", "goat", "elephant", "penguin"]  # fraction of the image diagonal between detail centres
     dwell_s: float = 2.5
     drift: float = 0.06  # push-in during a dwell (fraction of view width)
     reveal_s: float = 3.5  # minimum; the speed limits may lengthen it
@@ -64,7 +69,8 @@ class TourParams(_Strict):
     max_pan_speed: float = 0.25  # view widths per second (judder limit at 30 fps)
     max_zoom_rate: float = 0.5  # |d ln(view width)| per second
     rho: float = 1.2  # van Wijk-Nuij zoom-out amount (1.42 = paper default; lower = flatter)
-    reveal_mode: Literal["crop", "blurfill"] = "crop"
+    reveal_mode: Literal["crop", "blurfill", "auto"] = "auto"  # auto: blurfill if a crop would hide too much
+    auto_crop_min_area: float = 0.75  # auto mode crops only if the output-aspect crop keeps this much of the photo
     establishing_s: float = 0.0
     crossfade_s: float = 0.8
     use_florence: bool = True  # Florence-2 object boxes as extra detail candidates

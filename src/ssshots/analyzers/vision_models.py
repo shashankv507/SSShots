@@ -26,12 +26,15 @@ POSITIVE = [
     "a close-up photo of intricate details", "an ornate carving", "a colourful textile pattern",
     "street food close-up", "a hand-painted sign with lettering", "a person's face", "an interesting architectural detail",
     "a weathered texture full of character", "a small animal", "flowers", "a decorated doorway", "a statue",
+    # travel scenery (added after the first real sample set: a canal bridge scored low)
+    "a bridge over a river", "a winding river or canal", "a village with houses", "a temple or church",
+    "people sitting or walking", "a boat", "a waterfall", "a bird",
 ]
 NEGATIVE = [
     "a blank wall", "empty sky", "a plain floor", "a blurry photo", "an empty road", "a plain water surface",
     "a dark shadow", "a cropped piece of nothing in particular",
 ]
-PROMPTS_VERSION = 1
+PROMPTS_VERSION = 2
 
 
 # --- Florence-2 -------------------------------------------------------------------

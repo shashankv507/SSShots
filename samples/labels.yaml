@@ -1,0 +1,37 @@
+# Quality labels for `ssshots eval quality`.
+# One line per file: keep | reject | reject:<reason>
+# Reasons: blurry, too_shaky, pocket, duplicate_of, low_resolution, too_short, overexposed, underexposed
+# Pre-filled from the pipeline's current predictions: fix the ones you disagree with,
+# then delete the `# predicted` comments if you like. Lines you leave unchanged count as agreement.
+
+assets:
+  "DSC06102.JPG": keep   # predicted
+  "DSC06103.JPG": keep   # predicted
+  "DSC06105.JPG": keep   # predicted
+  "DSC06107.JPG": keep   # predicted
+  "DSC06110.JPG": keep   # predicted
+  "DSC06113.JPG": keep   # predicted
+  "DSC06143.JPG": keep   # predicted
+  "DSC06144.JPG": keep   # predicted
+  "DSC06145.JPG": keep   # predicted
+  "DSC06179.JPG": keep   # predicted
+  "DSC06189.JPG": keep   # predicted
+  "DSC06196.JPG": keep   # predicted
+  "DSC06198.JPG": keep   # predicted
+  "DSC06203.JPG": keep   # predicted
+  "DSC06204.JPG": keep   # predicted
+  "DSC06205.JPG": keep   # predicted
+  "DSC06267.JPG": keep   # predicted
+  "DSC06290.JPG": keep   # predicted
+  "DSC06318.JPG": keep   # predicted
+  "DSC06332.JPG": keep   # predicted
+  "DSC06339.JPG": keep   # predicted
+  "DSC06415.JPG": keep   # predicted
+  "DSC06490.JPG": keep   # predicted
+  "DSC06500.JPG": keep   # predicted
+  "DSC06548.JPG": keep   # predicted
+  "DSC06562.JPG": keep   # predicted
+  "DSC06572.JPG": reject:blurry   # predicted
+  "DSC06577.JPG": keep   # predicted
+  "DSC06593.JPG": keep   # predicted
+  "DSC06598.JPG": keep   # predicted

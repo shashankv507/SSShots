@@ -15,6 +15,7 @@ from ssshots.core.schema import Asset, CameraKey, MediaKind
 from ssshots.core.tools import require_tool
 from ssshots.renderers import camera as cm
 from ssshots.renderers.frames import PhotoFrameRenderer
+from ssshots.analyzers.rois import iou as roi_iou
 from ssshots.streams import detail_tour as dt
 
 ID = "ab" * 16
@@ -236,3 +237,39 @@ def test_two_photo_tour_crossfades(analyzed, tmp_path):
     out = tmp_path / "two.mp4"
     render_plan(ws, plan, out, height=180)
     assert int(ffprobe_json(out)["streams"][0]["nb_frames"]) == plan.duration_f
+
+
+# --- lessons from the first real sample set ----------------------------------------------
+def test_small_subject_grows_to_budget_instead_of_being_dropped():
+    a, tp = _asset(), TourParams()
+    person = {**_cand(3000, 3000, 400, 1.0), "source": "florence", "label": "person"}  # far too small to zoom into
+    sel, _ = dt.select_details(a, [person, _cand(100, 100, 2000, 0.1)], 6000, 1920, 16 / 9, tp)
+    grown = next(s for s in sel if s.get("label") == "person")
+    assert grown["grown_from"] == 400 and grown["r_eff"] >= tp.min_native_ratio
+    cx, cy = dt._centre(grown)
+    assert (cx, cy) == pytest.approx((3200, 3000 + 400 / (16 / 9) / 2), abs=1)  # still centred on the subject
+
+
+def test_nested_detail_is_rejected():
+    a, tp = _asset(), TourParams()
+    big, inner = _cand(0, 0, 4000, 2.0), _cand(200, 200, 1800, 1.0)  # 1.5x zoom, and a 3.3x detail inside it
+    # IoU is only 0.20 (passes max_iou 0.25), but the inner view lies 100% inside: only overlap/smaller catches it
+    assert roi_iou(big["box"], inner["box"]) < TourParams().max_iou
+    sel, rej = dt.select_details(a, [big, inner], 6000, 1920, 16 / 9, tp)
+    assert len(sel) == 1 and rej[0]["reason"] == "overlaps"
+
+
+def test_detected_person_with_average_scores_makes_the_tour():
+    """Texture windows score high on detail; a person often doesn't. With average metrics, the subject
+    bonus must still get the person into a 2-detail tour ahead of four better-textured windows."""
+    a, tp = _asset(), TourParams(n_details=2)
+    slots = [(x, y) for y in (0, 1300, 2600) for x in (0, 2000, 4000)]  # 3x3 grid of non-overlapping 1950 px views
+    texture = [_cand(*slots[i], 1950, v) for i, v in enumerate([1.0, 0.8, 0.6, 0.4, 0.2, 0.0])]
+    person = {**_cand(*slots[7], 1950, 0.5), "source": "florence", "label": "man"}
+    sel, _ = dt.select_details(a, [*texture, person], 6000, 1920, 16 / 9, tp)
+    assert "man" in [s.get("label") for s in sel]
+
+
+@pytest.mark.parametrize("w, h, expected", [(6000, 4000, "fill"), (4000, 3000, "fill"), (4000, 6000, "blurfill")])
+def test_auto_reveal_mode(w, h, expected):
+    assert dt._reveal_mode(_asset(w, h), 16 / 9, TourParams()) == expected
