@@ -1,11 +1,11 @@
 ---
 active_plan: plan_002
 updated: 2026-11-29
-state: plan-002-ui-3-built
+state: plan-002-ui-4-built
 ---
 # Architecture: Current State
 
-**Status:** PLAN_001 (MVP) built; PLAN_002 UI-1 (foundation: `ssshots ui`, jobs, run records, Runs/Media/Decisions/Outputs/Status) built; UI-2 Tour Studio built; UI-3 Tune built. Next: UI-4 Montage timeline + render comparison.
+**Status:** PLAN_001 (MVP) built; PLAN_002 UI-1 (foundation: `ssshots ui`, jobs, run records, Runs/Media/Decisions/Outputs/Status) built; UI-1..UI-4 built (runs, media, Tour Studio, Tune, Timeline + render comparison). PLAN_002 complete pending user review.
 `samples/` plus labels; **gate G2** needs a visual judder check of a tour of a real high-res photo.
 Target design: `plans/plan_001.md`.
 
@@ -80,6 +80,9 @@ Target design: `plans/plan_001.md`.
 | `docs_gen.py` | Generates docs/CONFIGURATION.md from the model + config_meta (`ssshots docs`); a test fails if stale |
 | `ui/tune.py` | Tune backend: settings schema, profiles in config/styles/ (only non-default keys), live re-score via `analyze(write=False)` with flips vs index + label agreement, sweeps |
 | `ui/static/tune.js` | Tune screen: sectioned forms with cost badges and reset, live effect, sweep chart, profiles; app.js also: folder picker, music dropdown, Media sort, chart click-to-seek |
+| `ui/static/timeline.js` | Timeline: picture/clip-sound/music lanes with beats and playhead over the latest render; pin/ban/drag-reorder into overrides.yaml; re-plan with the last plan's settings; side-by-side render comparison with shot diff |
+| `ops.archive_render` | Before each render: copies `<name>.mp4/_report.txt/_plan.json` to `history/` (newest 3 per name); the plan snapshot is written only after a successful render |
+| `streams/smart_montage.apply_order` | `overrides.yaml order:` — listed files swap into each other's slots; the rest stays chronological |
 | `cli.py` | `doctor`, `scan`, `analyze`, `report`, `eval init`, `eval quality`, `plan --stream detail_tour\|smart_montage`, `preview`, `render`, `schema` |
 | `tests/fixtures/make.py` | Synthetic media cropped from a photo-like texture with known motion: steady, smooth pan, shake, blur, pocket, portrait, VFR, HLG, two shots, rotation metadata, burst, EXIF-rotated + dated, HEIC, 12 MP, tiny |
 

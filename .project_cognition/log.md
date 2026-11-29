@@ -105,3 +105,10 @@
 - analyze(write=False) previously still re-ran a writing scan; scan now honours write=False (live re-scoring writes nothing)
 - Gate U3 (tests/test_tune.py): threshold change re-scored in ~0.12 s on 45 files without writing; a saved profile gives a byte-identical plan from the UI job and from --style
 - Browser walk-through: tabs keep unsaved values, live flips, sweep + click-to-apply, profile save/delete, picker, sort, music; console clean. Fixed: stat tiles unstyled, sweep chart squashed (now zoomed to the data)
+
+<!-- 2026-11-29T20:35:54+05:30 [implementation] [ui-4] PLAN_002 UI-4 Timeline + render comparison built; PLAN_002 UI phases complete -->
+- Built: timeline.js (picture / clip-sound / music lanes with beats, ducking curve, playhead; click to seek and inspect; pin/ban; drag to reorder), /timeline, /renders, overrides/order; compare view (two renders in sync, shot diff from plan snapshots)
+- Planner: overrides.yaml `order:` was parsed since Phase 1 but ignored; now honoured (apply_order: listed files swap slots, rest chronological). Plan items record their moment.
+- Render history: ops.archive_render copies the previous render + report + plan to history/ (3 per name); plan snapshot written only after a successful render
+- Bugs found in browser walk-through: preview job summary held numpy.bool (job API 500); timeline Re-plan used defaults and dropped the plan's music/length -> now reuses the last plan run's settings (user's montage plan restored with its original settings); stateful screens no longer re-rendered by the job poller
+- Tests: test_timeline.py (order swap, history retention, reorder end-to-end + 409/400, two previews compared); 149 passed

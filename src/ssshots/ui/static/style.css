@@ -202,3 +202,37 @@ dialog.picker .dirs { max-height: 50vh; overflow-y: auto; border: 1px solid var(
 .stats { display: flex; gap: 22px; margin: 6px 0 10px; }
 .stat b { display: block; font-size: 20px; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .stat span { color: var(--muted); font-size: 12px; }
+
+/* ---------- Timeline (UI-4) ---------- */
+.tl-top { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 14px; align-items: start; margin-top: 10px; }
+.tl-top .player { width: 100%; max-height: 52vh; background: #000; border-radius: var(--radius); }
+.tl-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 10px 0 6px; }
+.timeline { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 0 10px; }
+.tl-inner { position: relative; padding: 0 20px; }
+.lane { position: relative; margin: 4px 0; }
+.ruler { height: 18px; border-bottom: 1px solid var(--line); }
+.tick { position: absolute; top: 0; font-size: 10.5px; color: var(--muted); transform: translateX(-50%); }
+.beat { position: absolute; bottom: -1px; width: 1px; height: 6px; background: var(--accent); opacity: .55; }
+.vlane { height: 64px; }
+.alane { height: 26px; }
+.mlane { height: 50px; }
+.clip { position: absolute; top: 0; height: 62px; border-radius: 5px; overflow: hidden; cursor: grab;
+  background: hsl(var(--m) 55% 88%); border: 1px solid hsl(var(--m) 45% 55%); box-sizing: border-box; }
+.clip::before { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--xf); background: linear-gradient(90deg, #fff9, transparent); z-index: 1; }
+.clip .thumb { position: absolute; inset: 0 0 18px 0; background-size: cover; background-position: center; opacity: .9; }
+.clip .lbl { position: absolute; left: 3px; right: 3px; bottom: 1px; font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #222; }
+.clip .ico { position: absolute; top: 2px; right: 3px; font-size: 11px; background: #fffc; border-radius: 3px; padding: 0 2px; z-index: 2; }
+.clip.sel { outline: 3px solid var(--accent); outline-offset: 1px; z-index: 3; }
+.clip.banned { filter: grayscale(1); opacity: .45; }
+.snd { position: absolute; top: 0; height: 24px; border-radius: 4px; overflow: hidden; font-size: 10.5px; box-sizing: border-box; padding: 3px 4px; white-space: nowrap; }
+.snd.speech { background: #f3d9a8; border: 1px solid #c99a3c; }
+.snd.live { background: #cfe6d4; border: 1px solid #5c9a6b; }
+.snd.dull { background: #e4e4e4; border: 1px solid #aaa; }
+.snd.music { height: 48px; background: #dfe7f6; border: 1px solid #8aa0cc; padding: 0; }
+.snd.music .lbl { position: absolute; left: 4px; top: 2px; }
+.snd .env { position: absolute; left: 0; top: 0; }
+.playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #d33; pointer-events: none; margin-left: 20px; }
+#tl-detail .kv { grid-template-columns: auto 1fr; margin: 8px 0; }
+.cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 10px 0; }
+.cmp .player { width: 100%; background: #000; border-radius: 6px; margin: 6px 0; }
+@media (max-width: 1100px) { .tl-top, .cmp { grid-template-columns: 1fr; } }

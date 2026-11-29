@@ -56,6 +56,7 @@ keeping your comments, and refuses to save over a file that changed since it was
 | **Runs** | Buttons for Analyze, Plan, Preview, Render and Evaluate labels, with a settings field (`key=value; key=value`, same keys as `--set`). Every run from the CLI or the UI is listed, with per-stage timings, files recomputed vs. cached, GPU models with peak memory, result summary, exact settings, log and errors. |
 | **Media** | Every file with verdict and reasons; filter by verdict, kind, reason, banned/pinned, name. Click a file to open the inspector: preview (seekable video), metadata and capture-time source, quality numbers, shake/sharpness curves over time against the current limits, kept windows, loudness, speech and sound tags, the tour's detail boxes on photos, and every decision about the file. **Label** it (for Evaluate labels), **Ban** it or **Pin** it to montages. |
 | **Tour Studio** | Pick the frames of a Pan & Zoom tour by hand; see [Tour Studio](#tour-studio). |
+| **Timeline** | The montage (or tour) as picture, clip-sound and music lanes over the render: pin, ban, reorder, re-plan; **Compare renders** side by side. See [Timeline](#timeline). |
 | **Tune** | Every setting by pipeline section, with live effect and profiles; see [Tune](#tune). |
 | **Decisions** | Every keep/reject/select/skip decision from `logs/*.jsonl`, filterable by stage and verdict, searchable by file, reason or metric. |
 | **Outputs** | Per stream: the latest render (player), files, plan summary and render report. Warns when the plan changed after the video was rendered. |
@@ -64,6 +65,30 @@ keeping your comments, and refuses to save over a file that changed since it was
 
 Deep links pick the folder: `http://127.0.0.1:8765/?input=<folder-slug>#/media/<file-id>`.
 Run records are stored in `out/<folder>/runs/`. The API is browsable at `/api/docs`.
+
+### Timeline
+
+The current plan of a stream, laid out under its latest render:
+
+- **Lanes:**
+  - **Picture:** one block per shot, coloured by moment; a white fade marks a dissolve, ≋ marks stabilisation.
+  - **Clip sound:** 🗣 speech, ♪ live sound, ~ sound kept quietly under the music, with J/L-cuts.
+  - **Music:** the music's volume curve, which dips under speech.
+  - **Ruler:** music beats are marked on the ruler.
+- **Navigation:** the red playhead follows the video. Click a shot to jump there and see why it was chosen, with
+  its scores. Click an empty lane to seek.
+- **Editing:**
+  - **Pin this shot:** always include it; for a clip, this part of the clip.
+  - **Ban file:** never use it.
+  - **Drag a shot** onto another to reorder. This writes `order:` in `overrides.yaml`: the files you moved take
+    each other's places and everything else stays in time order. **Reset order** goes back to chronological order.
+- **Re-plan** reuses the settings the current plan was made with (music, length, profile), so only your edits
+  change. **Re-plan + Preview 540p** also renders a preview.
+- **Compare renders:** every render keeps the previous 3 per name in `out/<input>/<stream>/history/`, each with
+  the plan that made it.
+  - Pick any two and play them in sync, with one seek bar and sound from either side.
+  - The comparison lists the shots only in A, only in B, and those that moved.
+  - Renders made before this feature have no plan snapshot, so they can be watched but not diffed shot by shot.
 
 ### Tune
 
@@ -192,6 +217,7 @@ Create `out/<folder>-<hash>/overrides.yaml`. It's read by `analyze` (bans) and `
 ```yaml
 ban: ["*IMG_0042*", "3fa9c1"]        # path globs or content-id prefixes (>= 6 hex characters): never use
 pin: ["3fa9c1@12.5-16.0", "b77e02"]   # montage: always include (a clip range, or a whole file/photo)
+order: ["b77e02", "3fa9c1"]            # montage: these files swap into each other's places in this sequence (Timeline drag)
 tour:                                 # Tour Studio choices per photo (the studio writes these for you)
   "4c3027cef26f":
     mode: assist                      # auto | assist (default) | manual

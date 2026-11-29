@@ -3,6 +3,7 @@
 
 import { createStudio } from "./studio.js";
 import { createTune } from "./tune.js";
+import { createTimeline } from "./timeline.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const main = $("#main");
@@ -94,8 +95,8 @@ async function waitJob(id) {
     await new Promise((r) => setTimeout(r, 700));
   }
 }
-async function submitJob(kind, params = {}) {
-  const profile = localStorage.getItem("ssshots.profile");
+async function submitJob(kind, params = {}, { profile: useProfile = true } = {}) {
+  const profile = useProfile && localStorage.getItem("ssshots.profile");
   if (profile && !params.style && !(params.set && Object.keys(params.set).length) && kind !== "doctor") {
     params = { ...params, style: `config/styles/${profile}.yaml` };
   }
@@ -125,7 +126,7 @@ async function refreshJobs() {
   if (lastBusy && !running) {  // a job just finished: refresh what's on screen ...
     loadInputs();
     // ... except the Tour Studio, whose unsaved frames a re-render would wipe (it refreshes its own data)
-    if (!location.hash.startsWith("#/tour")) route();
+    if (!/^#\/(tour|tune|timeline|compare)/.test(location.hash)) route();  // these screens hold unsaved state
   }
   lastBusy = !!running;
 }
@@ -150,14 +151,16 @@ async function selectJob(id) {
 setInterval(guard(refreshJobs), 2000);
 
 // ---------- router -----------------------------------------------------------------------------------
-let studio, tune;
+let studio, tune, timeline;
 const views = { runs: viewRuns, media: viewMedia, decisions: viewDecisions, outputs: viewOutputs, status: viewStatus,
-                tour: (id) => studio.view(main, id), tune: (sec) => tune.view(main, sec) };
+                tour: (id) => studio.view(main, id), tune: (sec) => tune.view(main, sec),
+                timeline: (st) => timeline.view(main, st), compare: (st) => timeline.compare(main, st) };
 async function route() {
   const [name, ...rest] = (location.hash.replace(/^#\//, "") || "runs").split("/");
   document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.view === name));
   if (name !== "tour") studio?.leave();
   if (name !== "tune") tune?.leave();
+  if (name !== "timeline" && name !== "compare") timeline?.leave();
   document.querySelector(".inspector")?.remove();
   if (!state.slug && name !== "status") { main.innerHTML = `<div class="empty">No input folders yet. Use <strong>+ Folder</strong> to add one, then run Analyze.</div>`; return; }
   try { await (views[name] || viewRuns)(...rest); } catch (e) { main.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
@@ -467,6 +470,7 @@ async function viewStatus() {
 (async () => {
   studio = createStudio({ api, esc, toast, guard, submitJob, waitJob, state });
   tune = createTune({ api, esc, toast, guard, submitJob, state });
+  timeline = createTimeline({ api, esc, toast, guard, submitJob, waitJob, state });
   try { state.config = await api("/api/config"); await loadInputs(); await refreshJobs(); } catch (e) { toast(e.message, true); }
   route();
 })();

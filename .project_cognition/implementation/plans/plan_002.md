@@ -13,7 +13,7 @@ supersedes: PLAN_001
 | UI-1 Foundation | **Built**: gate U1 met (UI plan byte-identical to CLI plan) |
 | UI-2 Tour Studio | **Built**: gate U2 met (hand-picked frames incl. one kept soft, my order then auto order, render reports the soft frame; tests + browser walk-through) |
 | UI-3 Tune | **Built**: gate U3 met (threshold change re-scored in ~0.12 s with nothing written; saved profile gives a byte-identical plan via --style) |
-| UI-4 Montage + Renders | Next |
+| UI-4 Montage + Renders | **Built**: timeline lanes, pin/ban/reorder (order override now honoured by the planner), re-plan with the plan's own settings, render history (3 per name) + side-by-side comparison with shot diff |
 
 ## Objective
 Add an optional local UI on top of the fully automatic pipeline (problem statement v2):

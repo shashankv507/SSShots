@@ -374,6 +374,7 @@ def plan_smart_montage(ws: Workspace, style: StyleConfig, overrides: Overrides |
     if not picked:
         raise ValueError("nothing could be selected; lower quality thresholds or add media")
     picked.sort(key=lambda c: (c.time, c.key))
+    apply_order(picked, overrides.order)
 
     # 5.1 speech-safe cuts: slide each clip inside its window so no cut lands mid-sentence
     speech = {aid: tuple(tuple(s) for s in (m.get("speech") or [])) for aid, m in audio_meta.items()}
@@ -435,7 +436,7 @@ def plan_smart_montage(ws: Workspace, style: StyleConfig, overrides: Overrides |
             items.append(VideoItem(id=f"m{i:03d}", src=c.asset.id, kind="photo", start_f=start, dur_f=n, framing=pmode,
                                    camera=photo_drift(cache, c.asset, aspect, pmode, n, style.montage.photo_drift,
                                                       zoom_in=i % 2 == 0),
-                                   transition_in=tr, reason=why, scores={"quality": c.quality}))
+                                   transition_in=tr, reason=why, scores={"quality": c.quality, "moment": c.moment + 1}))
         else:
             framing = clip_framing(c.asset, aspect, style)
             cam = []
@@ -447,7 +448,7 @@ def plan_smart_montage(ws: Workspace, style: StyleConfig, overrides: Overrides |
                                    src_in_s=round(src_in, 3),
                                    framing=framing, camera=cam, transition_in=tr,
                                    stabilize=jitter > 0.6 * style.quality.jitter_max,
-                                   reason=why, scores={"quality": c.quality, **{k: c.scores[k] for k in
+                                   reason=why, scores={"quality": c.quality, "moment": c.moment + 1, **{k: c.scores[k] for k in
                                                                                 ("steady", "jitter", "sharp_rel") if k in c.scores}}))
         start += n
 
@@ -482,6 +483,21 @@ def plan_smart_montage(ws: Workspace, style: StyleConfig, overrides: Overrides |
     write_json(ws.stream_dir(STREAM) / "edit_plan.json", plan.model_dump(mode="json"))
     _log(ws, picked, cands, offsets)
     return plan
+
+
+def apply_order(picked: list[Cand], order: list[str]) -> None:
+    """`overrides.yaml` order: the listed files (id prefixes) take the slots their shots already occupy, in the
+    listed sequence; every other shot stays where chronology put it. Several shots of one file keep their own order."""
+    if not order:
+        return
+
+    def rank(c: Cand) -> int | None:
+        return next((i for i, pref in enumerate(order) if c.asset.id.startswith(pref)), None)
+
+    slots = [i for i, c in enumerate(picked) if rank(c) is not None]
+    moved = sorted((picked[i] for i in slots), key=lambda c: (rank(c), c.time, c.key))
+    for i, c in zip(slots, moved):
+        picked[i] = c
 
 
 def clip_source_start(t0: float, win0: float, win1: float, n_frames: int, pre_frames: int, fps: int) -> float | None:

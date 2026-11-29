@@ -102,6 +102,37 @@ def suggest(ws: Workspace, style: StyleConfig, photos: list[str], *, progress=la
     return OpResult(res, rec.path, summary)
 
 
+HISTORY_KEEP = 3
+
+
+def archive_render(stream_dir: Path, name: str, keep: int = HISTORY_KEEP) -> Path | None:
+    """Copy the current `<name>.mp4` (+ its report and plan) to `history/<timestamp>_<name>*` so renders can be
+    compared (a copy, so a failed render still leaves the current video in place); keep the newest `keep` per
+    name. Returns the archived video path, if there was one."""
+    import shutil
+    from datetime import datetime
+
+    video = stream_dir / f"{name}.mp4"
+    if not video.exists():
+        return None
+    hist = stream_dir / "history"
+    hist.mkdir(exist_ok=True)
+    stamp = datetime.fromtimestamp(video.stat().st_mtime).strftime("%Y%m%d-%H%M%S")
+    moved = None
+    for suffix in (".mp4", "_report.txt", "_plan.json"):
+        src = stream_dir / f"{name}{suffix}"
+        if src.exists():
+            dst = hist / f"{stamp}_{name}{suffix}"
+            shutil.copy2(src, dst)
+            moved = moved or dst
+    olds = sorted(hist.glob(f"*_{name}.mp4"), reverse=True)[keep:]
+    for old in olds:
+        prefix = old.name.removesuffix(".mp4")
+        for f in hist.glob(f"{prefix}*"):
+            f.unlink(missing_ok=True)
+    return moved
+
+
 def render(ws: Workspace, stream: str, *, name: str = "final", height: int | None = None, quality: int = 18,
            progress=lambda m: None) -> OpResult:
     from .renderers.render_plan import load_plan, render_plan, write_render_report
@@ -113,15 +144,19 @@ def render(ws: Workspace, stream: str, *, name: str = "final", height: int | Non
     with recorded(runs_dir(ws), f"render-{stream}", ws.input_dir, settings, progress) as rec:
         p = load_plan(plan_path)
         out = ws.stream_dir(stream) / f"{name}.mp4"
+        archive_render(ws.stream_dir(stream), name)
+        plan_text = plan_path.read_text(encoding="utf-8")  # snapshot now: the plan may be re-planned meanwhile
         with rec.stage(f"render {name}"):
             r = render_plan(ws, p, out, height=height, quality=quality, progress=rec.log)
+        # only after success, so a failed render never leaves a snapshot that doesn't match the video
+        (ws.stream_dir(stream) / f"{name}_plan.json").write_text(plan_text, encoding="utf-8")
         report = write_render_report(p, r, ws.stream_dir(stream) / f"{name}_report.txt")
         worst = min((s.min_ratio for s in r.items.values()), default=float("inf"))
         budget = float(p.meta.params.get("min_native_ratio", 1.0)) * p.meta.height / r.height
         summary = {"stream": stream, "output": str(out), "report": str(report), "size": f"{r.width}x{r.height}",
                    "render_seconds": round(r.seconds, 1), "video_seconds": round(p.duration_f / p.meta.fps, 2),
-                   "min_px_per_px": None if worst == float("inf") else round(worst, 3),
-                   "within_budget": worst >= budget - 1e-6,
+                   "min_px_per_px": None if worst == float("inf") else round(float(worst), 3),
+                   "within_budget": bool(worst >= budget - 1e-6),
                    "loudness_measured": (r.loudness or {}).get("input_i")}
         rec.data["summary"] = summary
     return OpResult(r, rec.path, summary)

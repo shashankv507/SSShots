@@ -128,6 +128,20 @@ def set_tour_spec(path: Path, asset_id: str, spec: dict | None, expected_mtime: 
     return _dump(path, data)
 
 
+def set_order(path: Path, order: list[str], expected_mtime: int | None) -> int:
+    """Replace the top-level `order:` list (file id prefixes in the wanted montage sequence); empty removes it."""
+    _check(path, expected_mtime)
+    data = _load(path, OVERRIDES_HEADER)
+    if order:
+        seq = CommentedSeq([str(o) for o in order])
+        seq.fa.set_flow_style()
+        data["order"] = seq
+    else:
+        data.pop("order", None)
+    Overrides.model_validate(_plain(data))
+    return _dump(path, data)
+
+
 def set_label(path: Path, rel_path: str, label: str | None, expected_mtime: int | None) -> int:
     """Set (or with None, remove) one file's label in labels.yaml, keeping the rest of the file intact."""
     from ..eval.quality import HEADER

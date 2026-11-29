@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -266,6 +267,8 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None) -> FastAPI:
 
     @app.post("/api/{slug}/overrides/{key}")
     def overrides_set(slug: str, key: str, body: dict = Body(...)) -> dict:
+        if key == "order":  # this generic route is registered first, so it hands order on
+            return overrides_order(slug, body)
         if key not in ("ban", "pin"):
             raise HTTPException(400, "only ban and pin can be toggled here")
         ws = reg.get(slug)
@@ -290,6 +293,84 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None) -> FastAPI:
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
         return {"mtime": m}
+
+    # --- Timeline & render comparison (UI-4) -------------------------------------------------------------------
+    @app.get("/api/{slug}/timeline/{stream}")
+    def timeline(slug: str, stream: str) -> dict:
+        import re as _re
+
+        ws = reg.get(slug)
+        if stream not in STREAMS:
+            raise HTTPException(404, "unknown stream")
+        plan_path = ws.stream_dir(stream) / "edit_plan.json"
+        if not plan_path.exists():
+            raise HTTPException(404, "no plan yet for this stream")
+        plan = read_json(plan_path)
+        idx = _index(ws)
+        by = idx.by_id() if idx else {}
+        ov = load_overrides(ws.overrides_path)
+        fps = plan["meta"]["fps"]
+        items = []
+        for it in plan["video_track"]:
+            a = by.get(it["src"])
+            m = it.get("scores", {}).get("moment") or (int(g.group(1)) if (g := _re.search(r"moment (\d+)/", it["reason"])) else 1)
+            pin_rules = [r for r in ov.pin if it["src"].startswith(r.split("@")[0])]
+            ban_rule = ov.is_banned(a) if a else None
+            items.append({**it, "path": a.path if a else it["src"], "asset_kind": a.kind.value if a else None,
+                          "moment": m, "banned": bool(ban_rule), "ban_rules": [ban_rule] if ban_rule else [],
+                          "pinned": bool(pin_rules), "pin_rules": pin_rules})
+        beats: list[float] = []
+        music = next((t for t in plan.get("audio_tracks", []) if t["role"] == "music"), None)
+        if music and Path(music["src"]).exists():
+            from ..analyzers.music import analyze_music
+
+            mi, end = music["src_in_s"], music["dur_f"] / fps
+            beats = [round(b - mi, 4) for b in analyze_music(Path(music["src"]), ws.cache())["beats"] if mi <= b <= mi + end]
+        last = next((r for r in list_runs(ws.out_dir / "runs", 300)
+                     if r.get("command") == f"plan-{stream}" and r.get("status") == "ok"), None)
+        s = (last or {}).get("settings") or {}
+        plan_settings = {"set": s.get("set") or {}, "style": s.get("style_file"), "photos": s.get("photos") or []}
+        return {"meta": plan["meta"], "fps": fps, "plan_settings": plan_settings, "duration_f": max((i["start_f"] + i["dur_f"] for i in items), default=0),
+                "items": items, "audio": plan.get("audio_tracks", []), "beats": beats,
+                "plan_mtime": plan_path.stat().st_mtime, "order": ov.order,
+                "overrides_mtime": edits.mtime(ws.overrides_path)}
+
+    @app.get("/api/{slug}/renders/{stream}")
+    def renders(slug: str, stream: str) -> list[dict]:
+        from datetime import datetime as _dt
+
+        ws = reg.get(slug)
+        d = ws.stream_dir(stream)
+        out = []
+        cands = [(d / f"{n}.mp4", n, "current") for n in ("final", "preview")]
+        cands += [(p, p.stem.split("_", 1)[1], "history") for p in sorted((d / "history").glob("*.mp4"), reverse=True)]
+        for video, name, where in cands:
+            if not video.exists():
+                continue
+            base = video.with_suffix("")
+            plan = _json_or_none(Path(f"{base}_plan.json"))
+            out.append({
+                "file": str(video.relative_to(ws.out_dir)).replace("\\", "/"), "name": name, "where": where,
+                "rendered": _dt.fromtimestamp(video.stat().st_mtime).isoformat(timespec="seconds"),
+                "report": str(Path(f"{base}_report.txt").relative_to(ws.out_dir)).replace("\\", "/")
+                if Path(f"{base}_report.txt").exists() else None,
+                "plan": str(Path(f"{base}_plan.json").relative_to(ws.out_dir)).replace("\\", "/") if plan else None,
+                "summary": None if plan is None else {
+                    "shots": len(plan["video_track"]), "sound": len(plan.get("audio_tracks", [])),
+                    "seconds": round(max((i["start_f"] + i["dur_f"] for i in plan["video_track"]), default=0)
+                                     / plan["meta"]["fps"], 2), "size": f"{plan['meta']['width']}x{plan['meta']['height']}"},
+            })
+        return out
+
+    def overrides_order(slug: str, body: dict = Body(...)) -> dict:
+        ws = reg.get(slug)
+        order = [str(o) for o in body.get("order") or []]
+        if any(not re.fullmatch(r"[0-9a-f]{6,32}", o) for o in order):
+            raise HTTPException(400, "order entries must be file id prefixes (6-32 hex characters)")
+        try:
+            return {"mtime": edits.set_order(ws.overrides_path, order, body.get("mtime"))}
+        except edits.Conflict as e:
+            raise HTTPException(409, str(e)) from e
 
     # --- Tune (UI-3) ------------------------------------------------------------------------------------------
     @app.get("/api/tune/schema")
