@@ -18,7 +18,7 @@ export function createTune(h) {
     }
     T.saved = JSON.stringify(T.values);
     main.innerHTML = `
-      <h1>Tune</h1>
+      <h1>Settings</h1>
       <div class="panel actions" id="prof-bar"></div>
       <div class="tune">
         <nav class="tabs" role="tablist" aria-label="Pipeline section">${schema.sections.map((s) =>

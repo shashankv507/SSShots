@@ -236,3 +236,56 @@ dialog.picker .dirs { max-height: 50vh; overflow-y: auto; border: 1px solid var(
 .cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 10px 0; }
 .cmp .player { width: 100%; background: #000; border-radius: 6px; margin: 6px 0; }
 @media (max-width: 1100px) { .tl-top, .cmp { grid-template-columns: 1fr; } }
+
+
+/* ---------- Action hierarchy (one obvious next step per screen) ---------- */
+button.primary, a.button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button.cta, a.button.cta { padding: 8px 18px; font-size: 15px; border-radius: 8px; }
+button.danger { color: var(--reject); border-color: color-mix(in srgb, var(--reject) 50%, var(--line)); background: transparent; }
+button.danger[aria-pressed=true] { background: var(--reject); color: #fff; border-color: var(--reject); }
+button.toggle[aria-pressed=true] { background: color-mix(in srgb, var(--keep) 14%, var(--panel)); color: var(--keep); border-color: var(--keep); }
+button.link, a.link { background: none; border: none; padding: 2px 4px; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+button.link:hover { color: var(--ink); }
+button[aria-busy=true] { cursor: progress; opacity: .8; }
+.page-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.page-head h1 { margin: 0; }
+.page-head .spacer { flex: 1; }
+.hint { color: var(--muted); font-size: 13px; margin: -4px 0 12px; }
+.next-step { background: color-mix(in srgb, var(--accent) 8%, var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  border-radius: var(--radius); padding: 18px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+.next-step p { margin: 0; flex: 1; min-width: 240px; }
+
+/* settings & diagnostics menu */
+.more { position: relative; }
+.more summary { list-style: none; cursor: pointer; padding: 5px 11px; border-radius: 6px; color: var(--muted); }
+.more summary::-webkit-details-marker { display: none; }
+.more[open] summary, .more.active summary { background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); }
+.more .menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 20; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; box-shadow: 0 8px 24px #0002; padding: 6px; min-width: 330px; display: grid; }
+.more .menu a { padding: 7px 10px; border-radius: 6px; color: var(--ink); text-decoration: none; display: grid; }
+.more .menu a:hover, .more .menu a.active { background: var(--panel-2); }
+.more .menu a .muted { font-size: 12px; }
+
+/* library selection */
+.card { position: relative; }
+.card .pick { position: absolute; top: 8px; left: 8px; width: 22px; height: 22px; border-radius: 50%; background: #fffd; border: 2px solid #888;
+  display: none; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; color: #fff; z-index: 2; }
+.selecting .card[data-kind=image] .pick { display: flex; }
+.selecting .card[data-kind=video], .selecting .card.reject { opacity: .35; }
+.card.picked .pick { background: var(--accent); border-color: var(--accent); }
+.card.picked { outline: 3px solid var(--accent); outline-offset: -1px; }
+.select-bar { position: sticky; bottom: 12px; margin-top: 12px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; box-shadow: 0 6px 20px #0002; }
+
+/* tour studio side panel: sections + sticky export footer */
+.studio-side .panel { display: flex; flex-direction: column; padding-bottom: 0; }
+.studio-side details.settings { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 6px; }
+.studio-side details.settings summary { cursor: pointer; color: var(--muted); font-weight: 650; text-transform: uppercase; font-size: 13px; letter-spacing: .04em; padding: 6px 0; }
+.studio-side details.settings .field { margin: 8px 0; }
+.export-bar { position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); margin: 14px -14px 0; padding: 12px 14px;
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.save-state { font-size: 12.5px; color: var(--muted); }
+.save-state.saving { color: var(--warn); }
+.save-state.error { color: var(--reject); }
+.conflict { background: color-mix(in srgb, var(--warn) 12%, var(--panel)); border: 1px solid var(--warn); border-radius: 8px; padding: 10px; margin: 8px 0; }
+.frames .soft-note { font-size: 12.5px; color: var(--warn); }

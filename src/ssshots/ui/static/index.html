@@ -11,20 +11,26 @@
 <header class="top">
   <div class="brand">SSShots</div>
   <label class="input-pick">
-    <span>Input</span>
+    <span>Trip</span>
     <select id="input-select" aria-label="Input folder"></select>
   </label>
-  <button class="ghost small" id="add-input" title="Add an input folder">+ Folder</button>
-  <nav id="nav">
-    <a href="#/runs" data-view="runs">Runs</a>
-    <a href="#/media" data-view="media">Media</a>
-    <a href="#/tour" data-view="tour">Tour Studio</a>
-    <a href="#/timeline" data-view="timeline">Timeline</a>
-    <a href="#/tune" data-view="tune">Tune</a>
-    <a href="#/decisions" data-view="decisions">Decisions</a>
-    <a href="#/outputs" data-view="outputs">Outputs</a>
-    <a href="#/status" data-view="status">Status</a>
+  <button class="ghost small" id="add-input" title="Add a folder of photos and clips">＋ Add folder</button>
+  <nav id="nav" aria-label="Main">
+    <a href="#/media" data-view="media">Library</a>
+    <a href="#/tour" data-view="tour">Detail Tour</a>
+    <a href="#/timeline/smart_montage" data-view="timeline">Montage</a>
+    <a href="#/outputs" data-view="outputs">Videos</a>
   </nav>
+  <details class="more" id="more">
+    <summary>⚙ Settings &amp; diagnostics</summary>
+    <div class="menu" role="menu">
+      <a href="#/tune" data-view="tune" role="menuitem">Settings <span class="muted">every tunable, with live effect</span></a>
+      <a href="#/runs" data-view="runs" role="menuitem">Activity log <span class="muted">every run, timings, run any step</span></a>
+      <a href="#/decisions" data-view="decisions" role="menuitem">Decision log <span class="muted">why each file or shot was chosen</span></a>
+      <a href="#/compare/smart_montage" data-view="compare" role="menuitem">Compare videos <span class="muted">two renders side by side</span></a>
+      <a href="#/status" data-view="status" role="menuitem">System check <span class="muted">GPU, encoder, tools</span></a>
+    </div>
+  </details>
   <button class="job-pill" id="job-pill" aria-expanded="false" title="Jobs">
     <span class="dot"></span><span id="job-pill-text">No jobs</span>
   </button>

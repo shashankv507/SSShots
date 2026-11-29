@@ -15,30 +15,31 @@ export function createTimeline(h) {
     ]);
     V = { stream, t, renders, pps: +(localStorage.getItem("ssshots.pps") || 40), sel: null, pending: false };
     if (t.error) {
-      main.innerHTML = `<h1>Timeline</h1>${streamPick(stream)}<div class="empty">${esc(t.error)}: plan it from Runs or Tune.</div>`;
+      main.innerHTML = `<h1>Montage</h1><div class="next-step"><p><strong>No montage yet.</strong> Make one from the Library: SSShots picks the best moments of the trip and cuts them to music.</p><a class="button primary cta" href="#/media">Go to Library</a></div>`;
       return bindStream(main);
     }
     const cur = renders.filter((r) => r.where === "current").sort((a, b) => b.rendered.localeCompare(a.rendered))[0];
     const stale = cur && new Date(cur.rendered).getTime() / 1000 < t.plan_mtime;
     main.innerHTML = `
-      <div class="row"><h1 style="margin:0">Timeline</h1>${streamPick(stream)}
-        <a class="button" href="#/compare/${stream}" style="margin-left:auto">Compare renders</a></div>
+      <div class="page-head"><h1>${stream === "smart_montage" ? "Montage" : "Detail tour timeline"}</h1>${streamPick(stream)}<span style="flex:1"></span>
+        <a class="link" href="#/compare/${stream}">Compare with earlier versions</a>
+        <a class="button" href="#/outputs">Export…</a></div>
       <div class="tl-top">
         <div>${cur ? `<video class="player" id="tl-video" controls preload="metadata" src="/api/${state.slug}/file?path=${encodeURIComponent(cur.file)}#t=0.1"></video>
           <p class="small-note muted">Playing ${esc(cur.name)}.mp4, rendered ${esc(cur.rendered.replace("T", " "))}.
           ${stale ? `<span class="badge running">The plan changed after this render: positions may not match.</span>` : ""}</p>`
-          : `<div class="empty">Not rendered yet.</div>`}</div>
-        <aside class="panel" id="tl-detail"><p class="muted">Click a shot to see why it's there, jump to it, pin or ban it.
+          : `<div class="next-step"><p>No video yet. Make a preview to watch the plan below.</p></div>`}</div>
+        <aside class="panel" id="tl-detail"><p class="muted">Click a shot to see why it's there and jump to it. You can always include it, or exclude the file.
           Drag shots to reorder them.</p></aside>
       </div>
       <div class="tl-bar panel">
         <label class="row" style="gap:6px">zoom <input type="range" id="tl-zoom" min="10" max="160" value="${V.pps}"></label>
         <span class="muted small-note">${t.items.length} shots · ${secs(t.duration_f).toFixed(1)} s · ${t.audio.length} sound items${t.beats.length ? ` · ${t.beats.length} beats` : ""}</span>
-        <span id="tl-pending" class="badge running" hidden>changes pending: re-plan to apply</span>
+        <span id="tl-pending" class="badge running" hidden>Changes made: update the preview to see them</span>
         <span style="margin-left:auto" class="row">
-          ${t.order.length ? `<button id="tl-unorder" title="Back to chronological order">Reset order</button>` : ""}
+          ${t.order.length ? `<button id="tl-unorder" class="link" title="Back to the order things happened">Reset order</button>` : ""}
           <span class="muted small-note" title="Re-plan uses the settings the current plan was made with">${esc(planSettingsText(t.plan_settings))}</span>
-          <button id="tl-plan">Re-plan</button><button id="tl-prev" class="primary">Re-plan + Preview 540p</button></span>
+          <button id="tl-plan" class="link" title="Rebuild the plan only (fast), without making a new video">Update plan only</button><button id="tl-prev" class="primary cta">▶ Update preview</button></span>
       </div>
       <div class="timeline" id="tl"></div>`;
     bindStream(main); draw(); bind(main);
@@ -115,22 +116,31 @@ export function createTimeline(h) {
         .then((r) => (V.t.overrides_mtime = r.mtime));
       const [it] = V.t.items.splice(from, 1); V.t.items.splice(to, 0, it);
       let f = 0; V.t.items.forEach((x) => { x.start_f = f; f += x.dur_f; });  // provisional layout until re-planned
-      pending(); draw(); toast("New order saved to overrides.yaml: re-plan to apply");
+      pending(); draw(); toast("New order saved: update the preview to see it");
     }));
     if (video) video.addEventListener("timeupdate", () => {
       const head = document.getElementById("tl-head"); if (head) head.style.left = `${video.currentTime * V.pps}px`;
     });
     main.querySelector("#tl-unorder")?.addEventListener("click", guard(async () => {
       const r = await api(`/api/${state.slug}/overrides/order`, { method: "POST", body: { order: [], mtime: V.t.overrides_mtime } });
-      V.t.overrides_mtime = r.mtime; pending(); toast("Order reset to chronological: re-plan to apply");
+      V.t.overrides_mtime = r.mtime; pending(); toast("Order reset: update the preview to see it");
     }));
     const replan = async (preview) => {
+      const b = main.querySelector(preview ? "#tl-prev" : "#tl-plan");
+      main.querySelectorAll("#tl-prev, #tl-plan").forEach((x) => (x.disabled = true));
+      b.setAttribute("aria-busy", "true"); b.textContent = preview ? "Updating preview… (about a minute)" : "Updating plan…";
+      try { await replanJobs(preview); } finally {
+        if (b.isConnected) { main.querySelectorAll("#tl-prev, #tl-plan").forEach((x) => (x.disabled = false)); b.removeAttribute("aria-busy");
+          b.textContent = preview ? "▶ Update preview" : "Update plan only"; }
+      }
+    };
+    const replanJobs = async (preview) => {
       // re-plan with the settings this plan was made with (music, length, profile...), plus the new overrides
       const ps = V.t.plan_settings, params = { stream: V.stream, set: ps.set };
       if (ps.style) params.style = ps.style;
       if (ps.photos.length) params.photos = ps.photos;
       const j = await waitJob((await submitJob("plan", params, { profile: false })).id);
-      if (j.status !== "done") return toast(`plan failed: ${j.error}`, true);
+      if (j.status !== "done") return;
       if (preview) await waitJob((await submitJob("preview", { stream: V.stream })).id);
       view(main, V.stream);
     };
@@ -154,11 +164,11 @@ export function createTimeline(h) {
         <dt>framing</dt><dd>${esc(it.framing)}${it.stabilize ? " · stabilised" : ""}</dd>
         ${Object.entries(s).filter(([k]) => k !== "moment").map(([k, v]) => `<dt>${esc(k)}</dt><dd class="mono">${typeof v === "number" ? +v.toFixed(3) : esc(v)}</dd>`).join("")}</dl>
       <div class="row" style="margin-top:10px">
-        <button id="d-pin" class="${it.pinned ? "primary" : ""}" title="${it.kind === "clip" ? "Always include this part of the clip" : "Always include this photo"}">${it.pinned ? "Unpin" : "Pin this shot"}</button>
-        <button id="d-ban" class="${it.banned ? "primary" : ""}">${it.banned ? "Unban file" : "Ban file"}</button>
-        <a class="button" href="#/media/${esc(it.src)}">Open in Media</a>
-        ${it.kind === "photo" ? `<a class="button" href="#/tour/${esc(it.src)}">Tour Studio</a>` : ""}</div>
-      <p class="small-note muted">Pin and ban go to overrides.yaml and apply on the next plan.</p>`;
+        <button id="d-pin" class="toggle" aria-pressed="${it.pinned}" title="${it.kind === "clip" ? "Always include this part of the clip" : "Always include this photo"}">${it.pinned ? "✓ Always included" : "Always include"}</button>
+        <button id="d-ban" class="danger" aria-pressed="${it.banned}" title="Never use this file in any video">${it.banned ? "✕ Excluded" : "Exclude file"}</button>
+        <a class="link" href="#/media/${esc(it.src)}">Open in Library</a>
+        ${it.kind === "photo" ? `<a class="link" href="#/tour/${esc(it.src)}">Detail tour</a>` : ""}</div>
+      <p class="small-note muted">Saved to overrides.yaml; shows up when you update the preview.</p>`;
     const toggle = (key, value, on) => guard(async () => {
       // turning off removes every rule that matches this file (a pin may carry a time range, a ban may be a pattern)
       const rules = on ? [value] : (key === "pin" ? it.pin_rules : it.ban_rules);
@@ -169,7 +179,7 @@ export function createTimeline(h) {
       if (key === "pin") { it.pinned = on; it.pin_rules = on ? [value] : []; } else { it.banned = on; it.ban_rules = on ? [value] : []; }
       V.t.overrides_mtime = (await api(`/api/${state.slug}/overrides`)).mtime;
       pending(); select(i, false);
-      toast(`${key === "pin" ? (on ? "Pinned" : "Unpinned") : on ? "Banned" : "Unbanned"}: re-plan to apply`);
+      toast(`${key === "pin" ? (on ? "Always included" : "No longer always included") : on ? "Excluded" : "No longer excluded"}: update the preview to see it`);
     });
     const pinValue = it.kind === "clip" ? `${id12}@${it.src_in_s.toFixed(1)}-${(it.src_in_s + secs(it.dur_f)).toFixed(1)}` : id12;
     document.getElementById("d-pin").addEventListener("click", toggle("pin", pinValue, !it.pinned));

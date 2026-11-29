@@ -60,7 +60,7 @@ $("#add-input").addEventListener("click", guard(async () => {
   if (!path) return;
   const r = await api("/api/inputs", { method: "POST", body: { path } });
   state.slug = r.slug; localStorage.setItem("ssshots.slug", r.slug);
-  await loadInputs(); toast("Added. Run Analyze from the Runs page."); location.hash = "#/runs";
+  await loadInputs(); location.hash = "#/media"; route();
 }));
 
 async function pickFolder() {
@@ -88,6 +88,15 @@ async function pickFolder() {
 }
 
 // ---------- jobs ------------------------------------------------------------------------------------
+const JOB_NAMES = { analyze: "Checking photos & clips", plan: "Planning", preview: "Making preview", render: "Exporting final video",
+  suggest: "Finding AI frames", eval: "Comparing with your labels", doctor: "System check" };
+const jobName = (k) => JOB_NAMES[k] || k;
+// photo/clip reasons in plain words (filters, badges)
+const PLAIN = { all: "All", keep: "Kept", reject: "Rejected", image: "Photos", video: "Clips", banned: "Excluded", pinned: "Always included",
+  blurry: "Blurry", too_shaky: "Too shaky", pocket: "Pocket / dark", duplicate_of: "Duplicate", low_resolution: "Low resolution",
+  overexposed: "Too bright", underexposed: "Too dark", trimmed: "Trimmed" };
+const plain = (k) => PLAIN[k] || k.replace(/_/g, " ");
+
 async function waitJob(id) {
   for (;;) {
     const j = await api(`/api/jobs/${id}`);
@@ -101,7 +110,7 @@ async function submitJob(kind, params = {}, { profile: useProfile = true } = {})
     params = { ...params, style: `config/styles/${profile}.yaml` };
   }
   const job = await api("/api/jobs", { method: "POST", body: { kind, slug: state.slug, params } });
-  toast(`${kind} queued`); openDrawer(job.id); refreshJobs();
+  toast(`${jobName(kind)}…`); state.jobSel = job.id; refreshJobs();
   return job;
 }
 function openDrawer(jobId) {
@@ -118,13 +127,16 @@ async function refreshJobs() {
   const running = jobs.find((j) => j.status === "running") || jobs.find((j) => j.status === "queued");
   const pill = $("#job-pill");
   pill.className = "job-pill" + (running ? " running" : jobs[0]?.status === "failed" ? " failed" : "");
-  $("#job-pill-text").textContent = running ? `${running.kind}: ${running.status}` : jobs.length ? `Last: ${jobs[0].kind} ${jobs[0].status}` : "No jobs";
+  $("#job-pill-text").textContent = running ? `${jobName(running.kind)}${running.status === "queued" ? " (waiting)" : "…"}`
+    : jobs.length ? `${jobName(jobs[0].kind)}: ${jobs[0].status === "done" ? "done ✓" : jobs[0].status}` : "Idle";
+  pill.title = "Background work: click for details and logs";
   $("#job-list").innerHTML = jobs.map((j) => `<li data-id="${esc(j.id)}" class="${j.id === state.jobSel ? "sel" : ""}">
-      <span class="badge ${esc(j.status)}">${esc(j.status)}</span> <strong>${esc(j.kind)}</strong>
+      <span class="badge ${esc(j.status)}">${esc(j.status)}</span> <strong>${esc(jobName(j.kind))}</strong>
       ${j.params?.stream ? `<span class="muted">${esc(j.params.stream)}</span>` : ""}<br>
       <span class="muted">${when(j.created)}</span></li>`).join("") || `<li class="muted">No jobs yet</li>`;
   if (lastBusy && !running) {  // a job just finished: refresh what's on screen ...
     loadInputs();
+    if (jobs[0]?.status === "failed") toast(`${jobName(jobs[0].kind)} failed: ${jobs[0].error || "see details"} (click the status at top right for the log)`, true);
     // ... except the Tour Studio, whose unsaved frames a re-render would wipe (it refreshes its own data)
     if (!/^#\/(tour|tune|timeline|compare)/.test(location.hash)) route();  // these screens hold unsaved state
   }
@@ -156,25 +168,32 @@ const views = { runs: viewRuns, media: viewMedia, decisions: viewDecisions, outp
                 tour: (id) => studio.view(main, id), tune: (sec) => tune.view(main, sec),
                 timeline: (st) => timeline.view(main, st), compare: (st) => timeline.compare(main, st) };
 async function route() {
-  const [name, ...rest] = (location.hash.replace(/^#\//, "") || "runs").split("/");
-  document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.view === name));
+  const [name, ...rest] = (location.hash.replace(/^#\//, "") || "media").split("/");
+  document.querySelectorAll("#nav a, #more a").forEach((a) => a.classList.toggle("active", a.dataset.view === name));
+  $("#more").classList.toggle("active", !!document.querySelector("#more a.active")); $("#more").open = false;
   if (name !== "tour") studio?.leave();
   if (name !== "tune") tune?.leave();
   if (name !== "timeline" && name !== "compare") timeline?.leave();
   document.querySelector(".inspector")?.remove();
-  if (!state.slug && name !== "status") { main.innerHTML = `<div class="empty">No input folders yet. Use <strong>+ Folder</strong> to add one, then run Analyze.</div>`; return; }
-  try { await (views[name] || viewRuns)(...rest); } catch (e) { main.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  if (!state.slug && name !== "status") {
+    main.innerHTML = `<div class="next-step"><p><strong>Start with a trip folder.</strong> Pick the folder with your photos and clips;
+      SSShots checks them and you can make videos from them.</p><button class="primary cta" id="first-folder">＋ Add folder</button></div>`;
+    $("#first-folder").addEventListener("click", () => $("#add-input").click()); return;
+  }
+  try { await (views[name] || viewMedia)(...rest); } catch (e) { main.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
 }
 window.addEventListener("hashchange", route);
+document.addEventListener("click", (e) => { if (!e.target.closest("#more")) $("#more").open = false; });
 
 // ---------- Runs -------------------------------------------------------------------------------------------
 async function viewRuns(runId) {
   const runs = await api(`/api/${state.slug}/runs`);
   const sel = runId || runs[0]?.id;
   main.innerHTML = `
-    <h1>Runs</h1>
+    <h1>Activity log</h1>
+    <p class="hint">Every step that ran, from here or the command line. You can also run any single step here.</p>
     <div class="actions panel">
-      <button class="primary" data-job="analyze">Analyze</button>
+      <button data-job="analyze">Check photos & clips</button>
       <select id="stream" aria-label="Stream"><option value="detail_tour">Detail Tour</option><option value="smart_montage">Smart Montage</option></select>
       <button data-job="plan">Plan</button><button data-job="preview">Preview 540p</button><button data-job="render">Render</button>
       <button data-job="eval" title="Agreement with samples/labels.yaml">Evaluate labels</button>
@@ -226,24 +245,75 @@ async function showRun(id) {
 
 // ---------- Media -------------------------------------------------------------------------------------------
 async function viewMedia(assetId) {
-  const assets = await api(`/api/${state.slug}/assets`);
+  const [assets, outs] = await Promise.all([api(`/api/${state.slug}/assets`), api(`/api/${state.slug}/outputs`).catch(() => ({}))]);
   const reasons = [...new Set(assets.flatMap((a) => a.reasons.map((r) => r.split(":")[0])))];
+  const kept = assets.filter((a) => a.verdict === "keep"), photos = kept.filter((a) => a.kind === "image");
+  const input = state.inputs.find((i) => i.slug === state.slug);
+  const hasMontage = !!outs.smart_montage?.plan;
   main.innerHTML = `
-    <h1>Media <span class="muted">${assets.filter((a) => a.verdict === "keep").length} kept of ${assets.length}</span></h1>
+    <div class="page-head"><h1>Library</h1>
+      <span class="muted">${kept.length} of ${assets.length} kept · ${photos.length} photos, ${kept.length - photos.length} clips</span>
+      <span class="spacer"></span>
+      ${assets.length ? `<button id="sel-tour">Make a detail tour…</button>
+        <button class="primary" id="mk-montage">${hasMontage ? "Open montage" : "Make a montage"}</button>` : ""}
+    </div>
+    ${!assets.length ? `<div class="next-step"><p><strong>Next: check the photos and clips${input ? ` in ${esc(input.input_dir)}` : ""}.</strong>
+        SSShots measures sharpness, shake and exposure, finds duplicates and listens for speech. The first run takes a few minutes; later runs reuse the results.</p>
+        <button class="primary cta" id="analyze-first">Check photos & clips</button></div>`
+      : `<p class="hint">Click a file to see why it was kept or rejected. Rejected files are left out of videos unless you choose <em>Always include</em>.
+         <button class="link" id="reanalyze" title="Run the quality check again, e.g. after adding files or changing settings">Check again</button></p>`}
     <div class="chips" role="toolbar" aria-label="Filter">
       ${["all", "keep", "reject", "image", "video", "banned", "pinned", ...reasons].map((f, i) =>
-        `<button class="chip" data-f="${esc(f)}" aria-pressed="${i === 0}">${esc(f)}</button>`).join("")}
+        `<button class="chip" data-f="${esc(f)}" aria-pressed="${i === 0}">${esc(plain(f))}</button>`).join("")}
       <input type="search" id="q" placeholder="filter by name" aria-label="Filter by name">
-      <select id="sort" aria-label="Sort"><option value="time">capture time</option><option value="name">name</option><option value="kind">photos, then videos</option></select>
+      <select id="sort" aria-label="Sort"><option value="time">capture time</option><option value="name">name</option><option value="kind">photos, then clips</option></select>
     </div>
     <div class="grid" id="grid">${assets.map((a) => `
-      <button class="card ${esc(a.verdict)}" data-id="${esc(a.id)}" data-tags="${esc([a.verdict, a.kind, a.banned ? "banned" : "", a.pinned ? "pinned" : "", ...a.reasons.map((r) => r.split(":")[0])].join(" "))}" data-name="${esc(a.path.toLowerCase())}">
+      <button class="card ${esc(a.verdict)}" data-id="${esc(a.id)}" data-kind="${esc(a.kind)}" data-tags="${esc([a.verdict, a.kind, a.banned ? "banned" : "", a.pinned ? "pinned" : "", ...a.reasons.map((r) => r.split(":")[0])].join(" "))}" data-name="${esc(a.path.toLowerCase())}">
+        <span class="pick" aria-hidden="true"></span>
         <img loading="lazy" alt="" src="/api/${state.slug}/thumb/${esc(a.id)}">
         <span class="meta"><span class="name">${esc(a.path)}</span>
-          <span class="flags"><span class="badge ${esc(a.verdict)}">${esc(a.verdict)}</span>${a.reasons.map((r) => `<span class="badge">${esc(r.split(":")[0])}</span>`).join("")}
-          ${a.banned ? `<span class="badge failed">banned</span>` : ""}${a.pinned ? `<span class="badge ok">pinned</span>` : ""}</span>
+          <span class="flags"><span class="badge ${esc(a.verdict)}">${esc(plain(a.verdict))}</span>${a.reasons.map((r) => `<span class="badge">${esc(plain(r.split(":")[0]))}</span>`).join("")}
+          ${a.banned ? `<span class="badge failed">excluded</span>` : ""}${a.pinned ? `<span class="badge ok">always included</span>` : ""}</span>
           <span class="muted">${a.width ?? "?"}×${a.height ?? "?"}${a.duration_s ? ` · ${a.duration_s.toFixed(1)} s` : ""}${a.hdr && a.hdr !== "sdr" ? ` · ${esc(a.hdr.toUpperCase())}` : ""}</span>
-        </span></button>`).join("") || `<div class="empty">Nothing analysed yet: run Analyze on the Runs page.</div>`}</div>`;
+        </span></button>`).join("")}</div>
+    <div class="select-bar" id="select-bar" hidden><strong id="sel-n">0 photos</strong>
+      <span class="muted small-note">Click kept photos in the order the tour should visit them.</span><span style="flex:1"></span>
+      <button id="sel-cancel">Cancel</button><button class="primary" id="sel-go" disabled>Open in Detail Tour</button></div>`;
+  const runAnalyze = guard(async (e) => {
+    const b = e.currentTarget; b.setAttribute("aria-busy", "true"); b.disabled = true; b.textContent = "Checking…";
+    const j = await waitJob((await submitJob("analyze")).id);
+    if (j.status === "done") route();
+  });
+  $("#analyze-first")?.addEventListener("click", runAnalyze);
+  $("#reanalyze")?.addEventListener("click", runAnalyze);
+  $("#mk-montage")?.addEventListener("click", guard(async (e) => {
+    const b = e.currentTarget;
+    if (!hasMontage) {
+      b.disabled = true; b.setAttribute("aria-busy", "true"); b.textContent = "Planning montage…";
+      const music = (await api("/api/music"))[0];
+      const j = await waitJob((await submitJob("plan", { stream: "smart_montage", set: music ? { music: music.path } : {} })).id);
+      if (j.status !== "done") { b.disabled = false; b.textContent = "Make a montage"; return; }
+    }
+    location.hash = "#/timeline/smart_montage";
+  }));
+  // selecting photos for a (multi-photo) detail tour, in click order
+  let picked = [];
+  const grid0 = $("#grid");
+  const showPicked = () => {
+    grid0.querySelectorAll(".card").forEach((c) => {
+      const k = picked.indexOf(c.dataset.id); c.classList.toggle("picked", k >= 0);
+      c.querySelector(".pick").textContent = k >= 0 ? k + 1 : "";
+    });
+    $("#sel-n").textContent = `${picked.length} photo${picked.length === 1 ? "" : "s"}`; $("#sel-go").disabled = !picked.length;
+  };
+  const selecting = (on) => { main.classList.toggle("selecting", on); $("#select-bar").hidden = !on; if (!on) { picked = []; showPicked(); } };
+  $("#sel-tour")?.addEventListener("click", () => selecting(!main.classList.contains("selecting")));
+  $("#sel-cancel").addEventListener("click", () => selecting(false));
+  $("#sel-go").addEventListener("click", () => {
+    localStorage.setItem(`ssshots.tour.${state.slug}`, JSON.stringify(picked));  // the Detail Tour's multi-photo set
+    const first = picked[0]; selecting(false); location.hash = `#/tour/${first}`;
+  });
   let filter = "all";
   const grid = $("#grid"), sortBy = localStorage.getItem("ssshots.sort") || "time";
   $("#sort").value = sortBy;
@@ -264,7 +334,15 @@ async function viewMedia(assetId) {
     filter = b.dataset.f; main.querySelectorAll(".chip").forEach((x) => x.setAttribute("aria-pressed", x === b)); apply();
   }));
   $("#q").addEventListener("input", apply);
-  $("#grid").addEventListener("click", (e) => { const c = e.target.closest(".card"); if (c) location.hash = `#/media/${c.dataset.id}`; });
+  $("#grid").addEventListener("click", (e) => {
+    const c = e.target.closest(".card"); if (!c) return;
+    if (main.classList.contains("selecting")) {
+      if (c.dataset.kind !== "image" || c.classList.contains("reject")) return toast("Only kept photos can go in a detail tour", true);
+      const k = picked.indexOf(c.dataset.id); if (k >= 0) picked.splice(k, 1); else picked.push(c.dataset.id);
+      return showPicked();
+    }
+    location.hash = `#/media/${c.dataset.id}`;
+  });
   if (assetId) await openInspector(assetId);
 }
 
@@ -282,19 +360,22 @@ async function openInspector(id) {
   el.innerHTML = `
     <button class="close ghost" aria-label="Close inspector">✕</button>
     <h1 style="word-break:break-all">${esc(a.path)}</h1>
-    <div class="row" style="margin-bottom:10px"><span class="badge ${esc(a.verdict)}">${esc(a.verdict)}</span>
-      ${a.reasons.map((r) => `<span class="badge">${esc(r)}</span>`).join("")}</div>
+    <div class="row" style="margin-bottom:10px"><span class="badge ${esc(a.verdict)}">${esc(plain(a.verdict))}</span>
+      ${a.reasons.map((r) => `<span class="badge" title="${esc(r)}">${esc(plain(r.split(":")[0]))}</span>`).join("")}
+      <span style="flex:1"></span>
+      ${isVideo ? "" : `<a class="button primary" href="#/tour/${esc(a.id)}">Make a detail tour</a>`}</div>
     <div class="stage">${isVideo ? `<video controls preload="metadata" src="/api/${state.slug}/proxy/${esc(a.id)}#t=0.5"></video>`
       : `<span class="pic"><img alt="${esc(a.path)}" src="/api/${state.slug}/proxy/${esc(a.id)}">${rois}</span>`}</div>
-    <h2>Your decisions</h2>
+    <h2>Your choices</h2>
     <div class="row">
-      <label>Label <select id="label">${["", "keep", "reject", "reject:blurry", "reject:too_shaky", "reject:pocket", "reject:duplicate_of", "reject:low_resolution", "reject:overexposed", "reject:underexposed"]
-        .map((v) => `<option value="${v}" ${v === (d.label || "") ? "selected" : ""}>${v || "(no label)"}</option>`).join("")}</select></label>
-      <button id="ban" class="${d.banned ? "primary" : ""}" aria-pressed="${d.banned}">${d.banned ? "Banned" : "Ban"}</button>
-      <button id="pin" class="${d.pinned ? "primary" : ""}" aria-pressed="${d.pinned}" title="Always include in montages">${d.pinned ? "Pinned" : "Pin"}</button>
-      ${isVideo ? "" : `<a class="button" href="#/tour/${esc(a.id)}">Open in Tour Studio</a>`}
+      <button id="pin" class="toggle" aria-pressed="${d.pinned}" title="Always use this in montages, even if the quality check rejected it">${d.pinned ? "✓ Always included" : "Always include"}</button>
+      <button id="ban" class="danger" aria-pressed="${d.banned}" title="Never use this file in any video">${d.banned ? "✕ Excluded" : "Exclude"}</button>
     </div>
-    <p class="muted" style="font-size:12px">Labels go to <code>labels.yaml</code> (for Evaluate labels); ban/pin go to <code>overrides.yaml</code>. Both are read by the next pipeline run.</p>
+    <div class="row" style="margin-top:8px">
+      <label title="Your own verdict, used to measure and tune the quality check (Settings)">Your verdict <select id="label">${["", "keep", "reject", "reject:blurry", "reject:too_shaky", "reject:pocket", "reject:duplicate_of", "reject:low_resolution", "reject:overexposed", "reject:underexposed"]
+        .map((v) => `<option value="${v}" ${v === (d.label || "") ? "selected" : ""}>${v || "(no label)"}</option>`).join("")}</select></label>
+    </div>
+    <p class="muted" style="font-size:12px">Saved to <code>overrides.yaml</code> and <code>labels.yaml</code>; videos pick them up the next time they're made.</p>
     ${isVideo ? videoCharts(d) : photoFacts(d)}
     <h2>Metadata</h2>
     <dl class="kv">${[["id", a.id], ["size", `${a.width}×${a.height}`], ["rotation", a.rotation], ["duration", a.duration_s && fmtS(a.duration_s)],
@@ -329,7 +410,7 @@ async function openInspector(id) {
       const on = e.target.getAttribute("aria-pressed") !== "true";
       const cur = await api(`/api/${state.slug}/overrides`);
       await api(`/api/${state.slug}/overrides/${key}`, { method: "POST", body: { value: a.id.slice(0, 12), present: on, mtime: cur.mtime } });
-      toast(on ? `${key === "ban" ? "Banned" : "Pinned"}: applies on the next ${key === "ban" ? "analyze/plan" : "montage plan"}` : "Removed");
+      toast(on ? (key === "ban" ? "Excluded from videos" : "Always included in montages") : "Undone");
       openInspector(id);
     }));
   }
@@ -425,19 +506,30 @@ async function viewOutputs() {
       const rep = o.files.includes(repName) ? await api(file(stream, repName)) : "";
       const stale = o.mtimes[vid] < (o.mtimes["edit_plan.json"] || 0);
       return `<div class="pane" data-pane="${esc(vid)}" ${k ? "hidden" : ""}>
-        ${stale ? `<p class="badge running" role="alert">The plan changed after this video was rendered: render again to see the current plan.</p>` : ""}
+        ${stale ? `<p class="badge running" role="alert">You've changed this video since this file was made: export or preview again to see the changes.</p>` : ""}
         <p class="muted small-note">rendered ${when(new Date(o.mtimes[vid] * 1000).toISOString())}</p>
         <video class="player" controls preload="metadata" src="${file(stream, vid)}#t=0.5"></video>
         ${rep ? `<h2>Render report</h2><pre class="report">${esc(rep)}</pre>` : ""}</div>`;
     }));
     const tabs = vids.length > 1 ? `<div class="seg" role="tablist" aria-label="Render">${vids.map((v, k) =>
       `<label><input type="radio" name="vid-${esc(stream)}" value="${esc(v)}" ${k ? "" : "checked"}><span>${v === "final.mp4" ? "Final" : "Preview 540p"}</span></label>`).join("")}</div>` : "";
-    return `<div class="panel output" style="margin-bottom:16px"><div class="row"><h1 style="margin:0">${esc(stream.replace("_", " "))}</h1>${tabs}</div>
+    const title = { smart_montage: "Montage", detail_tour: "Detail tour" }[stream] || stream;
+    const edit = stream === "smart_montage" ? "#/timeline/smart_montage" : "#/tour";
+    const hasFinal = vids.includes("final.mp4"), finalStale = hasFinal && o.mtimes["final.mp4"] < (o.mtimes["edit_plan.json"] || 0);
+    return `<div class="panel output" style="margin-bottom:16px"><div class="row"><h1 style="margin:0">${esc(title)}</h1>${tabs}
+      <span style="flex:1"></span><a class="button" href="${edit}">Edit</a>
+      ${o.plan ? `<button class="${!hasFinal || finalStale ? "primary" : ""}" data-export="${esc(stream)}">${hasFinal && !finalStale ? "Export again" : "Export final video"}</button>` : ""}</div>
       ${o.plan ? `<p class="muted">${o.plan.items} shots · ${o.plan.audio_items} sound item(s) · ${o.plan.seconds} s · ${esc(o.plan.size)}</p>` : ""}
       ${panes.join("") || `<p class="muted">Not rendered yet.</p>`}
-      <div class="row" style="margin:8px 0">${o.files.map((f) => `<a href="${file(stream, f)}" target="_blank" rel="noopener">${esc(f)}</a>`).join(" · ")}</div></div>`;
+      <details><summary class="muted small-note">Files</summary><div class="row" style="margin:8px 0">${o.files.map((f) => `<a href="${file(stream, f)}" target="_blank" rel="noopener">${esc(f)}</a>`).join(" · ")}</div></details></div>`;
   }));
-  main.innerHTML = `<h1>Outputs</h1>${blocks.join("") || `<div class="empty">No plans or renders yet.</div>`}`;
+  main.innerHTML = `<h1>Videos</h1>${blocks.join("") || `<div class="next-step"><p><strong>No videos yet.</strong> Make one from the Library:
+    a montage of the whole trip, or a detail tour of your favourite photos.</p><a class="button primary cta" href="#/media">Go to Library</a></div>`}`;
+  main.querySelectorAll("[data-export]").forEach((b) => b.addEventListener("click", guard(async () => {
+    b.disabled = true; b.setAttribute("aria-busy", "true"); b.textContent = "Exporting… (a few minutes)";
+    const j = await waitJob((await submitJob("render", { stream: b.dataset.export })).id);
+    if (j.status === "done") { toast("Final video ready"); viewOutputs(); } else { b.disabled = false; b.textContent = "Export final video"; }
+  })));
   main.querySelectorAll(".output").forEach((box) => box.querySelectorAll('.seg input').forEach((r) => r.addEventListener("change", () => {
     box.querySelectorAll(".pane").forEach((p) => { p.hidden = p.dataset.pane !== r.value; p.querySelector("video")?.pause(); });
   })));
