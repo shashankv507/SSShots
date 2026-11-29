@@ -7,6 +7,30 @@ supersedes: none
 ---
 # Plan 001: Local travel-media pipeline, MVP execution (Detail Tour + Smart Montage)
 
+## Status (2026-11-30)
+| Phase | State | Gate |
+|---|---|---|
+| 0 Environment | Done | `doctor`: all required checks pass; NVENC needs driver >= 610 (libx264 used meanwhile) |
+| 1 Foundations | Done | Met: re-scan reads 0 files; adding 1 file reads 1 |
+| 2 Ingest + quality | Built | **G1 open**: needs the user's labels (`samples/labels.yaml`) and real video clips |
+| 3 Detail Tour | Built | **G2 met on real photos** (user: "captures my intended idea"); pacing is a user preference (`tour.max_pan_speed`) |
+| 4 Montage visuals | Built | G3 met on real photos (60 s, 3 moments, frame-exact); real clips untested |
+| 5 Montage audio | Built | G4: -14.0 LUFS, -1.2 dBTP, 18/18 cuts on the beat with music; real clip sound/speech untested |
+| 6 Extras | Not started | Next: the user's deferred "user control + AI" requirements, then OTIO export / overlays / Whisper / streams 3-4 |
+
+**Deviations from this plan as written** (details in `log.md`):
+- Shot cuts use HSV-histogram distance, not PySceneDetect.
+- CLIP ViT-B-32, not B-16 (the LAION aesthetic head exists for B-32).
+- Photo masters are q97 4:4:4 JPEG, not PNG.
+- Smart crop is a static per-shot crop.
+- FFmpeg 9: graphs go via `-/filter_complex`, colour tags via `setparams`.
+- `tour.max_pan_speed` stays 0.15, the value the approved tours used.
+- Added beyond the plan:
+  - growing small detected subjects to the pixel budget, subject/detector bonuses and an automatic reveal mode;
+  - photo-rule relaxation for photo-only folders and montage pins;
+  - beat refinement onto onsets and a limiter after loudnorm;
+  - docs in `docs/` (USAGE, CONFIGURATION, DEPENDENCIES) guarded by `tests/test_docs.py`.
+
 ## Objective
 Deliver the two MVP Idea Streams from `problem.md` (**Zoom & Pan Detail Tour** and **Smart Mixed
 Montage**) as one CLI-driven local pipeline on the RTX 3050 Ti (4 GB VRAM) laptop. The pipeline must be

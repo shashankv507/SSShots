@@ -1,0 +1,98 @@
+# Dependencies
+
+Everything is free and runs locally. Versions are those verified on the development machine (Windows 11,
+RTX 3050 Ti Laptop 4 GB, 20 threads); `uv.lock` pins the exact Python package set.
+
+## System tools
+
+| Tool | Version verified | Install | Used for | Required |
+|---|---|---|---|---|
+| FFmpeg / FFprobe (Gyan **full** build) | 9.1 | `winget install Gyan.FFmpeg` | Probing, preview copies, HDR→SDR (`zscale`, `tonemap`), stabilisation (`vidstab`), encoding, assembly (`xfade`), loudness (`loudnorm`) | Yes. The "essentials" build lacks `zscale`/`vidstab`. |
+| ExifTool | 13.64 | `winget install OliverBetz.ExifTool` | Capture time and time zone, device, GPS, orientation (batched) | Yes |
+| uv | 0.13.10 | `winget install astral-sh.uv` | Python 3.12 environment and packages | Yes |
+| yt-dlp | 2026.11.23 | `winget install yt-dlp.yt-dlp` | Optional: downloading licensed music | No |
+| NVIDIA driver | ≥ 610 for NVENC (installed: 576.57) | NVIDIA app / nvidia.com | GPU video encoding. Below 610, renders use libx264 on the CPU automatically. CUDA (for models) works on the installed driver. | No |
+
+**FFmpeg 9 notes** (handled in code; listed here for anyone extending it):
+- `-filter_complex_script` was removed: graphs are passed as files with `-/filter_complex <file>`.
+- Output-side `-color_primaries` / `-color_trc` are ignored: colour tags are set with the `setparams` filter.
+
+`ssshots doctor` checks all of the above.
+
+## Python packages
+
+Python **3.12** (via `uv python install 3.12`). Install: `uv sync --extra ml`.
+
+### Core (`dependencies`)
+
+| Package | Version | Used for |
+|---|---|---|
+| numpy | 2.5.5 | Arrays everywhere; the audio mixer |
+| opencv-python | 5.1.0.95 | Sharpness, optical flow / camera motion, warps in the photo renderer, saliency maps |
+| pillow | 13.0.0 | Image decoding, EXIF orientation, colour management (ICC → sRGB) |
+| pillow-heif | 1.9.0 | HEIC/HEIF photos |
+| imagehash | 4.3.2 | Perceptual hashes for burst/duplicate grouping |
+| xxhash | 4.1.0 | Fast content ids (asset identity, cache keys) |
+| scipy | 1.18.1 | Smoothing (camera trajectories), audio envelope filters |
+| pydantic | 2.14.4 | Data contracts (media index, edit plan) and strict settings |
+| pyyaml | 6.0.4 | Style files, overrides, labels |
+| typer | 0.29.3 | Command-line interface |
+| rich | 15.0.0 | Terminal tables and output |
+| jinja2 | 3.1.6 | HTML contact sheet |
+
+### AI/audio (`ml` extra)
+
+| Package | Version | Used for |
+|---|---|---|
+| torch (CUDA 12.6 build) | 2.14.1+cu126 | Runs every model, on the GPU when available |
+| open_clip_torch | 4.2.2 | CLIP ViT-B-32: "interesting" and aesthetic scores, embeddings for variety and pairing |
+| transformers | 5.24.1 | Florence-2 object detection (native class, no remote code) |
+| silero-vad | 6.3 | Speech detection (cut protection, music ducking) |
+| librosa | 1.0.1 | Beat tracking, onsets, resampling |
+| panns_inference | 0.1.1 | Ambient sound tagging (PANNs CNN14); pulls in torchlibrosa 0.1.0 |
+
+### Development (`dev` group)
+
+| Package | Version | Used for |
+|---|---|---|
+| pytest | 9.2.0 | Test suite (`uv run pytest`) |
+
+Installed transitively and worth knowing: torchvision 0.29.2 (with torch), torchlibrosa 0.1.0 (with panns_inference).
+
+## Models
+
+Downloaded automatically on first use. No accounts or tokens are needed.
+
+| Model | Purpose | Source | Download | GPU memory (peak, measured) | Stored in | Licence |
+|---|---|---|---|---|---|---|
+| Florence-2-base | Object boxes for tour details (people, buildings…) | Hugging Face `florence-community/Florence-2-base` | ~0.46 GB | 0.61 GB (fp16) | `~/.cache/huggingface` | MIT |
+| CLIP ViT-B-32 (OpenAI weights) | Interest + aesthetic scoring, embeddings | Hugging Face `timm/vit_base_patch32_clip_224.openai` (via open_clip) | ~0.6 GB | 1.04 GB (with the aesthetic head) | `~/.cache/huggingface` | MIT |
+| LAION aesthetic predictor v1 (ViT-B/32 linear head) | Aesthetic score | GitHub `LAION-AI/aesthetic-predictor` | 3 KB | (part of CLIP) | `.cache/models/` | MIT |
+| Silero VAD | Speech segments | bundled in the `silero-vad` package | (none) | CPU | package | MIT |
+| PANNs CNN14 (`Cnn14_mAP=0.431.pth`) + AudioSet labels | Ambient sound tags | Zenodo record 3987831; Google AudioSet CSV | ~0.33 GB | 0.61 GB | `~/panns_data` | Code MIT; AudioSet ontology CC BY 4.0 |
+
+Models load **one at a time** (enforced by `core/models.py`, hard limit 3.5 GB), so the 4 GB card is never shared.
+`panns_inference` normally downloads with `wget`, which Windows lacks; SSShots downloads both files itself.
+
+Why CLIP **B-32** rather than B-16: LAION publishes its aesthetic head only for B-32 (and L-14).
+
+## Media licences
+
+| Asset | Licence | Obligation |
+|---|---|---|
+| `music/carefree_kevin_macleod.mp3`: "Carefree" by Kevin MacLeod | CC BY 4.0 | Credit line in published videos (see `music/README.md`) |
+| Your photos/videos in `samples/` | Yours | Never committed (git-ignored) |
+
+## Storage
+
+| Location | Typical size | Notes |
+|---|---|---|
+| `.cache/` | ~250 MB for 30 photos + test media | Preview copies, ~10 MB photo masters (6144 px JPEG q97), measurements. Safe to delete. |
+| `out/` | ~160 MB | Renders and reports. |
+| Model caches | ~1.4 GB | Shared across projects. |
+
+## Hardware assumptions
+
+- 4 GB NVIDIA GPU (models peak at ≤ 1.04 GB each, loaded one at a time); everything also runs on CPU, slower.
+- Rendering uses the CPU encoder until the NVIDIA driver is updated (see above). Measured: a 60 s 1080p montage of
+  33 MP photos renders in ~90 s; a 45 s detail tour in ~60 s.

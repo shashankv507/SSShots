@@ -54,3 +54,8 @@
 - 111 tests. Real samples + music: 57.4 s, -14.0 LUFS, true peak -1.2 dBFS, audio = video = 57.400 s, 18/18 cuts on the beat (<= 0.44 frame)
 - Bugs found and fixed: PANNs downloads via `wget` (absent on Windows) -> direct download; audio_mode variable shadowed by photo framing mode (would have dropped all clip sound); moment changes missed downbeats (photo downbeat reach 1.3 s; one of two still misses: needs lookahead); librosa beats ~1 frame late and drifting at 117 vs 120 bpm -> onset refinement (5 ms mean error); linear loudnorm let true peak reach -0.8 -> limiter
 - Not yet validated on real clip sound/speech (samples are photos only)
+
+<!-- 2026-11-30T03:00:00+05:30 [docs] [update-docs] Documentation audit and completion -->
+- Audit found: 13 tour settings missing from config/default_style.yaml; tour.max_pan_speed was 0.25 in code but 0.15 in the YAML (the YAML won, so all approved tours used 0.15). Kept 0.15 (the approved look) and aligned the code default.
+- Added docs/USAGE.md (workflow, all commands, output layout, contact sheet, labels/tuning, overrides.yaml, music credit, troubleshooting), docs/CONFIGURATION.md (all 84 settings), docs/DEPENDENCIES.md (tools, packages with versions, models with size/VRAM/licence, storage, hardware); rewrote README as the entry point; marked current-analysis.md / proposed-approach.md as historical with the as-built differences; added a Status section to PLAN_001.
+- tests/test_docs.py guards: every setting in the YAML with the code default, every setting in CONFIGURATION.md, every command in USAGE.md, every declared package in DEPENDENCIES.md (verified it fails on the old YAML).

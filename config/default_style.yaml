@@ -38,18 +38,37 @@ quality:                  # Phase 2 filters; tune with `ssshots eval quality`
   window_step_s: 0.5
 
 tour:                     # Zoom & Pan Detail Tour
-  n_details: 3
-  min_native_ratio: 0.8   # crop must have >= 80% of output pixels (no visible upscaling)
-  max_iou: 0.25
-  max_overlap_small: 0.4  # overlap / smaller box: no detail nested inside another
+  # what to visit
+  n_details: 3            # details per photo (2-5)
+  max_photos: 1           # photos per tour when --photo is not given (joined with crossfades)
+  use_florence: true      # Florence-2 object boxes as extra detail candidates (GPU, ~0.6 GB)
+  weights: {detail: 0.35, interest: 0.35, aesthetic: 0.2, saliency: 0.1}  # detail ranking (z-scored per photo)
   detector_bonus: 0.4     # score bonus for boxes around a detected object (building, boat, ...)
-  subject_bonus: 1.0      # bonus for people and animals (labels: tour.subject_labels)
-  dwell_s: 2.5
-  reveal_s: 3.5
-  max_pan_speed: 0.15     # screen widths per second
+  subject_bonus: 1.0      # bonus for people and animals instead (labels below)
+  subject_labels: [person, man, woman, boy, girl, child, human face, people, dog, cat, bird, animal, cow,
+                   horse, monkey, goat, elephant, penguin]   # "penguin": Florence-2-base's label for a person in dark clothes
+  # sharpness budget (never show soft, upscaled pixels)
+  min_native_ratio: 0.8   # source px per output px a detail must keep (after the effective-resolution factor)
+  effective_retention: 0.8  # detail energy a down/up-scale must keep to count as "no real detail" (measures k_eff)
+  min_zoom: 1.4           # a detail must be at least this much tighter than the full view
+  # spacing between details
+  max_iou: 0.25           # max overlap (intersection over union)
+  max_overlap_small: 0.4  # max overlap measured against the smaller box: no detail nested inside another
+  min_center_dist: 0.12   # min distance between detail centres, fraction of the image diagonal
+  # camera timing and motion
+  dwell_s: 2.5            # time on each detail (with a slow push-in)
+  drift: 0.06             # push-in during a dwell, fraction of the view width
+  reveal_s: 3.5           # minimum duration of the final pull-back (speed limits may lengthen it)
+  end_hold_s: 1.2         # hold on the full view at the end
+  establishing_s: 0.0     # >0: open on the full photo for this long before the first detail
+  move_rate: 0.45         # van Wijk-Nuij path units per second before speed limiting (higher = faster moves)
+  max_pan_speed: 0.15     # on-screen pan limit, view widths per second (lower = smoother, slower; 0.25 = brisker)
+  max_zoom_rate: 0.5      # zoom limit, |d ln(view width)| per second (0.5 = ~1.65x per second)
+  rho: 1.2                # how much moves between distant details zoom out (1.42 = paper default; lower = flatter)
+  # framing and joins
   reveal_mode: auto       # crop | blurfill | auto (blurfill when a crop would hide >25% of the photo)
   auto_crop_min_area: 0.75
-  establishing_s: 0.0
+  crossfade_s: 0.8        # dissolve between photos in a multi-photo tour
 
 montage:                  # Smart Mixed Montage
   max_photo_ratio: 0.35

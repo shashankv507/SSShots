@@ -66,7 +66,7 @@ class TourParams(_Strict):
     reveal_s: float = 3.5  # minimum; the speed limits may lengthen it
     end_hold_s: float = 1.2
     move_rate: float = 0.45  # van Wijk-Nuij path units per second before speed limiting
-    max_pan_speed: float = 0.25  # view widths per second (judder limit at 30 fps)
+    max_pan_speed: float = 0.15  # view widths per second (the value the approved first tours used)
     max_zoom_rate: float = 0.5  # |d ln(view width)| per second
     rho: float = 1.2  # van Wijk-Nuij zoom-out amount (1.42 = paper default; lower = flatter)
     reveal_mode: Literal["crop", "blurfill", "auto"] = "auto"  # auto: blurfill if a crop would hide too much

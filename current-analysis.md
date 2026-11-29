@@ -1,3 +1,9 @@
+> **Historical document (written before implementation, 2026-11-29).** Kept for context; parts are superseded.
+> Current design: [PLAN_001](.project_cognition/implementation/plans/plan_001.md) and [architecture](.project_cognition/implementation/architecture.md).
+> Main differences as built: Hyperframes is not used (photo motion is rendered by a Python sub-pixel renderer);
+> CLIP ViT-B-32 replaces B-16/SigLIP; scene cuts use colour histograms instead of PySceneDetect; Whisper and the LLM
+> planner are deferred; NVENC needs NVIDIA driver >= 610, so libx264 is used meanwhile. Setup and usage: [README](README.md).
+
 # Current Environment, Tooling & Challenge Analysis
 
 ## 1. Local Machine Audit (`c:\Dev\SSShots`)

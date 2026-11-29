@@ -1,0 +1,131 @@
+# Using SSShots
+
+All commands run from the project folder with `uv run ssshots <command>`. Every command takes `--help`.
+
+## The workflow
+
+```text
+analyze  ──▶  (look at the contact sheet, optionally label + tune)  ──▶  plan  ──▶  preview  ──▶  render
+```
+
+```powershell
+uv run ssshots analyze samples                                    # 1. index, quality filter, contact sheet
+uv run ssshots plan samples --stream detail_tour                  # 2a. a zoom & pan tour of the best photo
+uv run ssshots plan samples --stream smart_montage `
+    --set target_duration_s=60 --set music=music/carefree_kevin_macleod.mp3   # 2b. a montage with music
+uv run ssshots preview samples --stream smart_montage             # 3. fast 540p check
+uv run ssshots render samples --stream smart_montage              # 4. full quality + report
+```
+
+Everything is cached by file content. Re-running is cheap, and adding files only processes the new ones.
+Planning never re-runs AI models whose results are cached, and rendering never re-plans.
+
+## Commands
+
+| Command | What it does | Main options |
+|---|---|---|
+| `doctor` | Checks FFmpeg (encoders, filters, HDR conversion), ExifTool, GPU/CUDA, Python packages, disk. Saves `.cache/capabilities.json`, which picks the video encoder (NVENC if the driver allows, else libx264). | `--project-dir` |
+| `scan <folder>` | Finds and identifies media (no analysis). Usually you run `analyze` instead. | `--project-dir` |
+| `analyze <folder>` | Scan → metadata → preview copies → quality measurements → keep/reject verdicts → media index → contact sheet. | `--style`, `--set`, `--no-report` |
+| `report <folder>` | Rebuilds the contact sheet from the current index. | |
+| `eval init <folder>` | Writes `<folder>/labels.yaml` pre-filled with current verdicts (keeps existing labels). | `--labels` |
+| `eval quality <folder>` | Agreement between verdicts and your labels; lists disagreements; `--sweep` tries a range of a threshold. | `--labels`, `--sweep key=lo:hi:step`, `--target`, `--style`, `--set` |
+| `plan <folder>` | Builds `edit_plan.json` for a stream. Runs (and caches) the AI models it needs. | `--stream detail_tour\|smart_montage`, `--photo` (tours), `--style`, `--set` |
+| `preview <folder>` | Renders the current plan at 540p. | `--stream` |
+| `render <folder>` | Renders the current plan at full resolution and writes the render report. | `--stream`, `--quality` (CRF/CQ, lower = better, default 18) |
+| `schema` | Exports JSON Schemas of the media index and edit plan to `docs/schema/`. | `--out-dir` |
+
+Global option on most commands: `--project-dir` (where `.cache/` and `out/` live; default: current folder).
+Settings: `--style my_style.yaml` and `--set key=value`; see [CONFIGURATION.md](CONFIGURATION.md).
+
+## Where things are
+
+```text
+<project>/
+├── .cache/                         shared, content-addressed (safe to delete: everything is rebuilt)
+│   ├── files.json                  path -> content id (fast re-scans)
+│   ├── capabilities.json           what this machine's FFmpeg/GPU can do (from `doctor`)
+│   ├── models/                     small model files (LAION aesthetic head)
+│   └── assets/<id[:2]>/<id>/       per file: metadata, measurements, embeddings, preview copies, 6144 px photo master
+└── out/<folder>-<hash>/            one per input folder
+    ├── media_index/
+    │   ├── assets.json             every file: metadata, verdict, reasons
+    │   ├── windows/<id>.json       per video: shots, trims, scored windows, 0.5 s quality cells
+    │   ├── audio/<id>.json         per video: loudness envelope, transients, speech segments
+    │   └── rois/<id>.json          per toured photo: chosen and rejected detail boxes with scores
+    ├── logs/<stage>.jsonl          every decision with its reason (quality, montage selection, ...)
+    ├── report/index.html           contact sheet
+    ├── overrides.yaml              your hand edits (create it yourself; see below)
+    └── detail_tour/ | smart_montage/
+        ├── edit_plan.json          the edit: every shot, camera move and sound piece; editable
+        ├── preview.mp4, preview_report.txt
+        └── final.mp4, final_report.txt
+```
+
+Model weights download on first use to `~/.cache/huggingface` (Florence-2, CLIP) and `~/panns_data` (PANNs);
+see [DEPENDENCIES.md](DEPENDENCIES.md).
+
+## Reading the contact sheet
+
+- Green border: kept. Red border: rejected, with a reason tag (`blurry`, `too shaky`, `pocket / dark`, `duplicate of …`, `low resolution`, …).
+- Videos show a timeline bar of 0.5 s cells:
+  - green: usable;
+  - grey: trimmed start/stop;
+  - orange: blurry;
+  - red: shaky;
+  - dark: pocket.
+
+  Tick marks show scene cuts; brackets under the bar show the kept windows. Hover a cell for its numbers.
+- Filter chips at the top show one reason or kind at a time.
+
+## Tuning the quality filter (gate G1)
+
+1. `uv run ssshots eval init samples`: creates `samples/labels.yaml` with one line per file, pre-filled.
+2. Edit only the lines you disagree with: `keep`, `reject`, or `reject:<reason>` (blurry, too_shaky, pocket, duplicate_of, low_resolution, too_short, overexposed, underexposed).
+3. `uv run ssshots eval quality samples`: shows agreement (target ≥ 90%) and the disagreements.
+4. `uv run ssshots eval quality samples --sweep quality.jitter_max=0.004:0.016:0.002`: tries each value in seconds, using cached measurements. Put the best value in your style file or `config/default_style.yaml`.
+
+## Editing the result
+
+You have three levels of control, from lightest to heaviest:
+
+1. **Settings** (`--set`, style files): change how plans are made; see [CONFIGURATION.md](CONFIGURATION.md).
+2. **`overrides.yaml`**: per-file decisions that survive re-planning (below).
+3. **`edit_plan.json`**: edit the plan directly (shot order, durations, camera keys, sound gains), then `render`.
+   Re-running `plan` overwrites it, so make durable changes in `overrides.yaml` instead.
+
+### overrides.yaml
+
+Create `out/<folder>-<hash>/overrides.yaml`. It's read by `analyze` (bans) and `plan`.
+
+```yaml
+ban: ["*IMG_0042*", "3fa9c1"]        # path globs or content-id prefixes (>= 6 hex characters): never use
+pin: ["3fa9c1@12.5-16.0", "b77e02"]   # montage: always include (a clip range, or a whole file/photo)
+roi:
+  "9d02ee": [[1200, 800, 2400, 1475]] # tour: use exactly these detail boxes (source pixels x1,y1,x2,y2)
+duration:
+  tour-0: 50                          # tour: stretch item to this many seconds (only slower, never past limits)
+```
+
+Content ids are shown on the contact sheet (the short code under each file name) and in `assets.json`.
+Quote id prefixes that are all digits (e.g. `"012345"`); the parser keeps them as text either way.
+
+## Music
+
+Put tracks in `music/` (git-ignored) and record their licence in `music/README.md`. The included test track is
+"Carefree" by Kevin MacLeod (CC BY 4.0). **Credit it in the description of any video you publish:**
+
+> "Carefree" Kevin MacLeod (incompetech.com), Licensed under Creative Commons: By Attribution 4.0 License, http://creativecommons.org/licenses/by/4.0/
+
+## Troubleshooting
+
+| Symptom | Cause / fix |
+|---|---|
+| `doctor`: `enc:h264_nvenc WARN driver too old: needs >= 610` | The FFmpeg 9 build needs NVIDIA driver ≥ 610. Renders use the CPU encoder (libx264) automatically. Update the driver to get GPU encoding; nothing else changes. |
+| `no photo has 2+ detail regions within the pixel budget` | The photo is too low-resolution for the output size. Use a higher-resolution photo, `--set resolution=540p`, or `--set tour.min_native_ratio=0.7`. |
+| Tour moves feel slow | `--set tour.max_pan_speed=0.25` (and/or `tour.dwell_s`), re-plan, re-render. |
+| A montage repeats near-identical shots | Lower `montage.near_duplicate` (e.g. 0.92). |
+| Montage shorter than the target | Not enough usable material. Check rejections on the contact sheet; lower quality thresholds. |
+| `music file not found` | `music=` paths are relative to the project folder (`music/<file>`), or absolute. |
+| First `plan` is slow | One-time model downloads (Florence-2 ~0.5 GB, CLIP ~0.6 GB, PANNs ~0.33 GB). Later runs use the cache. |
+| Out of disk | Delete `.cache/` (rebuilt on demand) or old `out/<folder>-*` folders. |
