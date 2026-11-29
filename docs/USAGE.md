@@ -160,14 +160,31 @@ selecting several photos in the Library (**Make a detail tour…**, or **Change 
 - **Sharpness** on every frame: **Sharp · 2.2× zoom**, or **⚠ Will look soft at 7.8× zoom**. For a soft frame, choose
   **Widen until sharp** (same centre, zoomed out just enough) or **Keep anyway**. Soft frames are never dropped
   silently: the plan and render report mark them.
-- **AI suggestions** are dashed on the photo. **✓** keeps one as your frame, **✕** removes it for good, **Keep all as
-  mine** keeps them all. If a photo has none yet, **Get AI suggestions** runs the analysis (about 10–60 s, GPU).
-  Tick **more AI ideas** to see extra candidates.
+- **Pace** (right panel), shown with the resulting video length:
+  - **Camera speed** (0.25×–3×): how fast the camera travels between frames; faster means a shorter video.
+  - **Seconds at each frame:** how long it rests on each one. A frame can set its own under *Seconds here*.
+  - **At each frame:** **Push in** (the default: arrive slightly wide and creep in), **Hold still**, or **Pull
+    back**. A frame can differ: select it, then *Here the camera…*.
+  - **Between frames:** **Swoop** (zoom out while travelling, then back in, which shows where the next detail is) or
+    **Glide** (a straight move, no zooming out).
+  - **Back to the default pace** undoes all four.
+- **AI suggestions:**
+  - **Suggest N frames.** There's no fixed maximum: the slider goes as high as the photo has room for well-spaced,
+    sharp frames ("room for 9"). **Allow suggestions closer together** lets them sit nearer each other and overlap
+    more, so more fit (for example 9 → 15).
+  - **Every suggestion has a name:** a short caption written by the AI (Florence-2), e.g. "view of a small town with
+    smoke coming out of it", shown on its card and on the photo. Naming runs in the background the first time
+    (about 1–2 s per frame) and is cached. Keeping a suggestion gives the frame that name.
+  - **Play suggestions I haven't kept yet:** on (the default), suggestions play unless you remove them. Off, they're
+    only shown for review, and the video uses just the frames you keep. This is the way to ask for many
+    suggestions, then keep the meaningful ones.
+  - **✓ keep** makes a suggestion your frame, **✕** removes it for good, **Keep all as mine** keeps them all. If a
+    photo has none yet, **Get AI suggestions** runs the analysis (about 10–60 s, GPU). Tick **more AI ideas** to
+    see extra candidates on the photo.
 - **Watch without rendering:** the yellow line is the camera path; the slider (or ▶) shows the real video frame at
   any moment under *What the camera sees*, and the tour length updates as you edit.
 - **Tour settings** (folded at the bottom of the panel):
-  - **Which frames:** **Mine + AI** (default: your frames always stay, the AI adds more), **Only mine**, or
-    **AI picks all**.
+  - **Let the AI choose every frame:** ignores yours (they stay saved).
   - **Order:** **My order** (the frame strip; reordering switches to it) or **Best order** (shortest, smoothest
     camera path).
   - **Video shape:** landscape 16:9 or portrait 9:16.
@@ -241,10 +258,16 @@ pin: ["3fa9c1@12.5-16.0", "b77e02"]   # montage: always include (a clip range, o
 order: ["b77e02", "3fa9c1"]            # montage: these files swap into each other's places in this sequence (Timeline drag)
 tour:                                 # Detail Tour choices per photo (the UI writes these for you)
   "4c3027cef26f":
-    mode: assist                      # auto | assist (default) | manual
+    mode: assist                      # auto | assist (default: suggestions play) | manual (only frames you kept)
     order: keep                       # keep (your order) | auto (shortest camera path)
+    ai_frames: 8                      # how many AI frames to suggest (no fixed maximum); default: tour.n_details
+    ai_close: true                    # let suggestions sit closer together (more fit)
+    speed: 1.5                        # camera speed factor (2 = twice as fast: a shorter video)
+    dwell_s: 2.0                      # seconds at each frame (default: tour.dwell_s)
+    arrive: hold                      # at each frame: push (default) | hold | pull
+    moves: glide                      # between frames: swoop (default) | glide
     frames:                           # source pixels x1, y1, x2, y2
-      - {box: [1646, 611, 3400, 1597], label: village, dwell_s: 3.0}
+      - {box: [1646, 611, 3400, 1597], label: village, dwell_s: 3.0, arrive: push}   # a frame may override arrive
       - {box: [459, 4958, 3570, 6708], label: person, keep_soft: true}   # kept although below the budget
     dismissed: [[3500, 1750, 5250, 2736]]   # AI suggestions never to use again
 roi:                                  # older form, still read as manual frames

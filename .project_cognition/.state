@@ -1,1 +1,1 @@
-{ "phase": "implementation", "command": "ux-restructure", "note": "Videos home + shared editor layout done; next: the deferred user-control requirements", "timestamp": "2026-11-29T21:36:31+05:30" }
+{ "phase": "implementation", "command": "tour-controls", "note": "Detail tour pace/arrival/moves controls and uncapped captioned AI suggestions done", "timestamp": "2026-11-30T00:55:58+05:30" }

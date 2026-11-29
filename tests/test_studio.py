@@ -121,7 +121,9 @@ def test_assist_fills_free_slots_and_respects_dismissed(studio):
     path = client.post(f"/api/{slug}/tour/{a.id}/path", json={"spec": spec}).json()
     assert path["order"][0]["source"] == "user" and path["frames"] and path["duration_s"] > 5
     manual = client.post(f"/api/{slug}/tour/{a.id}/suggest", json={"spec": {**spec, "mode": "manual"}}).json()
-    assert manual["picks"] == []  # manual: exactly my frames
+    assert not manual["plays"] and manual["picks"]  # manual: suggestions are only shown for review...
+    mpath = client.post(f"/api/{slug}/tour/{a.id}/path", json={"spec": {**spec, "mode": "manual"}}).json()
+    assert all(d["source"] == "user" for d in mpath["order"])  # ...the video uses exactly my frames
 
 
 def test_save_replaces_legacy_roi_and_rejects_bad_specs(studio):
@@ -138,10 +140,10 @@ def test_save_replaces_legacy_roi_and_rejects_bad_specs(studio):
     assert stale.status_code == 409
 
 
-def test_manual_mode_still_offers_ai_ideas_as_alternatives(studio):
+def test_manual_mode_still_offers_ai_ideas_for_review(studio):
     client, ws, a, slug = studio
     spec = {"mode": "manual", "order": "keep", "frames": [F_LEFT], "dismissed": []}
     r = client.post(f"/api/{slug}/tour/{a.id}/suggest", json={"spec": spec}).json()
     if not r["ai_ready"]:
         pytest.skip("candidates not computed in this session")
-    assert r["picks"] == [] and r["alternatives"]  # nothing added, ideas available on request
+    assert r["picks"] and not r["plays"]  # nothing added to the video; the ideas are there to keep or remove

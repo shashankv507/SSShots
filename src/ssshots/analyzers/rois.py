@@ -252,3 +252,36 @@ def compute_candidates(photos: list[tuple[Asset, Path]], cache: AnalyzerCache, a
         cache.put(a.id, ANALYZER, VERSION, params, prelim)
         result[a.id] = prelim
     return result
+
+
+# --- captions for suggested frames (names that say what's there) ---------------------------------------
+CAPTIONS = "frame_captions"
+CAPTIONS_VERSION = 1
+
+
+def box_key(box) -> str:
+    return ",".join(str(int(round(float(v)))) for v in box)
+
+
+def cached_captions(cache: AnalyzerCache, asset_id: str) -> dict[str, str]:
+    return cache.get(asset_id, CAPTIONS, CAPTIONS_VERSION) or {}
+
+
+def caption_boxes(a: Asset, master: Path, boxes: list, cache: AnalyzerCache, progress=lambda m: None) -> dict[str, str]:
+    """Florence-2 captions for frames of a photo (boxes in source px), cached per photo and box."""
+    from PIL import Image
+
+    have = cached_captions(cache, a.id)
+    todo = [b for b in boxes if box_key(b) not in have]
+    if todo:
+        with Image.open(master) as im:
+            im.load()
+            k = im.width / float(a.width)  # source px -> master px
+            with gpu_model("florence2-base", vm.load_florence) as (model, _):
+                for i, b in enumerate(todo):
+                    crop = im.crop(tuple(int(round(float(v) * k)) for v in b))
+                    crop.thumbnail((768, 768))
+                    have[box_key(b)] = model.caption(crop)
+                    progress(f"{a.path}: frame {i + 1}/{len(todo)}: {have[box_key(b)]}")
+        cache.put(a.id, CAPTIONS, CAPTIONS_VERSION, None, have)
+    return {box_key(b): have[box_key(b)] for b in boxes}

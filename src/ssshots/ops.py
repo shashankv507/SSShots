@@ -114,6 +114,26 @@ def suggest(ws: Workspace, style: StyleConfig, photos: list[str], *, progress=la
     return OpResult(res, rec.path, summary)
 
 
+def caption(ws: Workspace, photo: str, boxes: list, *, progress=lambda m: None) -> OpResult:
+    """Name the AI's suggested frames of a photo with short captions (cached), for the Detail tour editor."""
+    from .analyzers import rois as roi_an
+    from .core.io import read_json
+    from .core.schema import MediaIndex
+    from .ingest.proxies import ensure_photo_master
+    from .streams.detail_tour import _match
+
+    index = MediaIndex.model_validate(read_json(ws.assets_path))
+    (a,) = _match(index, [photo])
+    with recorded(runs_dir(ws), "caption", ws.input_dir, {"photo": a.path, "boxes": len(boxes)}, progress) as rec:
+        with rec.stage("captions") as st:
+            master = ensure_photo_master(ws.cache(), a, ws.input_dir / a.path)
+            res = roi_an.caption_boxes(a, master, boxes, ws.cache(), progress=rec.log)
+            st["computed"] = len(boxes)
+        summary = {"photo": a.path, "captions": res}
+        rec.data["summary"] = summary
+    return OpResult(res, rec.path, summary)
+
+
 HISTORY_KEEP = 3
 
 

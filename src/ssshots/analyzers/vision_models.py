@@ -55,6 +55,31 @@ class Florence:
         parsed = self.processor.post_process_generation(text, task=task, image_size=image.size)[task]
         return [(tuple(map(float, b)), str(lbl)) for b, lbl in zip(parsed.get("bboxes", []), parsed.get("labels", []))]
 
+    def caption(self, image: Image.Image) -> str:
+        """A short description of the image (Florence-2 <CAPTION>)."""
+        import torch
+
+        dtype = torch.float16 if self.device == "cuda" else torch.float32
+        inputs = self.processor(text="<CAPTION>", images=image.convert("RGB"), return_tensors="pt").to(self.device, dtype)
+        with torch.inference_mode():
+            ids = self.model.generate(**inputs, max_new_tokens=32, num_beams=3, do_sample=False)
+        text = self.processor.batch_decode(ids, skip_special_tokens=False)[0]
+        return short_caption(self.processor.post_process_generation(text, task="<CAPTION>", image_size=image.size)["<CAPTION>"])
+
+
+def short_caption(text: str, max_len: int = 60) -> str:
+    """Florence's caption as a frame name: 'A group of houses on a hill.' -> 'group of houses on a hill'."""
+    t = " ".join(str(text).replace("<pad>", "").split()).strip().rstrip(".")
+    for art in ("A ", "An ", "The "):
+        if t.startswith(art):
+            t = t[len(art):]
+            break
+    if t.lower().startswith("in this image we can see "):
+        t = t[len("in this image we can see "):]
+    if len(t) > max_len:
+        t = t[:max_len].rsplit(" ", 1)[0]
+    return t[:1].lower() + t[1:] if t[:2] != t[:2].upper() else t
+
 
 def load_florence(device: str) -> Florence:
     import torch

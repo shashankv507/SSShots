@@ -137,15 +137,22 @@ def _tour(ws: Workspace, a: Asset, spec: TourSpec, aspect: str | None):
 
 
 def suggest(ws: Workspace, a: Asset, spec: TourSpec, aspect: str | None) -> dict:
-    """What the AI would add under this spec (assist/auto), and the best alternatives with reasons."""
+    """The AI's suggested frames for review (as many as the spec asks for), whether they play in the video
+    (assist/auto) or are only shown (manual), and further alternatives with reasons."""
     _, t, ready = _tour(ws, a, spec, aspect)
+    if spec.mode == "manual":  # the AI adds nothing to the video, but its ideas stay up for review
+        _, t, _ = _tour(ws, a, spec.model_copy(update={"mode": "assist"}), aspect)
     picks = [_public(c) for c in t.details if c["source"] != "user"]
-    rejected = t.rejected
-    if spec.mode == "manual":  # the AI adds nothing, but its ideas stay available as optional alternatives
-        _, ideas, _ = _tour(ws, a, spec.model_copy(update={"mode": "assist"}), aspect)
-        rejected = [c for c in ideas.details if c["source"] != "user"] + ideas.rejected
-    alts = [_public(c) for c in rejected if c.get("reason") not in ("low_resolution", "too_wide", "dismissed")][:12]
-    return {"ai_ready": ready, "picks": picks, "alternatives": alts}
+    asked = spec.ai_frames if spec.ai_frames is not None else max(0, style_for(aspect).tour.n_details - len(spec.frames))
+    alts = [_public(c) for c in t.rejected if c.get("reason") not in ("low_resolution", "too_wide", "dismissed")][:12]
+    # how many well-spaced, sharp-enough frames the photo can offer at most (the slider's honest ceiling)
+    _, most, _ = _tour(ws, a, spec.model_copy(update={"mode": "assist" if spec.mode == "manual" else spec.mode, "ai_frames": 10_000}), aspect)
+    caps = roi_an.cached_captions(ws.cache(), a.id)
+    for c in picks + alts:  # a short caption names every suggestion (computed by a "caption" job, then cached)
+        c["caption"] = caps.get(roi_an.box_key(c["box"]))
+    return {"ai_ready": ready, "picks": picks, "plays": spec.mode != "manual", "asked": asked,
+            "available": sum(1 for c in most.details if c["source"] != "user"), "alternatives": alts,
+            "uncaptioned": [c["box"] for c in picks if c["caption"] is None]}
 
 
 def path(ws: Workspace, a: Asset, spec: TourSpec, aspect: str | None) -> dict:

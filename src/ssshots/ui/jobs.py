@@ -21,7 +21,7 @@ from .. import ops
 from ..core.config import load_style
 from ..core.workspace import Workspace
 
-KINDS = ("analyze", "plan", "preview", "render", "eval", "doctor", "suggest")
+KINDS = ("analyze", "plan", "preview", "render", "eval", "doctor", "suggest", "caption")
 _ids = itertools.count(1)
 
 
@@ -130,6 +130,8 @@ class JobManager:
         elif job.kind == "plan":
             res = ops.plan(ws, p.get("stream", "detail_tour"), style, photos=p.get("photos") or None, sets=sets,
                            style_path=style_path, progress=progress)
+        elif job.kind == "caption":
+            res = ops.caption(ws, p["photo"], p.get("boxes") or [], progress=progress)
         elif job.kind == "suggest":
             res = ops.suggest(ws, style, p.get("photos") or [], progress=progress)
         elif job.kind == "preview":

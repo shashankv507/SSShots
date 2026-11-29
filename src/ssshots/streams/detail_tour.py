@@ -78,6 +78,7 @@ def user_frame(asset: Asset, frame: TourFrame, master_w: int, out_w: int, aspect
         need = min(fit_w, tp.min_native_ratio * out_w * k / m_per_src * 1.001)
         fix = list(roi_an.shape_box(cx, cy, need, aspect, img_w, img_h) or box)
     c = {"box": [float(v) for v in box], "source": "user", "label": frame.label or "", "dwell_s": frame.dwell_s,
+         "arrive": frame.arrive,
          "keep_soft": frame.keep_soft, "k_eff": k, "r_eff": round(r_eff, 3), "zoom": round(fit_w / (box[2] - box[0]), 2),
          "below_budget": below, "fix_box": [float(v) for v in fix] if fix else None, "score": 0.0}
     c["view"] = (*_centre(c), box[2] - box[0])
@@ -86,6 +87,17 @@ def user_frame(asset: Asset, frame: TourFrame, master_w: int, out_w: int, aspect
 
 def _dismissed(box, dismissed) -> bool:
     return any(roi_an.iou(box, d) >= 0.5 or _overlap_small(box, d) >= 0.6 for d in dismissed)
+
+
+def spec_params(tp: TourParams, spec: TourSpec | None) -> TourParams:
+    """The tour params for one photo under its Tour Studio spec: speed scales every move limit, and the
+    spec's seconds-per-frame replace the style's."""
+    if spec is None or (spec.speed == 1.0 and spec.dwell_s is None):
+        return tp
+    k = spec.speed
+    return tp.model_copy(update={"move_rate": tp.move_rate * k, "max_pan_speed": tp.max_pan_speed * k,
+                                 "max_zoom_rate": tp.max_zoom_rate * k, "dwell_s": spec.dwell_s or tp.dwell_s,
+                                 "reveal_s": tp.reveal_s / k, "end_hold_s": tp.end_hold_s})
 
 
 def select_details(asset: Asset, cands: list[dict], master_w: int, out_w: int, aspect: float, tp: TourParams,
@@ -108,6 +120,9 @@ def select_details(asset: Asset, cands: list[dict], master_w: int, out_w: int, a
     if spec and spec.mode == "manual":
         return user, []
     dismissed = list(spec.dismissed) if spec else []
+    if spec is not None and spec.ai_close:  # the user asked for denser suggestions: relax the spacing rules
+        tp = tp.model_copy(update={"max_iou": max(tp.max_iou, 0.5), "max_overlap_small": max(tp.max_overlap_small, 0.75),
+                                   "min_center_dist": min(tp.min_center_dist, 0.05)})
 
     pool = [dict(c) for c in cands if c.get("k_eff")]
     metrics = {k: _z([c.get(k, 0.0) for c in pool]) for k in tp.weights}
@@ -121,7 +136,10 @@ def select_details(asset: Asset, cands: list[dict], master_w: int, out_w: int, a
 
     selected: list[dict] = list(user)
     rejected: list[dict] = []
-    target = max(tp.n_details, len(user))
+    if spec is not None and spec.ai_frames is not None:  # the user chose how many AI frames to add
+        target = len(user) + spec.ai_frames if spec.mode != "auto" else max(1, spec.ai_frames)
+    else:
+        target = max(tp.n_details, len(user))
     for c in pool:
         x0, y0, x1, y1 = c["box"]
         bw = x1 - x0
@@ -239,23 +257,34 @@ def _fit_duration(start: View, end: View, ease: str, dur_s: float, asset: Asset,
 
 
 def build_camera(asset: Asset, details: list[dict], full: View, aspect: float, mode: str, tp: TourParams,
-                 fps: int, duration_override: float | None = None) -> tuple[list[CameraKey], int]:
+                 fps: int, duration_override: float | None = None, *, arrive: str = "push",
+                 moves: str = "swoop", speed: float = 1.0) -> tuple[list[CameraKey], int]:
+    """Camera keys through the details. At each frame the camera pushes in (arrives slightly wide and creeps in),
+    holds still, or pulls back slightly (`arrive`, per frame or for the tour); between frames it swoops (van
+    Wijk-Nuij: zooms out while travelling) or glides (straight, smooth)."""
     def wide(v: View) -> View:
         return (v[0], v[1], v[2] * (1 + tp.drift))
 
+    def ends(d: dict) -> tuple[View, View]:  # (where the camera arrives, where the dwell ends)
+        how = d.get("arrive") or arrive
+        v = d["view"]
+        return (v, v) if how == "hold" else (v, wide(v)) if how == "pull" else (wide(v), v)
+
+    move_ease = "smootherstep" if moves == "glide" else "vwn"
     segments: list[tuple[View, str, float]] = []  # (target, ease, seconds)
-    start = wide(details[0]["view"])
+    start = ends(details[0])[0]
     if tp.establishing_s > 0:
         start = full
         segments.append((full, "linear", tp.establishing_s))
-        segments.append((wide(details[0]["view"]), "vwn", vwn_length(full, wide(details[0]["view"]), tp.rho) / tp.move_rate))
+        segments.append((ends(details[0])[0], move_ease, vwn_length(full, ends(details[0])[0], tp.rho) / tp.move_rate))
+    prev = start
     for i, d in enumerate(details):
+        arrive_at, dwell_end = ends(d)
         if i > 0:
-            prev = details[i - 1]["view"]
-            segments.append((wide(d["view"]), "vwn", max(1.2, vwn_length(prev, wide(d["view"]), tp.rho) / tp.move_rate)))
-        segments.append((d["view"], "linear", d.get("dwell_s") or tp.dwell_s))  # a user frame may set its own
-    last = details[-1]["view"]
-    segments.append((full, "vwn", max(tp.reveal_s, vwn_length(last, full, tp.rho) / tp.move_rate)))
+            segments.append((arrive_at, move_ease, max(1.2 / speed, vwn_length(prev, arrive_at, tp.rho) / tp.move_rate)))
+        segments.append((dwell_end, "linear", d.get("dwell_s") or tp.dwell_s))  # a user frame may set its own
+        prev = dwell_end
+    segments.append((full, move_ease, max(tp.reveal_s, vwn_length(prev, full, tp.rho) / tp.move_rate)))
     segments.append(((full[0], full[1], full[2] * 0.985), "linear", tp.end_hold_s))
 
     fitted = []
@@ -386,9 +415,12 @@ def photo_tour(a: Asset, spec: TourSpec | None, cands: list[dict], master: Path,
 def tour_item(t: PhotoTour, item_id: str, start: int, xfade: int, aspect: float, tp: TourParams, fps: int,
               duration_override: float | None = None) -> tuple[VideoItem, list[dict]]:
     """The plan item (camera keys) for one photo tour, plus its details in visiting order."""
+    tp = spec_params(tp, t.spec)
     full = full_view(t.asset, aspect, t.mode, t.details)
     ordered = order_with_spec(t.details, full, t.spec, tp.rho)
-    keys, n = build_camera(t.asset, ordered, full, aspect, t.mode, tp, fps, duration_override)
+    keys, n = build_camera(t.asset, ordered, full, aspect, t.mode, tp, fps, duration_override,
+                           arrive=t.spec.arrive if t.spec else "push", moves=t.spec.moves if t.spec else "swoop",
+                           speed=t.spec.speed if t.spec else 1.0)
     mine = sum(d["source"] == "user" for d in ordered)
     soft = [i + 1 for i, d in enumerate(ordered) if d.get("below_budget")]
     labels = ", ".join(d.get("label") or (f"frame {i + 1}" if d["source"] == "user" else d["source"].split("@")[0])

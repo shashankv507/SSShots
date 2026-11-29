@@ -89,7 +89,7 @@ async function pickFolder() {
 
 // ---------- jobs ------------------------------------------------------------------------------------
 const JOB_NAMES = { analyze: "Checking photos & clips", plan: "Planning", preview: "Making preview", render: "Exporting final video",
-  suggest: "Finding AI frames", eval: "Comparing with your labels", doctor: "System check" };
+  suggest: "Finding AI frames", caption: "Naming AI frames", eval: "Comparing with your labels", doctor: "System check" };
 const jobName = (k) => JOB_NAMES[k] || k;
 // photo/clip reasons in plain words (filters, badges)
 const PLAIN = { all: "All", keep: "Kept", reject: "Rejected", image: "Photos", video: "Clips", banned: "Excluded", pinned: "Always included",

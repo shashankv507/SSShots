@@ -14,8 +14,9 @@ export function createStudio(h) {
   const tourKey = () => `ssshots.tour.${state.slug}`;
   const tourSet = () => JSON.parse(localStorage.getItem(tourKey()) || "[]");
   const saveTourSet = (ids) => localStorage.setItem(tourKey(), JSON.stringify(ids));
-  const MODES = { assist: ["Mine + AI", "Your frames, and the AI adds more"], manual: ["Only mine", "Exactly your frames"],
-                  auto: ["AI picks all", "The AI chooses every frame"] };
+  const ARRIVE = { push: ["Push in", "Arrive slightly wide and creep in while resting"], hold: ["Hold still", "Rest on the frame without moving"],
+                   pull: ["Pull back", "Rest, slowly widening a little"] };
+  const VERB = { push: "pushes in", hold: "holds still", pull: "pulls back" };
 
   // ---------- entry ---------------------------------------------------------------------------------
   async function view(main, assetId) {
@@ -49,14 +50,34 @@ export function createStudio(h) {
     document.getElementById("ed-side").innerHTML = `
       <div id="conflict"></div>
       <section id="selected"></section>
-      <section id="sugg-box"><h2>AI suggestions</h2><div id="sugg"></div></section>
+      <section id="pace"><h2>Pace <span class="muted" id="pace-len"></span></h2>
+        <div class="field"><label for="speed">Camera speed <strong id="v-speed"></strong></label>
+          <input type="range" id="speed" min="0.25" max="3" step="0.05" aria-describedby="speed-note">
+          <div class="small-note muted range-ends" id="speed-note"><span>slower, longer video</span><span>faster, shorter</span></div></div>
+        <div class="field"><label for="dwell">Seconds at each frame <strong id="v-dwell"></strong></label>
+          <input type="range" id="dwell" min="0.5" max="8" step="0.5"></div>
+        <div class="field"><div class="small-note muted">At each frame</div>
+          <div class="seg" role="radiogroup" aria-label="At each frame">${Object.entries(ARRIVE).map(([v, [label, tip]]) =>
+            `<label title="${tip}"><input type="radio" name="arrive" value="${v}"><span>${label}</span></label>`).join("")}</div></div>
+        <div class="field"><div class="small-note muted">Between frames</div>
+          <div class="seg" role="radiogroup" aria-label="Between frames">
+            <label title="Zoom out while travelling, then back in: shows where the next detail is"><input type="radio" name="moves" value="swoop"><span>Swoop</span></label>
+            <label title="Move straight across, no zooming out"><input type="radio" name="moves" value="glide"><span>Glide</span></label></div></div>
+        <button class="link small-note" id="pace-reset" hidden>Back to the default pace</button>
+      </section>
+      <section id="sugg-box"><h2>AI suggestions</h2>
+        <div class="field"><label for="ai-n">Suggest <strong id="v-ai"></strong> frames <span class="muted small-note" id="ai-room"></span></label>
+          <input type="range" id="ai-n" min="0" max="10" step="1"></div>
+        <label class="row small-note" style="gap:6px" title="Let suggestions sit nearer each other and overlap more, so more of them fit">
+          <input type="checkbox" id="ai-close"> Allow suggestions closer together</label>
+        <label class="row small-note" style="gap:6px" title="Off: suggestions are only shown, for you to keep or remove; the video uses only the frames you kept">
+          <input type="checkbox" id="ai-plays"> Play suggestions I haven't kept yet</label>
+        <div id="sugg"></div></section>
       <section><h2>What the camera sees</h2><img id="preview" class="preview" alt="The video frame at the current position"></section>
       <section id="photos"></section>
       <details class="settings">
         <summary>Tour settings</summary>
-        <div class="field"><div class="small-note muted">Which frames</div>
-          <div class="seg" role="radiogroup" aria-label="Which frames">${Object.entries(MODES).map(([m, [label, tip]]) =>
-            `<label title="${tip}"><input type="radio" name="mode" value="${m}"><span>${label}</span></label>`).join("")}</div></div>
+        <div class="field"><label class="row" style="gap:6px"><input type="checkbox" id="ai-all"> Let the AI choose every frame (ignores yours)</label></div>
         <div class="field"><div class="small-note muted">Order</div>
           <div class="seg" role="radiogroup" aria-label="Order">
             <label title="The order of the frame strip"><input type="radio" name="order" value="keep"><span>My order</span></label>
@@ -155,7 +176,8 @@ export function createStudio(h) {
     list.forEach((sg, j) => {
       const el = document.createElement("div");
       el.className = `sugg ${sg.kind}`;
-      el.innerHTML = `<span class="tag">AI${sg.label ? " · " + esc(sg.label) : ""} ${sg.zoom}×
+      const nm = sgName(sg);
+      el.innerHTML = `<span class="tag" title="${esc(nm)}">AI${nm ? " · " + esc(nm.length > 28 ? nm.slice(0, 27) + "…" : nm) : ""} ${sg.zoom}×
         <button class="mini" data-act="accept" title="Keep as my frame">✓</button><button class="mini" data-act="dismiss" title="Never suggest this again">✕</button></span>`;
       S.viewer.addOverlay(el, toVp(sg.box));
       S.els.set(`s${j}`, el);
@@ -206,10 +228,11 @@ export function createStudio(h) {
   // ---------- frame edits, undo, autosave -------------------------------------------------------------------
   function addFrame(f) {
     if (S.spec.mode === "auto") S.spec.mode = "assist";  // drawing a frame means you want it used
-    S.spec.frames.push({ box: f.box, label: f.label || "", dwell_s: null, keep_soft: false });
+    S.spec.frames.push({ box: f.box, label: f.label || "", dwell_s: null, keep_soft: false, arrive: null });
     S.sel = S.spec.frames.length - 1; changed();
   }
-  function acceptSugg(sg) { addFrame({ box: sg.box.map(Math.round), label: sg.label || "" }); }
+  const sgName = (sg) => sg.caption || sg.label || "";
+  function acceptSugg(sg) { addFrame({ box: sg.box.map(Math.round), label: sgName(sg) }); }
   function dismissSugg(sg) { S.spec.dismissed.push(sg.box.map(Math.round)); changed(); }
   function select(i) {
     S.sel = i;
@@ -237,8 +260,9 @@ export function createStudio(h) {
     S.spec = JSON.parse(S.history.pop()); S.sel = null; changed(true);
   }
   // compare specs as the server stores them (it fills defaults), to tell "the file changed elsewhere" from "this photo changed"
-  const norm = (sp) => JSON.stringify({ mode: sp.mode, order: sp.order,
-    frames: (sp.frames || []).map((f) => ({ box: f.box.map(Math.round), label: f.label || "", dwell_s: f.dwell_s ?? null, keep_soft: !!f.keep_soft })),
+  const norm = (sp) => JSON.stringify({ mode: sp.mode, order: sp.order, ai_frames: sp.ai_frames ?? null, ai_close: !!sp.ai_close, speed: sp.speed ?? 1,
+    dwell_s: sp.dwell_s ?? null, arrive: sp.arrive || "push", moves: sp.moves || "swoop",
+    frames: (sp.frames || []).map((f) => ({ box: f.box.map(Math.round), label: f.label || "", dwell_s: f.dwell_s ?? null, keep_soft: !!f.keep_soft, arrive: f.arrive || null })),
     dismissed: (sp.dismissed || []).map((b) => b.map(Math.round)) });
 
   async function save(st = S) {
@@ -295,7 +319,18 @@ export function createStudio(h) {
       const sc = document.getElementById("scrub");
       if (S.path) { sc.max = S.path.frames.length - 1; if (first || +sc.value > +sc.max) sc.value = 0; }
       renderAll(); drawOverlays(); showFrame();
+      nameSuggestions();
     } catch (e) { toast(e.message, true); }
+  }
+
+  async function nameSuggestions() {
+    const todo = S?.sugg?.uncaptioned || [];
+    if (!todo.length || S.naming) return;
+    const st = S; st.naming = true;
+    try {
+      const job = await waitJob((await submitJob("caption", { photo: st.id.slice(0, 12), boxes: todo })).id);
+      if (job.status === "done" && st === S) refresh(false);
+    } finally { st.naming = false; }
   }
 
   let frameReq = 0;
@@ -337,7 +372,20 @@ export function createStudio(h) {
     q("#show-path").addEventListener("change", (e) => { S.showPath = e.target.checked; drawPath(); });
     q("#show-alt").addEventListener("change", (e) => { S.showAlt = e.target.checked; drawOverlays(); });
     q("#aspect").addEventListener("change", (e) => { localStorage.setItem("ssshots.aspect", e.target.value); view(main, S.id); });
-    main.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener("change", () => { S.spec.mode = r.value; changed(); }));
+    // pace & AI: sliders show their value while dragging, and apply when released
+    const setSpec = (k, v, dflt) => { if (v === dflt) delete S.spec[k]; else S.spec[k] = v; changed(); };
+    q("#speed").addEventListener("input", (e) => (q("#v-speed").textContent = `${(+e.target.value).toFixed(2)}×`));
+    q("#speed").addEventListener("change", (e) => setSpec("speed", +e.target.value, 1));
+    q("#dwell").addEventListener("input", (e) => (q("#v-dwell").textContent = `${e.target.value} s`));
+    q("#dwell").addEventListener("change", (e) => setSpec("dwell_s", +e.target.value, null));
+    q("#ai-n").addEventListener("input", (e) => (q("#v-ai").textContent = e.target.value));
+    q("#ai-n").addEventListener("change", (e) => setSpec("ai_frames", +e.target.value, null));
+    main.querySelectorAll('input[name="arrive"]').forEach((r) => r.addEventListener("change", () => setSpec("arrive", r.value, "push")));
+    main.querySelectorAll('input[name="moves"]').forEach((r) => r.addEventListener("change", () => setSpec("moves", r.value, "swoop")));
+    q("#pace-reset").addEventListener("click", () => { for (const k of ["speed", "dwell_s", "arrive", "moves"]) delete S.spec[k]; changed(); });
+    q("#ai-plays").addEventListener("change", (e) => { S.spec.mode = e.target.checked ? "assist" : "manual"; changed(); });
+    q("#ai-close").addEventListener("change", (e) => setSpec("ai_close", e.target.checked, false));
+    q("#ai-all").addEventListener("change", (e) => { S.spec.mode = e.target.checked ? "auto" : "assist"; changed(); });
     main.querySelectorAll('input[name="order"]').forEach((r) => r.addEventListener("change", () => { S.spec.order = r.value; changed(); }));
     q("#scrub").addEventListener("input", showFrame);
     let playing = null;
@@ -388,7 +436,7 @@ export function createStudio(h) {
       else if (act === "go") S.viewer.viewport.fitBounds(toVp(f.box));
       else if (act === "deselect") select(null);
       else if (act === "accept-all") {
-        for (const p of S.sugg.picks) S.spec.frames.push({ box: p.box.map(Math.round), label: p.label || "", dwell_s: null, keep_soft: false });
+        for (const p of S.sugg.picks) S.spec.frames.push({ box: p.box.map(Math.round), label: sgName(p), dwell_s: null, keep_soft: false, arrive: null });
         if (S.spec.mode === "auto") S.spec.mode = "assist";
         changed();
       } else if (act === "undismiss") { S.spec.dismissed = []; changed(); }
@@ -405,6 +453,7 @@ export function createStudio(h) {
       if (k === "label") f.label = e.target.value.trim();
       if (k === "dwell") f.dwell_s = e.target.value ? Math.max(0.3, +e.target.value) : null;
       if (k === "keep_soft") f.keep_soft = e.target.checked;
+      if (k === "arrive") f.arrive = e.target.value || null;
       changed();
     });
   }
@@ -420,7 +469,21 @@ export function createStudio(h) {
   // ---------- rendering ---------------------------------------------------------------------------------------
   function renderAll() {
     const root = document.getElementById("ed-side"); if (!root || !S) return;
-    root.querySelectorAll('input[name="mode"]').forEach((r) => (r.checked = r.value === S.spec.mode));
+    const sp = S.spec, tour = S.info.tour;
+    const speed = sp.speed ?? 1, dwell = sp.dwell_s ?? tour.dwell_s;
+    root.querySelector("#speed").value = speed; root.querySelector("#v-speed").textContent = `${speed.toFixed(2)}×`;
+    root.querySelector("#dwell").value = dwell; root.querySelector("#v-dwell").textContent = `${dwell} s`;
+    root.querySelectorAll('input[name="arrive"]').forEach((r) => (r.checked = r.value === (sp.arrive || "push")));
+    root.querySelectorAll('input[name="moves"]').forEach((r) => (r.checked = r.value === (sp.moves || "swoop")));
+    root.querySelector("#pace-reset").hidden = !["speed", "dwell_s", "arrive", "moves"].some((k) => sp[k] != null && sp[k] !== { speed: 1, arrive: "push", moves: "swoop" }[k]);
+    root.querySelector("#pace-len").textContent = S.path ? `· video ${S.path.duration_s.toFixed(1)} s` : "";
+    const asked = sp.ai_frames ?? S.sugg?.asked ?? 0, room = S.sugg?.available ?? 0;
+    root.querySelector("#ai-n").max = Math.max(1, room, asked);  // no fixed cap: as many as the photo has room for
+    root.querySelector("#ai-n").value = asked; root.querySelector("#v-ai").textContent = asked;
+    root.querySelector("#ai-room").textContent = S.sugg?.ai_ready ? `(room for ${room})` : "";
+    root.querySelector("#ai-close").checked = !!sp.ai_close;
+    root.querySelector("#ai-plays").checked = sp.mode !== "manual"; root.querySelector("#ai-plays").disabled = sp.mode === "auto";
+    root.querySelector("#ai-all").checked = sp.mode === "auto";
     root.querySelectorAll('input[name="order"]').forEach((r) => (r.checked = r.value === S.spec.order));
     if (S.sel != null && S.sel >= S.spec.frames.length) S.sel = null;
     renderStrip(); renderSelected(); renderSugg(); renderSaveState();
@@ -438,8 +501,10 @@ export function createStudio(h) {
         <img alt="" loading="lazy" draggable="false" src="${thumbUrl(f.box)}"><span class="num">${i + 1}</span>${flag}
         <span class="cap">${esc(f.label || (c ? `${c.zoom}× zoom` : ""))}</span></div>`;
     });
-    const ai = S.spec.mode === "manual" ? [] : (S.sugg?.picks || []).map((sg, j) => `<div class="fcard ai" data-s="${j}" title="Added by the AI: click to keep it as yours">
+    const plays = S.sugg?.plays !== false;
+    const ai = (S.sugg?.picks || []).map((sg, j) => `<div class="fcard ai ${plays ? "" : "idea"}" data-s="${j}" title="${plays ? "Suggested by the AI and in the video unless you remove it" : "Suggested by the AI; not in the video unless you keep it"}: click to keep it as yours">
         <img alt="" loading="lazy" draggable="false" src="${thumbUrl(sg.box)}"><span class="num">AI</span>
+        <span class="name" title="${esc(sgName(sg))}">${sgName(sg) ? esc(sgName(sg)) : `<span class="muted">naming…</span>`}</span>
         <span class="cap"><button class="mini" data-act="keep" title="Keep as my frame">✓ keep</button><button class="mini" data-act="dismiss" title="Never suggest this again">✕</button></span></div>`);
     el.innerHTML = [...cards, ...ai, `<div class="fcard add" data-add title="Draw a new frame on the photo (F)"><span class="plus">＋</span><span class="cap">Draw frame</span></div>`].join("");
   }
@@ -470,7 +535,10 @@ export function createStudio(h) {
       <img class="sel-thumb" alt="" src="${thumbUrl(f.box)}">
       ${sharp}
       <div class="field"><label>Name <input type="text" data-k="label" value="${esc(f.label || "")}" placeholder="optional, shown in reports"></label></div>
-      <div class="field"><label>Seconds here <input type="number" data-k="dwell" value="${f.dwell_s ?? ""}" placeholder="${S.info.tour.dwell_s}" step="0.5" min="0.3" style="width:80px"></label></div>
+      <div class="field"><label>Seconds here <input type="number" data-k="dwell" value="${f.dwell_s ?? ""}" placeholder="${S.spec.dwell_s ?? S.info.tour.dwell_s}" step="0.5" min="0.3" style="width:80px"></label></div>
+      <div class="field"><label>Here the camera <select data-k="arrive">
+        <option value="" ${f.arrive ? "" : "selected"}>${VERB[S.spec.arrive || "push"]} (tour setting)</option>
+        ${Object.entries(VERB).map(([v, verb]) => `<option value="${v}" ${f.arrive === v ? "selected" : ""}>${verb}</option>`).join("")}</select></label></div>
       <div class="row"><button class="small" data-act="up" ${i ? "" : "disabled"}>← Earlier</button><button class="small" data-act="down" ${i < S.spec.frames.length - 1 ? "" : "disabled"}>Later →</button>
         <button class="small" data-act="go">Zoom to it</button><span style="flex:1"></span><button class="small danger" data-act="del">Delete</button></div>`;
   }
@@ -480,8 +548,10 @@ export function createStudio(h) {
     const sg = S.sugg;
     el.innerHTML = !sg ? "" : !sg.ai_ready
       ? `<p class="muted small-note">The AI hasn't looked at this photo yet.</p><button data-act="get-ai">Get AI suggestions</button>`
-      : S.spec.mode === "manual" ? `<p class="muted small-note">Only your frames are used. Tick <strong>more AI ideas</strong> above the photo to see suggestions.</p>`
-      : `<p class="muted small-note">${sg.picks.length ? `The AI adds <strong>${sg.picks.length}</strong> frame(s), dashed in the strip and on the photo. ✓ keeps one as yours; ✕ removes it.` : "The AI adds nothing: your frames fill the tour."}</p>
+      : `<p class="muted small-note">${sg.picks.length
+            ? `<strong>${sg.picks.length}</strong> suggestion(s), dashed in the strip and on the photo${sg.plays ? " (they play in the video)" : " (only shown: the video uses the frames you keep)"}. ✓ keeps one as yours; ✕ removes it for good.`
+            : sg.asked ? "No more suggestions fit: try fewer frames of your own, or bring back removed ones." : "Move the slider to get suggestions."}
+          ${sg.asked > sg.picks.length && sg.picks.length ? ` This photo has room for ${sg.available} well-spaced, sharp suggestions.` : ""}</p>
          <div class="row">${sg.picks.length ? `<button class="small" data-act="accept-all">Keep all ${sg.picks.length} as mine</button>` : ""}
          ${S.spec.dismissed.length ? `<button class="link small-note" data-act="undismiss">Bring back ${S.spec.dismissed.length} removed</button>` : ""}</div>`;
   }
