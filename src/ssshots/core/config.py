@@ -41,6 +41,7 @@ class QualityParams(_Strict):
     pocket_min_s: float = 1.0
     shot_cut_threshold: float = 0.4  # HSV histogram Bhattacharyya distance
     min_shot_s: float = 0.5
+    cut_max_camera_speed: float = 0.3  # colour change during faster camera motion is a pan, not a cut (diag/s)
     trim_min_s: float = 0.3
     trim_max_s: float = 1.2
     trim_settle_s: float = 0.4

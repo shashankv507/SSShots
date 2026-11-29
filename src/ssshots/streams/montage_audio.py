@@ -116,11 +116,22 @@ def sync_items(video: list[VideoItem], sounds: list[ClipSound], moments: list[in
         if v.kind != "clip" or not snd.has_audio:
             continue
         fade = max(min_f, v.transition_in.dur_f)
+        span = (v.src_in_s, v.src_in_s + v.dur_f / fps)
+        has_speech = any(a < span[1] and b > span[0] for a, b in snd.speech)
+        # sound with nothing "featured" (waves, bells, laughter...) is turned down, but never speech:
+        # the sound tagger doesn't count speech as ambience, and real talking clips scored as "dull"
+        dull = snd.interest < ap.ambience_interest_min and not has_speech
         items[i] = AudioItem(id=f"a{i:03d}", role="sync", src=v.src, start_f=v.start_f, dur_f=v.dur_f,
                              src_in_s=v.src_in_s, fade_in_f=fade, fade_out_f=min_f,
-                             gain_db=0.0 if snd.interest >= ap.ambience_interest_min else ap.dull_sync_gain_db,
-                             reason="clip sound" + ("" if snd.interest >= ap.ambience_interest_min
-                                                    else f" (dull, {ap.dull_sync_gain_db:+.0f} dB)"))
+                             gain_db=ap.dull_sync_gain_db if dull else 0.0,
+                             reason="clip sound" + (" (speech)" if has_speech else
+                                                    f" (dull, {ap.dull_sync_gain_db:+.0f} dB)" if dull else ""))
+    if items:  # the montage's last sound fades out with the music instead of stopping on one frame
+        last = max(items)
+        end = max(x.start_f + x.dur_f for x in video)
+        if items[last].start_f + items[last].dur_f >= end - 1:
+            items[last].fade_out_f = max(items[last].fade_out_f,
+                                         min(items[last].dur_f, round(ap.music_fade_out_s * fps)))
     pair = 0
     for i in range(len(video) - 1):
         a, b = items.get(i), items.get(i + 1)

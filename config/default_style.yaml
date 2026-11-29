@@ -31,6 +31,7 @@ quality:                  # Phase 2 filters; tune with `ssshots eval quality`
   pocket_min_s: 1.0
   shot_cut_threshold: 0.4       # HSV histogram distance between frames
   min_shot_s: 0.5
+  cut_max_camera_speed: 0.3     # a colour change while the camera moves faster than this is a whip pan, not a cut
   trim_min_s: 0.3
   trim_max_s: 1.2
   trim_settle_s: 0.4

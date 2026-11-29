@@ -221,3 +221,14 @@ def test_beats_are_on_the_hits(click_track, tmp_path):
     b = np.asarray(m["beats"])
     assert m["tempo_bpm"] == pytest.approx(120, abs=1)
     assert np.abs(b - np.round(b / 0.5) * 0.5).max() <= 0.010  # within 10 ms of every click
+
+
+def test_speech_is_never_turned_down_and_last_sound_fades_with_the_music():
+    """Real clips: talking was tagged as 'dull' ambience (-6 dB), and the montage's last sound stopped on 1 frame."""
+    video = [_v(0, 0, 90, src_in=5.0), _v(1, 90, 90, src_in=5.0)]
+    talk = ma.ClipSound(True, interest=-0.2, speech=((5.5, 6.5),))   # dull by the tagger, but someone speaks
+    wind = ma.ClipSound(True, interest=-0.2)
+    a0, a1 = ma.sync_items(video, [talk, wind], [0, 1], AP, FPS, {})
+    assert a0.gain_db == 0.0 and "speech" in a0.reason
+    assert a1.gain_db == AP.dull_sync_gain_db
+    assert a1.fade_out_f == round(AP.music_fade_out_s * FPS)  # the final sound fades out with the music

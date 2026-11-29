@@ -1,1 +1,1 @@
-{ "phase": "implementation", "command": "hardening", "note": "Hardening pass done (5 fixes from the review); next: real phone clips for G1, then UI-3 Tune", "timestamp": "2026-11-29T19:46:49+05:30" }
+{ "phase": "validation", "command": "samples-video", "note": "Real clips analysed and 5 fixes made; G1 awaits user label corrections; next UI-3", "timestamp": "2026-11-29T20:12:35+05:30" }

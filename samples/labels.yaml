@@ -35,3 +35,18 @@ assets:
   "DSC06577.JPG": keep   # predicted
   "DSC06593.JPG": keep   # predicted
   "DSC06598.JPG": keep   # predicted
+  "20261128_070712.mp4": keep   # predicted
+  "20261128_072827.mp4": keep   # predicted
+  "20261128_073558.mp4": keep   # predicted
+  "20261128_074414.mp4": keep   # predicted
+  "20261128_074437.mp4": keep   # predicted
+  "20261128_074658.mp4": keep   # predicted
+  "20261128_082154.mp4": keep   # predicted
+  "20261128_082238.mp4": reject:too_shaky   # predicted
+  "20261128_093230.mp4": keep   # predicted
+  "20261128_093321.mp4": keep   # predicted
+  "20261128_093344.mp4": keep   # predicted
+  "20261128_093352.mp4": keep   # predicted
+  "20261128_093541.mp4": keep   # predicted
+  "20261128_093603.mp4": keep   # predicted
+  "20261128_093901.mp4": keep   # predicted

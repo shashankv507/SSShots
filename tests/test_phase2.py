@@ -252,3 +252,38 @@ def test_untrackable_footage_is_not_scored_perfectly_steady():
     w = untracked["windows"][0]
     assert w["scores"]["steady"] == 0.5 and w["scores"]["low_tracking"] == 1.0 and w["verdict"] == "keep"
     assert untracked["summary"]["low_tracking_windows"] == len(untracked["windows"])
+
+
+# --- first real phone footage (Samsung Galaxy S25 Ultra, 2026-11-29) ----------------------------------
+def test_android_video_time_is_start_not_end(tmp_path):
+    """Android writes the container time when recording stops; the start is that minus the duration."""
+    from ssshots.ingest.metadata import _device_id, resolve_time
+
+    rec = {"Keys:AndroidVersion": "17", "Keys:AndroidTimeZone": "+0530", "QuickTime:CreateDate": "2026:11:28 01:37:35",
+           "Samsung:SamsungModel": "SM-S938B", "UserData:Author": "Galaxy S25 Ultra"}
+    named = tmp_path / "20261128_070712.mp4"
+    named.write_bytes(b"")
+    t, src, conf = resolve_time(MediaKind.video, rec, None, named, None, 20.7)
+    assert t == datetime(2026, 11, 28, 1, 37, 12, tzinfo=timezone.utc) and src.startswith("filename_start") and conf == 1.0
+    other = tmp_path / "clip.mp4"
+    other.write_bytes(b"")
+    t2, src2, _ = resolve_time(MediaKind.video, rec, None, other, None, 20.7)
+    assert t2 == datetime(2026, 11, 28, 1, 37, 14, 300000, tzinfo=timezone.utc) and "android end time" in src2
+    iphone = {"QuickTime:CreateDate": "2026:11:28 01:37:35"}  # not Android: unchanged
+    assert resolve_time(MediaKind.video, iphone, None, other, None, 20.7)[0] == datetime(2026, 11, 28, 1, 37, 35,
+                                                                                         tzinfo=timezone.utc)
+    assert _device_id(rec) == "samsung-sm-s938b"
+
+
+def test_whip_pan_is_not_a_shot_cut():
+    """A real clip panned fast onto the sky; the colour change was read as two cuts."""
+    from ssshots.analyzers.video_quality import C as COL, evaluate_video
+    from ssshots.core.timebase import ProxyMap
+
+    still = _motion(np.zeros(120))
+    still[60, COL["scene"]] = 0.8  # a real cut: camera still on both sides
+    whip = _motion(np.full(120, 0.8 / 15))  # 0.8 diagonals/s pan
+    whip[60, COL["scene"]] = 0.8
+    pm, q = ProxyMap(proxy_fps="15"), QualityParams()
+    assert len(evaluate_video("a" * 32, still, pm, q)["shots"]) == 2
+    assert len(evaluate_video("a" * 32, whip, pm, q)["shots"]) == 1

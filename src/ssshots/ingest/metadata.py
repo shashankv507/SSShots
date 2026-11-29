@@ -30,12 +30,13 @@ from ..core.timebase import ProxyMap, parse_rate, round_s
 from ..core.tools import require_tool, run
 
 ANALYZER = "metadata"
-VERSION = 1
+VERSION = 2  # 2: Samsung/Android device ids; Android video start = end time - duration
 
 EXIF_TAGS = [
     "DateTimeOriginal", "OffsetTimeOriginal", "OffsetTime", "SubSecTimeOriginal", "CreateDate", "CreationDate",
     "Make", "Model", "SerialNumber", "InternalSerialNumber", "AndroidMake", "AndroidModel", "AndroidManufacturer",
     "GPSLatitude", "GPSLongitude", "GPSAltitude", "Orientation",
+    "SamsungModel", "Author", "AndroidVersion", "AndroidTimeZone",  # Samsung/Android phones
 ]
 
 _DT_RE = re.compile(
@@ -104,7 +105,11 @@ def _first(rec: dict[str, Any], *names: str) -> Any:
 
 def _device_id(rec: dict[str, Any]) -> str | None:
     make = _first(rec, "Make", "AndroidMake", "AndroidManufacturer")
-    model = _first(rec, "Model", "AndroidModel")
+    model = _first(rec, "Model", "AndroidModel", "SamsungModel")
+    if model is None and _first(rec, "AndroidVersion") is not None:
+        model = _first(rec, "Author")  # Samsung writes the marketing name there, e.g. "Galaxy S25 Ultra"
+    if make is None and _first(rec, "SamsungModel") is not None:
+        make = "samsung"
     if not make and not model:
         return None
     raw = f"{make or ''} {model or ''}".strip().lower()
@@ -125,8 +130,31 @@ def _to_utc(dt: datetime) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
+def _is_android(rec: dict[str, Any]) -> bool:
+    return any(k.split(":", 1)[-1] in ("AndroidVersion", "AndroidTimeZone", "SamsungModel", "AndroidModel")
+               for k in rec)
+
+
+_FILENAME_TS = re.compile(r"(?<!\d)(20\d{2})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})(?!\d)")
+
+
+def _filename_start(path: Path, rec: dict[str, Any]) -> datetime | None:
+    """Local start time from a phone-style name (20261128_070712.mp4), made absolute with the phone's
+    recorded time zone (AndroidTimeZone). None if either is missing."""
+    m = _FILENAME_TS.search(path.stem)
+    tz = _first(rec, "AndroidTimeZone")
+    if not m or not isinstance(tz, str):
+        return None
+    try:
+        local = datetime(*(int(g) for g in m.groups()))
+    except ValueError:
+        return None
+    aware = parse_exif_datetime(local.strftime("%Y:%m:%d %H:%M:%S"), tz)
+    return _to_utc(aware) if aware is not None and aware.tzinfo is not None else None
+
+
 def resolve_time(kind: MediaKind, rec: dict[str, Any], probe: dict[str, Any] | None, path: Path,
-                 trip_timezone: str | None) -> tuple[datetime, str, float]:
+                 trip_timezone: str | None, duration_s: float | None = None) -> tuple[datetime, str, float]:
     if kind is MediaKind.image:
         dto = _first(rec, "DateTimeOriginal", "CreateDate")
         offset = _first(rec, "OffsetTimeOriginal", "OffsetTime")
@@ -143,7 +171,16 @@ def resolve_time(kind: MediaKind, rec: dict[str, Any], probe: dict[str, Any] | N
             return _to_utc(dt), "quicktime_creationdate", 1.0
         dt = parse_exif_datetime(rec.get("QuickTime:CreateDate"))
         if dt is not None:
-            return dt.replace(tzinfo=timezone.utc), "quicktime_createdate_utc", 0.9
+            t = dt.replace(tzinfo=timezone.utc)
+            if _is_android(rec) and duration_s:
+                # Android writes the container time when recording *stops*: the start is that minus the length.
+                # Cross-check with a YYYYMMDD_HHMMSS start time in the file name when there is one.
+                start = t - timedelta(seconds=duration_s)
+                named = _filename_start(path, rec)
+                if named is not None and abs((named - start).total_seconds()) <= 3:
+                    return named, "filename_start (android, matches createdate - duration)", 1.0
+                return start, "quicktime_createdate_utc - duration (android end time)", 0.9
+            return t, "quicktime_createdate_utc", 0.9
         ct = ((probe or {}).get("format", {}).get("tags", {}) or {}).get("creation_time")
         if ct:
             try:
@@ -250,7 +287,7 @@ def extract(assets: list[Asset], input_dir: Path, trip_timezone: str | None, *, 
         if "error" in info:
             return a.id, info
         rec = exif.get(_key(p), {})
-        t, src, conf = resolve_time(a.kind, rec, info.get("probe"), p, trip_timezone)
+        t, src, conf = resolve_time(a.kind, rec, info.get("probe"), p, trip_timezone, info.get("duration_s"))
         info.pop("probe", None)
         gps = _gps(rec)
         info.update(time_utc=t.isoformat(), time_source=src, time_confidence=conf, device_id=_device_id(rec),

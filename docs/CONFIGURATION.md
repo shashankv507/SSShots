@@ -63,6 +63,7 @@ Tune against your own labels with `ssshots eval quality --sweep`.
 | `edge_density_min` | `0.004` | Frames with fewer edges count as featureless (pocket, lens cap). | Rarely. |
 | `pocket_min_s` | `1.0` | Dark/featureless runs at least this long are `pocket`. | Rarely. |
 | `shot_cut_threshold` | `0.4` | Colour-histogram change that counts as a scene cut inside one file (shake-proof). | Edited clips with soft cuts. |
+| `cut_max_camera_speed` | `0.3` | A colour change only counts as a cut if the camera was nearly still on both sides (below this many frame diagonals per second). Fast pans onto different content (sky, ground) are not cuts. | Edited clips with cuts during motion. |
 | `min_shot_s` | `0.5` | Minimum shot length between detected cuts. | Rarely. |
 | `trim_min_s` | `0.3` | Always trim at least this much from each clip end (the record-button press). | Rarely. |
 | `trim_max_s` | `1.2` | Trim at most this much while waiting for the camera to settle. | Rarely. |

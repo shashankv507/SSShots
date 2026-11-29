@@ -175,11 +175,19 @@ def evaluate_video(asset_id: str, m: np.ndarray, proxy_map: ProxyMap, q: Quality
 
     dark = (m[:, C["luma"]] < q.dark_luma_max) | (m[:, C["edges"]] < q.edge_density_min)
 
-    # shots
+    # shots: a sharp colour change is a cut only if the camera was nearly still on both sides. A whip pan
+    # onto different content (sky, ground) changes colour just as sharply, but the camera moves through it
+    # (real phone clip: 0.75-0.96 diag/s around two false "cuts"; a real cut had 0.0 on both sides).
+    cam_speed = np.hypot(m[:, C["dx"]], m[:, C["dy"]]) * fps
+    half = max(2, int(round(0.5 * fps)))
     cuts = [0]
     min_shot = int(q.min_shot_s * fps)
     for i in np.flatnonzero(m[:, C["scene"]] > q.shot_cut_threshold):
-        if i - cuts[-1] >= min_shot:
+        before = cam_speed[max(0, i - half):max(0, i - 1)]
+        after = cam_speed[i + 2:i + 2 + half]
+        moving = max(float(np.median(before)) if len(before) else 0.0,
+                     float(np.median(after)) if len(after) else 0.0) > q.cut_max_camera_speed
+        if not moving and i - cuts[-1] >= min_shot:
             cuts.append(int(i))
     shots = list(zip(cuts, cuts[1:] + [n]))
 
