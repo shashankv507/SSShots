@@ -155,13 +155,24 @@ selecting several photos in the Library (**Make a detail tour…**, or **Change 
   in the file never interrupt you.
 - **Zoom and pan** with the mouse wheel and drag, as in a map (the photo streams in tiles cut from the same master
   the renderer uses). **Whole photo** resets the view.
-- **Draw a frame:** **＋ Draw frame** (or **F**), then drag. Frames always have the video's shape. Drag a frame to
-  move it, drag a corner to resize, **Delete** removes the selected one.
+- **Draw a frame:** **＋ Draw frame** (or **F**), then drag. Frames can have **any shape**: the camera frames each
+  one with the smallest video-shaped view that shows it whole. Tick **Lock new frames to the video's shape** for
+  video-shaped frames instead. Drag a frame to move it, drag a corner to resize, **Delete** removes the selected one.
+- **＋ Frame from view** (or **V**): zoom and pan until the view shows what you want, then make exactly that view a
+  frame. With the lock on, it becomes the largest video-shaped frame inside the view.
+- **Around a frame that doesn't match the video's shape** (*Frame shape* in the right panel):
+  - **Photo** (default): the rest of the photo around it. Only if the view runs past the photo's edges (e.g. a
+    full-height tower in a landscape video) is that part filled with a blur of the photo.
+  - **Blur:** everything outside the frame is blurred and dimmed while the camera rests there. It fades in on
+    arrival and out before moving on.
+  - **Colour:** the same, filled with a colour you pick (also used past the photo's edges).
+
+  The strip thumbnails and *What the camera sees* show the result.
 - **Sharpness** on every frame: **Sharp · 2.2× zoom**, or **⚠ Will look soft at 7.8× zoom**. For a soft frame, choose
   **Widen until sharp** (same centre, zoomed out just enough) or **Keep anyway**. Soft frames are never dropped
   silently: the plan and render report mark them.
 - **Pace** (right panel), shown with the resulting video length:
-  - **Camera speed** (0.25×–3×): how fast the camera travels between frames; faster means a shorter video.
+  - **Camera speed** (0.25×–8×): how fast the camera travels between frames; faster means a shorter video.
   - **Seconds at each frame:** how long it rests on each one. A frame can set its own under *Seconds here*.
   - **At each frame:** **Push in** (the default: arrive slightly wide and creep in), **Hold still**, or **Pull
     back**. A frame can differ: select it, then *Here the camera…*.
@@ -262,10 +273,12 @@ tour:                                 # Detail Tour choices per photo (the UI wr
     order: keep                       # keep (your order) | auto (shortest camera path)
     ai_frames: 8                      # how many AI frames to suggest (no fixed maximum); default: tour.n_details
     ai_close: true                    # let suggestions sit closer together (more fit)
-    speed: 1.5                        # camera speed factor (2 = twice as fast: a shorter video)
+    speed: 1.5                        # camera speed factor, 0.25-10 (2 = twice as fast: a shorter video)
     dwell_s: 2.0                      # seconds at each frame (default: tour.dwell_s)
     arrive: hold                      # at each frame: push (default) | hold | pull
     moves: glide                      # between frames: swoop (default) | glide
+    surround: blur                    # around frames of another shape: photo (default) | blur | colour
+    surround_colour: "#203040"        # the fill for surround: colour
     frames:                           # source pixels x1, y1, x2, y2
       - {box: [1646, 611, 3400, 1597], label: village, dwell_s: 3.0, arrive: push}   # a frame may override arrive
       - {box: [459, 4958, 3570, 6708], label: person, keep_soft: true}   # kept although below the budget

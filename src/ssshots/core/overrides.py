@@ -80,6 +80,7 @@ class TourSpec(BaseModel):
     dwell_s:       seconds the camera rests at each frame; None = tour.dwell_s (a frame may set its own)
     arrive:        at each frame: push (slow push-in), hold (still), pull (slow pull-back); a frame may override
     moves:         swoop (zoom out while travelling, then back in) | glide (straight move)
+    surround:      frames may have any shape; around one that doesn't match the video: photo | blur | colour
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -89,10 +90,13 @@ class TourSpec(BaseModel):
     dismissed: list[Box] = []  # AI suggestions the user rejected: never chosen again for this photo
     ai_frames: int | None = Field(None, ge=0)  # no cap: the photo's room for good frames is the limit
     ai_close: bool = False  # let suggestions sit closer together / overlap more (more of them fit)
-    speed: float = Field(1.0, ge=0.25, le=4.0)
+    speed: float = Field(1.0, ge=0.25, le=10.0)
     dwell_s: float | None = Field(None, gt=0, le=30)
     arrive: Literal["push", "hold", "pull"] = "push"
     moves: Literal["swoop", "glide"] = "swoop"
+    # frames of any shape: what fills the video around a frame whose shape differs from the video's
+    surround: Literal["photo", "blur", "colour"] = "photo"  # photo: the photo around it (blur only past its edges)
+    surround_colour: str = Field("#000000", pattern=r"^#[0-9a-fA-F]{6}$")
 
     @field_validator("dismissed", mode="before")
     @classmethod

@@ -114,7 +114,7 @@ def test_settings_are_saved_for_the_command_line_too(tour):
     assert (saved.ai_frames, saved.speed, saved.dwell_s, saved.arrive, saved.moves) == (6, 1.5, 2.0, "pull", "glide")
     assert saved.frames[0].arrive == "hold" and saved.frames[1].arrive is None
     m = client.get(f"/api/{slug}/overrides").json()["mtime"]
-    bad = client.put(f"/api/{slug}/tour/{a.id}", json={"spec": spec | {"speed": 10}, "mtime": m})
+    bad = client.put(f"/api/{slug}/tour/{a.id}", json={"spec": spec | {"speed": 12}, "mtime": m})
     assert bad.status_code == 400
     # defaults are not written out, so a plain tour stays short in the file
     m = client.get(f"/api/{slug}/overrides").json()["mtime"]
@@ -156,3 +156,79 @@ def test_no_fixed_cap_closer_spacing_and_named_suggestions(tour):
         assert j["status"] == "done", j.get("error")
     named = sugg(mode="assist", ai_frames=500)
     assert not named["uncaptioned"] and all(isinstance(p["caption"], str) and p["caption"] for p in named["picks"])
+
+
+def test_free_shape_frames_get_a_matte_only_when_asked(tour):
+    client, ws, a, slug = tour
+    tall = {"box": [1500, 200, 2300, 2800]}  # 800 x 2600: much taller than a 16:9 view
+    photo = _path(client, slug, a, frames=[tall])
+    assert photo["mattes"] == [] and photo["reveal_mode"] in ("fill", "blurfill")
+    blur = _path(client, slug, a, frames=[tall], surround="blur")
+    (m,) = blur["mattes"]
+    assert m["style"] == "blur" and m["box"] == [1500, 200, 2300, 2800] and m["f1"] > m["f0"]
+    # the camera's view while resting there contains the whole frame (the video shows it whole)
+    cam = np.array(blur["frames"])[m["f0"] + m["fade_f"]]
+    cx, cy, w = cam
+    assert w >= 2600 * 16 / 9 - 2 and abs(cy - 1500) < 2
+    full_height = _path(client, slug, a, frames=[{"box": [1500, 0, 2300, 3000]}])
+    assert full_height["reveal_mode"] == "blurfill"  # the view must go past the photo's edges: padded
+
+
+def test_matte_compositing_and_fades():
+    from ssshots.core.schema import Matte
+    from ssshots.renderers.frames import matte_at, matte_frame
+
+    frame = np.full((90, 160, 3), 200, np.uint8)
+    out = matte_frame(frame, (40, 0, 120, 90), 1.0, "colour", "#102030")
+    assert tuple(out[45, 10]) == (48, 32, 16) and tuple(out[45, 80]) == (200, 200, 200)  # BGR outside, untouched inside
+    half = matte_frame(frame, (40, 0, 120, 90), 0.5, "colour", "#000000")
+    assert 95 <= half[45, 10, 0] <= 105
+    m = [Matte(f0=10, f1=50, fade_f=10, box=(100, 0, 200, 100), style="blur")]
+    assert matte_at(5, (150, 50, 400), m, 160, 90) is None
+    assert matte_at(15, (150, 50, 400), m, 160, 90)[1] == pytest.approx(0.5)
+    rect, alpha, *_ = matte_at(30, (150, 50, 400), m, 160, 90)
+    assert alpha == 1.0 and rect[0] == pytest.approx(60) and rect[2] == pytest.approx(100)
+
+
+def test_preview_frames_show_the_fill_and_faster_speeds(tour):
+    import io
+
+    from PIL import Image
+
+    client, ws, a, slug = tour
+    q = {"cx": 1900, "cy": 1500, "w": 2600 * 16 / 9, "aspect": "16:9", "box": "1500,200,2300,2800",
+         "surround": "colour", "colour": "#ff0000"}
+    img = np.asarray(Image.open(io.BytesIO(client.get(f"/api/{slug}/tour/{a.id}/frame", params=q).content)).convert("RGB"))
+    assert img[270, 20, 0] > 200 and img[270, 20, 1] < 60  # left of the frame: the chosen red
+    assert client.get(f"/api/{slug}/tour/{a.id}/frame", params=q | {"colour": "red"}).status_code == 400
+    assert _path(client, slug, a, speed=8.0)["duration_s"] < _path(client, slug, a, speed=3.0)["duration_s"]
+    m = client.get(f"/api/{slug}/overrides").json()["mtime"]
+    too_fast = client.put(f"/api/{slug}/tour/{a.id}", json={"spec": {"frames": [F_A], "speed": 11}, "mtime": m})
+    assert too_fast.status_code == 400
+
+
+def test_rendered_video_shows_the_matte(tour, tmp_path):
+    import cv2
+
+    from ssshots import ops
+    from ssshots.core.config import load_style
+    from ssshots.renderers.render_plan import render_plan
+
+    client, ws, a, slug = tour
+    spec = {"mode": "manual", "frames": [{"box": [1500, 200, 2300, 2800]}], "surround": "colour", "surround_colour": "#ff0000"}
+    m = client.get(f"/api/{slug}/overrides").json()["mtime"]
+    assert client.put(f"/api/{slug}/tour/{a.id}", json={"spec": spec, "mtime": m}).status_code == 200
+    plan = ops.plan(ws, "detail_tour", load_style(None), photos=[a.id[:12]]).value
+    (item,) = plan.video_track
+    (mt,) = item.mattes
+    out = tmp_path / "matte.mp4"
+    render_plan(ws, plan, out, height=180)
+    cap = cv2.VideoCapture(str(out))
+    cap.set(cv2.CAP_PROP_POS_FRAMES, (mt.f0 + mt.f1) // 2)
+    ok, frame = cap.read()
+    cap.release()
+    assert ok
+    b, g, r = (int(v) for v in frame[90, 8])  # left edge, outside the tall frame: the chosen red
+    assert r > 180 and g < 70 and b < 70
+    b, g, r = (int(v) for v in frame[90, 160])  # centre: the photo itself
+    assert not (r > 180 and g < 70 and b < 70)

@@ -33,7 +33,8 @@ class RenderStats:
 
 
 class PhotoFrameRenderer:
-    def __init__(self, master: Path, src_w: int, src_h: int, out_w: int, out_h: int, mode: str = "fill"):
+    def __init__(self, master: Path, src_w: int, src_h: int, out_w: int, out_h: int, mode: str = "fill",
+                 fill_colour: str | None = None):
         img = cv2.imread(str(master), cv2.IMREAD_COLOR)
         if img is None:
             raise FileNotFoundError(master)
@@ -45,7 +46,8 @@ class PhotoFrameRenderer:
             prev = self.levels[-1]
             self.levels.append(cv2.resize(prev, (max(1, prev.shape[1] // 2), max(1, prev.shape[0] // 2)),
                                           interpolation=cv2.INTER_AREA))
-        self.bg = self._background(img) if mode == "blurfill" else None
+        self.bg = (np.full((out_h, out_w, 3), hex_bgr(fill_colour), np.uint8) if fill_colour else self._background(img)) \
+            if mode == "blurfill" else None
 
     def _background(self, img: np.ndarray) -> np.ndarray:
         h, w = img.shape[:2]
@@ -102,8 +104,50 @@ class PhotoFrameRenderer:
         return out
 
 
+def hex_bgr(colour: str | None) -> tuple[int, int, int]:
+    c = (colour or "#000000").lstrip("#")
+    if len(c) == 3:
+        c = "".join(ch * 2 for ch in c)
+    r, g, b = (int(c[i:i + 2], 16) for i in (0, 2, 4))
+    return b, g, r
+
+
+def matte_frame(frame: np.ndarray, rect: tuple[float, float, float, float], alpha: float, style: str,
+                colour: str = "#000000") -> np.ndarray:
+    """Cover everything outside `rect` (output px) with a blur of the frame itself, or a solid colour."""
+    if alpha <= 0.001:
+        return frame
+    h, w = frame.shape[:2]
+    x0, y0 = max(0, int(round(rect[0]))), max(0, int(round(rect[1])))
+    x1, y1 = min(w, int(round(rect[2]))), min(h, int(round(rect[3])))
+    if style == "colour":
+        fill = np.empty_like(frame)
+        fill[:] = hex_bgr(colour)
+    else:
+        small = cv2.resize(frame, (max(1, w // 10), max(1, h // 10)), interpolation=cv2.INTER_AREA)
+        fill = (cv2.resize(cv2.GaussianBlur(small, (0, 0), 3), (w, h), interpolation=cv2.INTER_LINEAR) * 0.55).astype(np.uint8)
+    mask = np.ones((h, w), np.float32)
+    if x1 > x0 and y1 > y0:
+        mask[y0:y1, x0:x1] = 0.0
+    a = (mask * alpha)[:, :, None]
+    return (frame * (1 - a) + fill * a).astype(np.uint8)
+
+
+def matte_at(i: int, view: tuple[float, float, float], mattes: list, out_w: int, out_h: int):
+    """(rect in output px, alpha, style, colour) of the matte active at item frame i, or None."""
+    for m in mattes:
+        if m.f0 <= i <= m.f1:
+            alpha = min(1.0, (i - m.f0) / m.fade_f, (m.f1 - i) / m.fade_f)
+            cx, cy, w = view
+            s = out_w / w
+            x0, y0, x1, y1 = m.box
+            rect = ((x0 - cx) * s + out_w / 2, (y0 - cy) * s + out_h / 2, (x1 - cx) * s + out_w / 2, (y1 - cy) * s + out_h / 2)
+            return rect, max(0.0, alpha), m.style, m.colour
+    return None
+
+
 def render_photo_item(renderer: PhotoFrameRenderer, cam: np.ndarray, writer: FrameWriter, *, threads: int = 6,
-                      chunk: int = 24) -> RenderStats:
+                      chunk: int = 24, mattes: list | None = None) -> RenderStats:
     """Render the camera path frame by frame (threads: OpenCV releases the GIL) into the writer, in order."""
     import time
 
@@ -115,7 +159,12 @@ def render_photo_item(renderer: PhotoFrameRenderer, cam: np.ndarray, writer: Fra
     try:
         with ThreadPoolExecutor(max_workers=threads) as pool:
             for i in range(0, len(cam), chunk):
-                for frame in pool.map(lambda c: renderer.render(*c), cam[i:i + chunk]):
+                def one(j: int) -> np.ndarray:
+                    frame = renderer.render(*cam[j])
+                    m = matte_at(j, cam[j], mattes, renderer.out_w, renderer.out_h) if mattes else None
+                    return matte_frame(frame, *m) if m else frame
+
+                for frame in pool.map(one, range(i, min(i + chunk, len(cam)))):
                     writer.write(frame)
                     stats.frames += 1
     finally:

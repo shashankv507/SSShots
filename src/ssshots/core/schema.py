@@ -160,6 +160,18 @@ class Transition(_Model):
     dur_f: int = Field(0, ge=0)
 
 
+class Matte(_Model):
+    """While the camera rests on a frame whose shape differs from the video's, everything outside the frame is
+    covered (blurred or a solid colour); it fades in on arrival and out before the camera leaves."""
+
+    f0: int = Field(ge=0, description="item frame where the matte starts fading in")
+    f1: int = Field(ge=0, description="item frame where it has faded out")
+    fade_f: int = Field(8, ge=1)
+    box: tuple[float, float, float, float] = Field(description="the chosen frame, source px")
+    style: Literal["blur", "colour"] = "blur"
+    colour: str = "#000000"
+
+
 class VideoItem(_Model):
     id: str
     src: str = Field(description="asset id")
@@ -169,6 +181,8 @@ class VideoItem(_Model):
     src_in_s: float = Field(0.0, ge=0, description="source seconds; clips only")
     framing: Literal["fill", "blurfill", "smartcrop", "letterbox"] = "fill"
     camera: list[CameraKey] = []
+    mattes: list[Matte] = []  # photos: free-shape frames (see Matte)
+    fill_colour: str | None = None  # photos: colour (not blurred photo) wherever the view goes past the photo
     stabilize: bool = False
     transition_in: Transition = Transition()
     reason: str = ""

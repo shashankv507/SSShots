@@ -167,19 +167,32 @@ def path(ws: Workspace, a: Asset, spec: TourSpec, aspect: str | None) -> dict:
     return {
         "ai_ready": ready, "fps": style.fps, "frames": np.round(cam, 1).tolist(), "duration_s": item.dur_f / style.fps,
         "reveal_mode": t.mode, "reason": item.reason, "order": [_public(c) for c in ordered],
+        "mattes": [m.model_dump(mode="json") for m in item.mattes],
         "keys": [k.model_dump() for k in item.camera],
     }
 
 
 def frame_jpeg(ws: Workspace, a: Asset, cx: float, cy: float, w: float, aspect: str | None, mode: str,
-               thumb: bool = False) -> bytes:
+               thumb: bool = False, box: list[float] | None = None, surround: str = "photo",
+               colour: str = "#000000") -> bytes:
+    """One video frame at view (cx, cy, w). With `box` and a blur/colour `surround`, everything outside the
+    frame is covered as in the video (see Matte)."""
+    from ..renderers.frames import matte_at
+    from ..core.schema import Matte
     style = style_for(aspect)
     ow, oh = style.output_size("540p")
     master = master_of(ws, a)
     mode = "blurfill" if mode == "blurfill" else "fill"
-    r = _renderers.get((str(master), ow, oh, mode),
-                       lambda: PhotoFrameRenderer(master, a.width, a.height, ow, oh, mode))
-    img = Image.fromarray(r.render(cx, cy, w)[:, :, ::-1])
+    fill = colour if surround == "colour" and mode == "blurfill" else None
+    r = _renderers.get((str(master), ow, oh, mode, fill),
+                       lambda: PhotoFrameRenderer(master, a.width, a.height, ow, oh, mode, fill))
+    frame = r.render(cx, cy, w)
+    if box and surround in ("blur", "colour"):
+        from ..renderers.frames import matte_frame
+
+        m = matte_at(0, (cx, cy, w), [Matte(f0=0, f1=2, fade_f=1, box=tuple(box), style=surround, colour=colour)], ow, oh)
+        frame = matte_frame(frame, m[0], 1.0, m[2], m[3])
+    img = Image.fromarray(frame[:, :, ::-1])
     if thumb:  # frame strip: small and quick to send
         img.thumbnail((240, 240))
     buf = io.BytesIO()

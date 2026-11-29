@@ -24,7 +24,7 @@ from ..analyzers.photo_quality import ANALYZER as PHOTO_METRICS, VERSION as PHOT
 from ..core.config import StyleConfig, TourParams
 from ..core.io import read_json, write_json
 from ..core.overrides import Overrides, TourFrame, TourSpec
-from ..core.schema import ROI, Asset, CameraKey, EditPlan, MediaIndex, MediaKind, PlanMeta, Transition, VideoItem
+from ..core.schema import ROI, Asset, CameraKey, EditPlan, Matte, MediaIndex, MediaKind, PlanMeta, Transition, VideoItem
 from ..core.workspace import Workspace
 from ..ingest.proxies import ensure_photo_master
 from ..renderers.camera import camera_frames, motion_stats, vwn_length
@@ -54,7 +54,9 @@ def _z(values: list[float]) -> list[float]:
 
 def user_frame(asset: Asset, frame: TourFrame, master_w: int, out_w: int, aspect: float, tp: TourParams,
                master_gray=None) -> dict:
-    """A user-chosen frame, shaped to the output aspect and measured against the sharpness budget.
+    """A user-chosen frame (any shape), viewed through the smallest output-aspect view that contains it, and
+    measured against the sharpness budget. `frame_box` keeps the frame as drawn when its shape differs from the
+    video's; `needs_pad` marks a view larger than the photo allows (padding past the photo's edges).
 
     Never rejected: below-budget frames are flagged (`below_budget`) with `fix_box`, the narrowest view
     around the same centre that would be within budget. Whether to fix or keep is the user's call."""
@@ -63,11 +65,18 @@ def user_frame(asset: Asset, frame: TourFrame, master_w: int, out_w: int, aspect
     fit_w = min(img_w, img_h * aspect)
     x0, y0, x1, y1 = map(float, frame.box)
     cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-    bw = min(max(x1 - x0, (y1 - y0) * aspect), fit_w)
-    box = list(roi_an.shape_box(cx, cy, bw, aspect, img_w, img_h) or (0, 0, fit_w, fit_w / aspect))
+    view_w = max(x1 - x0, (y1 - y0) * aspect)
+    free = abs((x1 - x0) / max(1.0, y1 - y0) / aspect - 1) > 0.02  # drawn in a shape other than the video's
+    needs_pad = view_w > fit_w + 1
+    if needs_pad:  # e.g. a full-height tower in a landscape video from a portrait photo: pad past the edges
+        box = [cx - view_w / 2, cy - view_w / aspect / 2, cx + view_w / 2, cy + view_w / aspect / 2]
+    else:
+        box = list(roi_an.shape_box(cx, cy, view_w, aspect, img_w, img_h) or (0, 0, fit_w, fit_w / aspect))
+    bw = box[2] - box[0]
     k = 1.0
     if master_gray is not None:
-        mx0, my0, mx1, my1 = (int(v * m_per_src) for v in box)
+        measured = (x0, y0, x1, y1) if free else box  # the detail that will be on screen
+        mx0, my0, mx1, my1 = (max(0, int(v * m_per_src)) for v in measured)
         crop = master_gray[my0:my1, mx0:mx1]
         if crop.size:
             k = roi_an.effective_factor(crop, tp.effective_retention)
@@ -76,9 +85,15 @@ def user_frame(asset: Asset, frame: TourFrame, master_w: int, out_w: int, aspect
     fix = None
     if below:
         need = min(fit_w, tp.min_native_ratio * out_w * k / m_per_src * 1.001)
-        fix = list(roi_an.shape_box(cx, cy, need, aspect, img_w, img_h) or box)
+        if free:  # widen the frame as drawn (same shape, same centre) until its view is sharp
+            f = need / bw
+            hw, hh = (x1 - x0) * f / 2, (y1 - y0) * f / 2
+            fx0, fy0 = min(max(0.0, cx - hw), img_w - 2 * hw), min(max(0.0, cy - hh), img_h - 2 * hh)
+            fix = [max(0.0, fx0), max(0.0, fy0), min(img_w, fx0 + 2 * hw), min(img_h, fy0 + 2 * hh)]
+        else:
+            fix = list(roi_an.shape_box(cx, cy, need, aspect, img_w, img_h) or box)
     c = {"box": [float(v) for v in box], "source": "user", "label": frame.label or "", "dwell_s": frame.dwell_s,
-         "arrive": frame.arrive,
+         "arrive": frame.arrive, "frame_box": [x0, y0, x1, y1] if free else None, "needs_pad": needs_pad,
          "keep_soft": frame.keep_soft, "k_eff": k, "r_eff": round(r_eff, 3), "zoom": round(fit_w / (box[2] - box[0]), 2),
          "below_budget": below, "fix_box": [float(v) for v in fix] if fix else None, "score": 0.0}
     c["view"] = (*_centre(c), box[2] - box[0])
@@ -258,7 +273,7 @@ def _fit_duration(start: View, end: View, ease: str, dur_s: float, asset: Asset,
 
 def build_camera(asset: Asset, details: list[dict], full: View, aspect: float, mode: str, tp: TourParams,
                  fps: int, duration_override: float | None = None, *, arrive: str = "push",
-                 moves: str = "swoop", speed: float = 1.0) -> tuple[list[CameraKey], int]:
+                 moves: str = "swoop", speed: float = 1.0, rests: list | None = None) -> tuple[list[CameraKey], int]:
     """Camera keys through the details. At each frame the camera pushes in (arrives slightly wide and creeps in),
     holds still, or pulls back slightly (`arrive`, per frame or for the tour); between frames it swoops (van
     Wijk-Nuij: zooms out while travelling) or glides (straight, smooth)."""
@@ -272,6 +287,7 @@ def build_camera(asset: Asset, details: list[dict], full: View, aspect: float, m
 
     move_ease = "smootherstep" if moves == "glide" else "vwn"
     segments: list[tuple[View, str, float]] = []  # (target, ease, seconds)
+    rest_of: dict[int, int] = {}  # segment index -> detail index, for the dwell segments
     start = ends(details[0])[0]
     if tp.establishing_s > 0:
         start = full
@@ -282,6 +298,7 @@ def build_camera(asset: Asset, details: list[dict], full: View, aspect: float, m
         arrive_at, dwell_end = ends(d)
         if i > 0:
             segments.append((arrive_at, move_ease, max(1.2 / speed, vwn_length(prev, arrive_at, tp.rho) / tp.move_rate)))
+        rest_of[len(segments)] = i
         segments.append((dwell_end, "linear", d.get("dwell_s") or tp.dwell_s))  # a user frame may set its own
         prev = dwell_end
     segments.append((full, move_ease, max(tp.reveal_s, vwn_length(prev, full, tp.rho) / tp.move_rate)))
@@ -301,9 +318,12 @@ def build_camera(asset: Asset, details: list[dict], full: View, aspect: float, m
 
     keys = [CameraKey(f=0, cx=start[0], cy=start[1], w=start[2], ease="linear")]
     f = 0
-    for target, ease, dur in fitted:
+    for si, (target, ease, dur) in enumerate(fitted):
+        f0 = f
         f += max(1, round(dur * fps))
         keys.append(CameraKey(f=f, cx=round(target[0], 3), cy=round(target[1], 3), w=round(target[2], 3), ease=ease))
+        if rests is not None and si in rest_of:
+            rests.append((rest_of[si], f0, f))
     return keys, f + 1
 
 
@@ -409,7 +429,8 @@ def photo_tour(a: Asset, spec: TourSpec | None, cands: list[dict], master: Path,
         master_gray = _master_gray(master)  # to measure each user frame's real detail (k_eff)
     sel, rej = select_details(a, cands, master_w, out_w, aspect, tp, spec=spec, master_gray=master_gray)
     rank = sum(d.get("interest", 0) + d.get("aesthetic", 0) for d in sel) / max(1, len(sel))
-    return PhotoTour(a, sel, rej, rank, _reveal_mode(a, aspect, tp), spec)
+    mode = "blurfill" if any(d.get("needs_pad") for d in sel) else _reveal_mode(a, aspect, tp)  # pad when a frame needs it
+    return PhotoTour(a, sel, rej, rank, mode, spec)
 
 
 def tour_item(t: PhotoTour, item_id: str, start: int, xfade: int, aspect: float, tp: TourParams, fps: int,
@@ -418,7 +439,8 @@ def tour_item(t: PhotoTour, item_id: str, start: int, xfade: int, aspect: float,
     tp = spec_params(tp, t.spec)
     full = full_view(t.asset, aspect, t.mode, t.details)
     ordered = order_with_spec(t.details, full, t.spec, tp.rho)
-    keys, n = build_camera(t.asset, ordered, full, aspect, t.mode, tp, fps, duration_override,
+    rests: list = []
+    keys, n = build_camera(t.asset, ordered, full, aspect, t.mode, tp, fps, duration_override, rests=rests,
                            arrive=t.spec.arrive if t.spec else "push", moves=t.spec.moves if t.spec else "swoop",
                            speed=t.spec.speed if t.spec else 1.0)
     mine = sum(d["source"] == "user" for d in ordered)
@@ -431,7 +453,16 @@ def tour_item(t: PhotoTour, item_id: str, start: int, xfade: int, aspect: float,
               f"max zoom {max(d['zoom'] for d in ordered):.1f}x; min source px per output px "
               f"{min(d['r_eff'] for d in ordered):.2f}"
               + (f"; frame(s) {', '.join(map(str, soft))} below the sharpness budget, kept as drawn" if soft else ""))
+    surround = t.spec.surround if t.spec else "photo"
+    mattes = []
+    if surround != "photo":  # cover what's outside each free-shape frame while the camera rests on it
+        for i, f0, f1 in rests:
+            if ordered[i].get("frame_box"):
+                fade = max(1, min(round(0.4 * fps), (f1 - f0) // 3))
+                mattes.append(Matte(f0=f0, f1=f1, fade_f=fade, box=tuple(round(v, 1) for v in ordered[i]["frame_box"]),
+                                    style=surround, colour=t.spec.surround_colour))
     item = VideoItem(id=item_id, src=t.asset.id, kind="photo", start_f=start, dur_f=n, framing=t.mode, camera=keys,
+                     mattes=mattes, fill_colour=t.spec.surround_colour if t.spec and surround == "colour" else None,
                      transition_in=Transition(kind="xfade", dur_f=xfade) if xfade else Transition(), reason=reason,
                      scores={"rank": round(t.rank, 3), "min_r_eff": min(d["r_eff"] for d in ordered),
                              "user_frames": mine, "below_budget": len(soft)})

@@ -142,3 +142,10 @@
 - Measured (DSC06110, 3 AI frames): 28.0 s default, 18.4 s at 2x, 47.4 s at 0.5x; room for 9 suggestions, 15 closer together.
 - Incident: a browser check hit another server on port 8766 running old code (8766 was taken when mine started, so mine moved to 8767); its saves were refused (400) and overrides.yaml was restored byte-identical. Browser checks now use port 8790 and read the URL from the server's own startup line.
 - Tests: test_tour_controls.py (7) + updated manual-mode studio tests; 159 passed.
+
+<!-- 2026-11-30T01:10:09+05:30 [implementation] [free-frames] Detail tour: free-shape frames with blur/colour surround, frame from view, faster speeds -->
+- User asks: frames of any shape (video format fixed; blur or fixed colour where needed), higher camera speed, mark the current zoomed view as a frame; and how to improve the AI (answered separately).
+- Frames: user_frame keeps the drawn box (frame_box when its shape differs by >2%) and views it through the smallest output-aspect view containing it; needs_pad when that view exceeds the photo -> the tour renders padded (blurfill). TourSpec.surround photo|blur|colour + surround_colour. Plan schema: VideoItem.mattes (f0, f1, fade_f, box, style, colour) + fill_colour; build_camera reports rest spans; tour_item adds a matte per free frame (fade 0.4 s or a third of the rest) when surround is blur/colour.
+- Renderer: matte_frame (blur of the frame itself, dimmed, or solid colour outside the frame rect, alpha-blended), matte_at (fade ramp, source->output rect), colour background for padded areas. Frame preview endpoint takes box/surround/colour so strip thumbnails and "what the camera sees" match the video.
+- Editor: free drawing (lock to the video's shape optional, remembered), "+ Frame from view" (V) from the OpenSeadragon viewport, Frame shape section, speed slider to 8x (spec allows 10).
+- Tests: free frames/mattes, matte compositing and fade, preview colour, speed limit, and an end-to-end render reading the red fill back from the video; 163 passed. Browser check on DSC06110 (port 8790); overrides.yaml restored.
