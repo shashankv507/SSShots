@@ -19,4 +19,4 @@ uv run pytest
 ```
 
 ## Status
-Phases 0–4 built: `ssshots analyze` (quality filter + contact sheet), `ssshots eval` (labelled tuning), Detail Tour and Smart Montage visuals (`ssshots plan --stream detail_tour|smart_montage`, `preview`, `render`). Next: montage audio (Phase 5).
+MVP pipeline complete (Phases 0–5): `ssshots analyze` (quality filter + contact sheet), `ssshots eval` (labelled tuning), Detail Tour, and Smart Montage with beat-synced music, clip sound and loudness normalisation (`ssshots plan --stream detail_tour|smart_montage [--set music=music/<file>]`, then `preview` or `render`). Music credits: [music/README.md](music/README.md).

@@ -92,10 +92,23 @@ class MontageParams(_Strict):
 class AudioParams(_Strict):
     target_lufs: float = -14.0
     true_peak_db: float = -1.0
-    min_fade_ms: int = 30
-    jl_cut_s: float = 0.5
-    duck_speech_db: float = -10.0
-    duck_ambience_db: float = -6.0
+    loudness_range: float = 11.0
+    min_fade_ms: int = 30  # every audio item fades in/out at least this long: no clicks at cuts
+    jl_cut_s: float = 0.5  # sound leads (J) or trails (L) the picture across cuts inside a moment
+    beat_snap_s: float = 0.25  # max shift of a clip cut to land on a beat
+    photo_beat_snap_s: float = 0.6  # photos have no source limits, so they can stretch further
+    photo_downbeat_snap_s: float = 1.3  # ... up to ~half a bar to start a new moment on a downbeat
+    music_gain_mixed_db: float = -8.0  # music level under clip sound in "mixed" mode
+    duck_speech_db: float = -10.0  # extra music reduction while someone speaks
+    duck_ambience_db: float = -6.0  # extra music reduction under interesting ambient sound
+    ambience_interest_min: float = 0.1  # audio-tag score above which clip sound counts as "featured"
+    dull_sync_gain_db: float = -6.0  # clip sound without interest (wind, handling noise) sits lower
+    duck_attack_ms: int = 150
+    duck_release_ms: int = 400
+    music_fade_in_s: float = 0.5
+    music_fade_out_s: float = 2.5
+    speech_guard_s: float = 0.1  # a cut must be this far outside any speech segment
+    speech_shift_s: float = 0.4  # how far a clip may slide inside its window to avoid cutting speech
 
 
 class StyleConfig(_Strict):

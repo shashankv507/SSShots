@@ -20,6 +20,7 @@ from ..core.workspace import Workspace
 from ..ingest.proxies import ensure_photo_master
 from .camera import RHO, camera_frames
 from .frames import PhotoFrameRenderer, RenderStats, render_photo_item
+from .audio_mix import add_sound
 from .segments import render_clip
 
 
@@ -30,6 +31,7 @@ class PlanRenderResult:
     height: int
     seconds: float
     items: dict[str, RenderStats] = field(default_factory=dict)
+    loudness: dict | None = None  # loudnorm first-pass measurement of the mix (None: no sound)
 
 
 def load_plan(path: Path) -> EditPlan:
@@ -81,7 +83,21 @@ def render_plan(ws: Workspace, plan: EditPlan, out: Path, *, height: int | None 
         with FrameWriter(part, out_w, out_h, plan.meta.fps, ws.cache_dir, quality=14, intermediate=True) as wr:
             result.items[item.id] = render_photo_item(renderer, cam, wr)
 
-    _assemble(ws, plan, parts, out, quality)
+    if plan.audio_tracks:
+        silent = work / "video_only.mp4"
+        _assemble(ws, plan, parts, silent, quality)
+        progress(f"mixing {len(plan.audio_tracks)} sound item(s)")
+
+        def resolve(item):
+            if item.role == "music":
+                return Path(item.src)
+            asset = index[item.src]
+            return ws.input_dir / asset.path
+
+        result.loudness = add_sound(plan, silent, out, resolve)
+        silent.unlink(missing_ok=True)
+    else:
+        _assemble(ws, plan, parts, out, quality)
     if not keep_parts:
         for p in parts:
             p.unlink(missing_ok=True)
@@ -128,6 +144,15 @@ def write_render_report(plan: EditPlan, result: PlanRenderResult, path: Path) ->
     budget = float(plan.meta.params.get("min_native_ratio", 1.0)) * (plan.meta.height / result.height)
     lines = [f"stream: {plan.meta.stream}", f"output: {result.output.name} ({result.width}x{result.height}, {fps} fps, "
              f"{plan.duration_f / fps:.1f} s)", f"rendered in {result.seconds:.1f} s", ""]
+    if plan.audio_tracks:
+        m = result.loudness
+        lines.append(f"sound: {len(plan.audio_tracks)} item(s), mode {plan.meta.params.get('audio_mode', '?')}; "
+                     + (f"mix measured {m['input_i']} LUFS -> normalised to {plan.meta.params.get('target_lufs')} LUFS"
+                        if m else "silent mix"))
+        if "music_bpm" in plan.meta.params:
+            lines.append(f"music: {plan.meta.params['music_bpm']} bpm; {plan.meta.params.get('beat_snapped_cuts', 0)}"
+                         f"/{plan.meta.params.get('cuts', 0)} cuts on the beat")
+        lines.append("")
     for item in plan.video_track:
         st = result.items.get(item.id)
         lines.append(f"[{item.id}] {item.start_f / fps:6.1f}s +{item.dur_f / fps:5.1f}s  {item.reason}")
@@ -136,5 +161,7 @@ def write_render_report(plan: EditPlan, result: PlanRenderResult, path: Path) ->
                 f"BELOW budget {budget:.2f}: up to {budget / st.min_ratio:.2f}x softer than allowed"
             lines.append(f"    master px per output px: min {st.min_ratio:.2f}, max {st.max_ratio:.2f} ({verdict}); "
                          f"{st.frames} frames in {st.seconds:.1f} s")
+    for a in plan.audio_tracks:
+        lines.append(f"  ({a.id}) {a.role:5} {a.start_f / fps:6.1f}s +{a.dur_f / fps:5.1f}s  {a.reason}")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path

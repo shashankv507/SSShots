@@ -62,10 +62,23 @@ montage:                  # Smart Mixed Montage
   near_duplicate: 0.95    # CLIP similarity at which two shots count as the same picture
   crossfade_s: 0.4        # dissolve at moment changes; cuts within a moment
 
-audio:
-  target_lufs: -14.0
+audio:                    # montage sound (audio_mode: sync | music | mixed; music: path to a track)
+  target_lufs: -14.0      # integrated loudness of the final mix (EBU R128; -14 suits social platforms)
   true_peak_db: -1.0
-  min_fade_ms: 30
-  jl_cut_s: 0.5
-  duck_speech_db: -10.0
-  duck_ambience_db: -6.0
+  loudness_range: 11.0
+  min_fade_ms: 30         # minimum fade on every sound piece: no clicks at cuts
+  jl_cut_s: 0.5           # sound leads (J-cut) or trails (L-cut) the picture across cuts within a moment
+  beat_snap_s: 0.25       # max shift of a clip cut to land on a music beat
+  photo_beat_snap_s: 0.6
+  photo_downbeat_snap_s: 1.3  # a photo before a new moment may stretch this far to start the moment on the bar
+  music_gain_mixed_db: -8.0
+  duck_speech_db: -10.0   # music dips this much more while someone speaks
+  duck_ambience_db: -6.0  # ... and this much under interesting ambient sound
+  ambience_interest_min: 0.1
+  dull_sync_gain_db: -6.0 # clip sound with nothing interesting in it (wind, rustle) sits lower
+  duck_attack_ms: 150
+  duck_release_ms: 400
+  music_fade_in_s: 0.5
+  music_fade_out_s: 2.5
+  speech_guard_s: 0.1
+  speech_shift_s: 0.4

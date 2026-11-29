@@ -1,13 +1,19 @@
 ---
 active_plan: plan_001
 updated: 2026-11-29
-state: phase-4-built
+state: phase-5-built-mvp-complete
 ---
 # Architecture: Current State
 
 **Status:** Phases 0–3 built and passing on synthetic media (2026-11-29). **Gate G1** needs ~30 real files in
 `samples/` plus labels; **gate G2** needs a visual judder check of a tour of a real high-res photo.
 Target design: `plans/plan_001.md`.
+
+## Key design points (Phase 5)
+- Sound is planned, not improvised: every clip-sound piece and the music (with its gain envelope) are AudioItems in
+  edit_plan.json, so they can be inspected and overridden; the mixer only executes the plan.
+- Mixing happens in numpy at 48 kHz (sample-accurate fades and envelopes); FFmpeg normalises loudness once.
+- Cut frames come from cumulative snapped times, so frame rounding never drifts a cut off its beat.
 
 ## Key design points (Phase 4)
 - Assembly runs every segment and join on a 1/fps timebase with pts = frame index: frame-exact timelines
@@ -57,6 +63,10 @@ Target design: `plans/plan_001.md`.
 | `analyzers/embeddings.py` | CLIP embeddings: 1 per photo, 1 per second of video (window = mean of its samples); aesthetic + interest |
 | `streams/smart_montage.py` | Candidates (kept windows + photos), clock offsets, moments, joint scoring, MMR selection with quotas and rules, ordering, items (photo drift, clip framing, stabilize flag) |
 | `renderers/segments.py` | Clip → intermediate: accurate seek, HDR tonemap, CFR, two-pass vidstab, framing graph, exact frame count |
+| `analyzers/music.py` | Track → beats (librosa, refined onto fine onsets), downbeat phase, tempo; cached by content id |
+| `analyzers/audio_tags.py` | PANNs CNN14 per-second AudioSet tags → ambient `interest` (featured minus nuisance classes) |
+| `streams/montage_audio.py` | `safe_span` (speech-safe cuts), `snap_to_beats`, `sync_items` (J/L-cuts, fades, dull-sound gain), `music_envelope` (ducking), `music_item` |
+| `renderers/audio_mix.py` | Decode → gain/fades/envelope in numpy → sum → two-pass loudnorm + limiter → mux (video copied) |
 | `cli.py` | `doctor`, `scan`, `analyze`, `report`, `eval init`, `eval quality`, `plan --stream detail_tour\|smart_montage`, `preview`, `render`, `schema` |
 | `tests/fixtures/make.py` | Synthetic media cropped from a photo-like texture with known motion: steady, smooth pan, shake, blur, pocket, portrait, VFR, HLG, two shots, rotation metadata, burst, EXIF-rotated + dated, HEIC, 12 MP, tiny |
 

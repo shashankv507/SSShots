@@ -23,14 +23,18 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from ..analyzers.audio_tags import ensure_tags, window_interest
 from ..analyzers.embeddings import Embedding, ensure_embeddings
+from ..analyzers.music import analyze_music
 from ..analyzers.rois import saliency_map
 from ..core.config import StyleConfig
 from ..core.io import read_json, write_json
 from ..core.overrides import Overrides
-from ..core.schema import Asset, CameraKey, EditPlan, MediaIndex, MediaKind, PlanMeta, Transition, VideoItem
+from ..core.schema import (Asset, AudioItem, CameraKey, EditPlan, MediaIndex, MediaKind, PlanMeta, Transition,
+                           VideoItem)
 from ..core.workspace import Workspace
 from ..ingest import proxies
+from . import montage_audio as ma
 
 STREAM = "smart_montage"
 PACING_SHOT_S = {"calm": 3.5, "medium": 2.6, "energetic": 1.8}
@@ -42,8 +46,10 @@ class Cand:
     key: str
     asset: Asset
     kind: str  # clip | photo
-    t0: float = 0.0  # source seconds (clips)
+    t0: float = 0.0  # source seconds (clips): the shot span (selection centres it in the window)
     t1: float = 0.0
+    win0: float = 0.0  # the quality window the span must stay inside
+    win1: float = 0.0
     time: datetime | None = None  # corrected capture time of what is shown
     emb: np.ndarray = field(default_factory=lambda: np.zeros(512, np.float32))
     aesthetic: float = 0.0
@@ -123,7 +129,9 @@ def score_candidates(cands: list[Cand]) -> None:
             steady = c.scores.get("steady", 0.5)
             sharp = min(1.5, c.scores.get("sharp_rel", 1.0)) / 1.5
             motion = min(1.0, c.scores.get("subject_motion", 0.0) / 0.004)  # something happening
-            c.quality = round(0.55 * look + 0.25 * (steady - 0.5) * 2 + 0.1 * (sharp - 0.5) * 2 + 0.1 * motion, 4)
+            sound = max(-1.0, min(1.0, c.scores.get("audio_interest", 0.0)))  # waves, bells, laughter ...
+            c.quality = round(0.55 * look + 0.25 * (steady - 0.5) * 2 + 0.1 * (sharp - 0.5) * 2 + 0.1 * motion
+                              + 0.15 * sound, 4)
         else:
             c.quality = round(look, 4)
 
@@ -137,7 +145,29 @@ class Selection:
     moments: int
 
 
-def select(cands: list[Cand], style: StyleConfig, n_moments: int) -> list[Cand]:
+def pinned(cands: list[Cand], overrides: Overrides) -> list[Cand]:
+    """Candidates forced in by `overrides.yaml` pins: for each pin, the best window of the asset
+    (or, for `id@t0-t1`, the window overlapping that range most), or the photo itself."""
+    out: list[Cand] = []
+    for pin in overrides.pins():
+        mine = [c for c in cands if c.asset.id.startswith(pin.id_prefix)]
+        if not mine:
+            continue
+        if pin.t0 is not None and pin.t1 is not None:
+            def overlap(c: Cand) -> float:
+                return min(c.win1, pin.t1) - max(c.win0, pin.t0)
+            best = max(mine, key=lambda c: (overlap(c), c.quality))
+            if best.kind == "clip" and overlap(best) > 0:
+                best.t0, best.t1 = max(best.win0, pin.t0), min(best.win1, pin.t1)
+        else:
+            best = max(mine, key=lambda c: (c.quality, c.key))
+        if best not in out:
+            best.last_reason = "override:pin"
+            out.append(best)
+    return out
+
+
+def select(cands: list[Cand], style: StyleConfig, n_moments: int, pins: list[Cand] | None = None) -> list[Cand]:
     mp = style.montage
     mean_len = PACING_SHOT_S[style.pacing]
     budget = style.target_duration_s
@@ -150,7 +180,17 @@ def select(cands: list[Cand], style: StyleConfig, n_moments: int) -> list[Cand]:
     picked: list[Cand] = []
     used_s: Counter = Counter()
     total = 0.0
-    pool = sorted(cands, key=lambda c: c.key)
+    for c in pins or []:  # the user's pins go in first, whatever the scores say
+        c.dur_s = min(c.t1 - c.t0, 4.5) if c.kind == "clip" else _duration(c, len(picked), mean_len, style) or 3.0
+        if c.kind == "clip":
+            mid = (c.t0 + c.t1) / 2
+            c.t0, c.t1 = round(mid - c.dur_s / 2, 3), round(mid + c.dur_s / 2, 3)
+        picked.append(c)
+        used_s[c.moment] += c.dur_s
+        total += c.dur_s
+    taken = {id(c) for c in picked}
+    pool = sorted((c for c in cands if id(c) not in taken and not any(
+        p.kind == "photo" and p.asset.id == c.asset.id for p in picked)), key=lambda c: c.key)
     photo_rules = True  # the photo share / run rules balance photos against clips ...
     while total < budget * 0.98 and pool:
         best, best_val = None, -math.inf
@@ -288,6 +328,7 @@ def build_candidates(ws: Workspace, index: MediaIndex, overrides: Overrides, emb
             emb, aes, intr = e.window(w["t0"], w["t1"])
             origin = a.proxy_map.source_origin_s if a.proxy_map else 0.0
             cands.append(Cand(key=f"{a.id}@{w['t0']:.3f}", asset=a, kind="clip", t0=w["t0"], t1=w["t1"],
+                              win0=w["t0"], win1=w["t1"],
                               time=a.time_utc + timedelta(seconds=w["t0"] - origin), emb=emb, aesthetic=aes,
                               interest=intr, scores=w["scores"]))
     return cands
@@ -317,15 +358,51 @@ def plan_smart_montage(ws: Workspace, style: StyleConfig, overrides: Overrides |
             mate = max(clips, key=lambda k: float(k.emb @ c.emb))
             c.time = mate.time + timedelta(milliseconds=1)
 
+    # sound: ambient interest per clip window (PANNs), speech segments (VAD) per asset
+    ap, audio_mode = style.audio, style.audio_mode
+    sound_assets = [a for a in usable if a.kind is MediaKind.video and a.has_audio]
+    audio_meta = {a.id: _audio_meta(ws, a) for a in sound_assets}
+    tags = ensure_tags(sound_assets, cache, {k: v.get("origin_s", 0.0) for k, v in audio_meta.items()}, progress)
+    for c in cands:
+        if c.kind == "clip" and c.asset.id in tags:
+            c.scores["audio_interest"] = round(window_interest(tags[c.asset.id], c.win0, c.win1), 4)
+
     # 3-5. moments, scores, selection
     n_moments = assign_moments(cands, style.montage.moment_gap_min, style.montage.moment_gps_m)
     score_candidates(cands)
-    picked = select(cands, style, n_moments)
+    picked = select(cands, style, n_moments, pinned(cands, overrides))
     if not picked:
         raise ValueError("nothing could be selected; lower quality thresholds or add media")
     picked.sort(key=lambda c: (c.time, c.key))
 
-    # 6. items
+    # 5.1 speech-safe cuts: slide each clip inside its window so no cut lands mid-sentence
+    speech = {aid: tuple(tuple(s) for s in (m.get("speech") or [])) for aid, m in audio_meta.items()}
+    speech_moved = 0
+    for c in picked:
+        if c.kind == "clip" and speech.get(c.asset.id):
+            span = ma.safe_span(c.t0, c.t1, c.win0, c.win1, speech[c.asset.id], ap.speech_guard_s, ap.speech_shift_s)
+            if span and span != (c.t0, c.t1):
+                c.t0, c.t1 = span
+                speech_moved += 1
+
+    # 5.4 music + beat snapping
+    music, music_in, snap_stats = None, 0.0, {}
+    if style.music and audio_mode in ("music", "mixed"):
+        music_path = Path(style.music) if Path(style.music).is_absolute() else ws.project_dir / style.music
+        if not music_path.exists():
+            raise ValueError(f"music file not found: {music_path}")
+        music = analyze_music(music_path, cache)
+        music["path"] = str(music_path)
+        grid = music["downbeats"] or music["beats"]
+        music_in = grid[0] if grid else 0.0
+        shots = [ma.Shot(kind=c.kind, dur=c.dur_s, moment=c.moment, t0=c.t0, t1=c.t1, win1=c.win1,
+                         speech=speech.get(c.asset.id, ())) for c in picked]
+        snap_stats = ma.snap_to_beats(shots, [b - music_in for b in music["beats"] if b >= music_in],
+                                      [b - music_in for b in music["downbeats"] if b >= music_in], ap)
+        for c, s in zip(picked, shots):
+            c.dur_s, c.t1 = s.dur, s.t1 if c.kind == "clip" else c.t1
+
+    # 6. items; cut frames come from cumulative times, so rounding never accumulates past a beat
     out_w, out_h = style.output_size()
     aspect = out_w / out_h
     fps = style.fps
@@ -333,8 +410,9 @@ def plan_smart_montage(ws: Workspace, style: StyleConfig, overrides: Overrides |
     items: list[VideoItem] = []
     start = 0
     names = {a.id: Path(a.path).name for a in index.assets}
+    ends = np.round(np.cumsum([c.dur_s for c in picked]) * fps).astype(int)
     for i, c in enumerate(picked):
-        n = max(1, round(c.dur_s * fps))
+        n = max(1, int(ends[i] - (ends[i - 1] if i else 0)))
         moment_change = i > 0 and c.moment != picked[i - 1].moment
         tr = Transition(kind="xfade", dur_f=xfade) if moment_change and xfade else Transition()
         if tr.kind == "xfade":
@@ -345,9 +423,9 @@ def plan_smart_montage(ws: Workspace, style: StyleConfig, overrides: Overrides |
                + f" · quality {c.quality:+.2f} (aesthetic {c.aesthetic:.2f}"
                + (f", steady {c.scores.get('steady', 0):.2f}" if c.kind == "clip" else "") + ")")
         if c.kind == "photo":
-            mode = _photo_mode(c.asset, aspect)
-            items.append(VideoItem(id=f"m{i:03d}", src=c.asset.id, kind="photo", start_f=start, dur_f=n, framing=mode,
-                                   camera=photo_drift(cache, c.asset, aspect, mode, n, style.montage.photo_drift,
+            pmode = _photo_mode(c.asset, aspect)
+            items.append(VideoItem(id=f"m{i:03d}", src=c.asset.id, kind="photo", start_f=start, dur_f=n, framing=pmode,
+                                   camera=photo_drift(cache, c.asset, aspect, pmode, n, style.montage.photo_drift,
                                                       zoom_in=i % 2 == 0),
                                    transition_in=tr, reason=why, scores={"quality": c.quality}))
         else:
@@ -365,15 +443,42 @@ def plan_smart_montage(ws: Workspace, style: StyleConfig, overrides: Overrides |
                                                                                 ("steady", "jitter", "sharp_rel") if k in c.scores}}))
         start += n
 
+    # 5.2 / 5.5 audio items
+    total_f = max(i.start_f + i.dur_f for i in items)
+    sounds = [ma.ClipSound(has_audio=bool(c.kind == "clip" and c.asset.has_audio and c.asset.id in audio_meta
+                                          and audio_mode != "music"),
+                           interest=c.scores.get("audio_interest", 0.0), speech=speech.get(c.asset.id, ()))
+              for c in picked]
+    durations = {a.id: a.duration_s or math.inf for a in usable}
+    audio: list[AudioItem] = []
+    if audio_mode in ("sync", "mixed"):
+        audio += ma.sync_items(items, sounds, [c.moment for c in picked], ap, fps, durations)
+    if music is not None:
+        env = ma.music_envelope(items, audio, sounds, ap, fps, total_f, audio_mode)
+        audio.append(ma.music_item(music["path"], music, total_f, fps, ap, env, music_in))
+    if not audio:
+        progress("no sound: no clip has audio and no music was given (--set music=music/<file>)")
+
     plan = EditPlan(meta=PlanMeta(stream=STREAM, input_dir=str(ws.input_dir), style_hash=style.hash(), seed=style.seed,
                                   fps=fps, width=out_w, height=out_h,
-                                  models={"clip": "ViT-B-32/openai", "embeddings": "v1"},
+                                  models={"clip": "ViT-B-32/openai", "embeddings": "v1",
+                                          **({"audio_tags": "panns-cnn14"} if tags else {})},
                                   params={"target_s": style.target_duration_s, "pacing": style.pacing,
-                                          "moments": n_moments, "rho": 1.42}),
-                    video_track=items)
+                                          "moments": n_moments, "rho": 1.42, "audio_mode": audio_mode,
+                                          "target_lufs": ap.target_lufs, "true_peak_db": ap.true_peak_db,
+                                          "loudness_range": ap.loudness_range, "speech_shifts": speech_moved,
+                                          **({"music_bpm": music["tempo_bpm"], "beat_snapped_cuts":
+                                              snap_stats.get("snapped", 0), "cuts": snap_stats.get("cuts", 0)}
+                                             if music else {})}),
+                    video_track=items, audio_tracks=audio)
     write_json(ws.stream_dir(STREAM) / "edit_plan.json", plan.model_dump(mode="json"))
     _log(ws, picked, cands, offsets)
     return plan
+
+
+def _audio_meta(ws: Workspace, a: Asset) -> dict:
+    p = ws.index_dir / "audio" / f"{a.id}.json"
+    return read_json(p) if p.exists() else {}
 
 
 def _clip_salient_point(cache, a: Asset, t0: float, t1: float) -> tuple[float, float]:

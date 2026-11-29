@@ -47,3 +47,10 @@
 - 98 tests pass. Real samples: 60 s montage of 19/29 photos in 3 moments (hilltop, lake/waterfall, paddies); bursts dropped by CLIP similarity (06203~06204, 06318~06548); 1770/1770 frames; 1080p render 97 s
 - Bugs found and fixed: xfade/concat timebase mismatch; microsecond rounding put frame 276 before a 9.2 s xfade offset (+1 frame drift) -> all joins on a 1/fps timebase with pts = frame index (regression test sweeps offsets); clock-offset window 2 h -> 15 h (time-zone mistakes); soft moment quota starved small moments; last photo overshot the target; photo-only folders stopped short (photo rules now relax when clips run out); stale skip reasons
 - Synthetic textures are near-duplicates to CLIP (cos 0.93-0.99): selection is unit-tested with controlled embeddings; `montage.near_duplicate` is configurable
+
+<!-- 2026-11-30T02:10:00+05:30 [implementation] [phase-5] PLAN_001 Phase 5 built (montage audio); MVP pipeline complete -->
+- Test music: "Carefree" by Kevin MacLeod (incompetech.com), CC BY 4.0, in music/ (git-ignored; licence + credit in music/README.md)
+- Phase 5 built: music beats/downbeats (FFmpeg decode + librosa, refined onto 5.8 ms onsets), PANNs CNN14 ambient tags (audio interest), speech-safe spans, beat snapping (downbeats at moment changes), clip sound with alternating J/L-cuts, deterministic music ducking envelope, numpy mixer (equal-power fades, sample-accurate envelopes), two-pass loudnorm + limiter, mux; overrides.yaml pins honoured by the montage
+- 111 tests. Real samples + music: 57.4 s, -14.0 LUFS, true peak -1.2 dBFS, audio = video = 57.400 s, 18/18 cuts on the beat (<= 0.44 frame)
+- Bugs found and fixed: PANNs downloads via `wget` (absent on Windows) -> direct download; audio_mode variable shadowed by photo framing mode (would have dropped all clip sound); moment changes missed downbeats (photo downbeat reach 1.3 s; one of two still misses: needs lookahead); librosa beats ~1 frame late and drifting at 117 vs 120 bpm -> onset refinement (5 ms mean error); linear loudnorm let true peak reach -0.8 -> limiter
+- Not yet validated on real clip sound/speech (samples are photos only)
