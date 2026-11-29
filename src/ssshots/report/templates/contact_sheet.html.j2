@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contact sheet · {{ kept }}/{{ total }} kept</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6a66; --line: #e3e1dc;
+    --keep: #2f8f5b; --reject: #c2412d; --trim: #b9b6ae;
+    --r-blurry: #d98b1e; --r-too_shaky: #c2412d; --r-pocket: #45413a; --r-duplicate_of: #6a5acd;
+    --r-low_resolution: #8a6d3b; --r-too_short: #9a9690; --r-other: #a33b6b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161615; --panel: #212120; --ink: #ecebe7; --muted: #9c9a94; --line: #34332f;
+            --trim: #55534d; --r-pocket: #8d877b; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 22px 28px 14px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 2; }
+  h1 { margin: 0 0 2px; font-size: 19px; font-weight: 650; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); font-size: 12.5px; word-break: break-all; }
+  .stats { display: flex; gap: 22px; margin: 12px 0 10px; }
+  .stat b { font-size: 20px; font-variant-numeric: tabular-nums; display: block; line-height: 1.1; }
+  .stat span { color: var(--muted); font-size: 12px; }
+  .filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .filters .sep { width: 1px; height: 20px; background: var(--line); margin: 0 6px; }
+  button.chip { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 999px;
+                padding: 3px 11px; font: inherit; font-size: 12.5px; cursor: pointer; }
+  button.chip[aria-pressed="true"] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+  button.chip .n { color: var(--muted); margin-left: 4px; font-variant-numeric: tabular-nums; }
+  button.chip[aria-pressed="true"] .n { color: inherit; opacity: .7; }
+  main { padding: 20px 28px 60px; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+  .card.video { grid-column: span 2; }
+  .card.reject { border-left: 4px solid var(--reject); }
+  .card.keep { border-left: 4px solid var(--keep); }
+  .media { background: #0000000d; display: flex; align-items: center; justify-content: center; min-height: 120px; }
+  .media img { display: block; max-width: 100%; max-height: 220px; }
+  .card.reject .media img { opacity: .55; }
+  .body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .name { font-weight: 600; font-size: 13px; word-break: break-all; }
+  .verdict { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+  .keep .verdict { color: var(--keep); } .reject .verdict { color: var(--reject); }
+  .tags { display: flex; flex-wrap: wrap; gap: 4px; }
+  .tag { font-size: 11.5px; padding: 1px 8px; border-radius: 999px; color: #fff; background: var(--r-other); }
+  {% for k in ["blurry","too_shaky","pocket","duplicate_of","low_resolution","too_short"] %}
+  .tag.{{ k }} { background: var(--r-{{ k }}); }{% endfor %}
+  .facts { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .facts span + span::before { content: " · "; }
+  .timeline { position: relative; height: 18px; border-radius: 4px; overflow: hidden; background: var(--line); margin-top: 2px; }
+  .cell { position: absolute; top: 0; bottom: 0; }
+  .cell.ok { background: var(--keep); } .cell.trimmed { background: var(--trim); }
+  .cell.blurry { background: var(--r-blurry); } .cell.too_shaky { background: var(--r-too_shaky); } .cell.pocket { background: var(--r-pocket); }
+  .cut { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--ink); }
+  .windows { position: relative; height: 6px; margin-top: 3px; }
+  .win { position: absolute; top: 0; height: 6px; border: 1.5px solid var(--keep); border-top: none; border-radius: 0 0 3px 3px; opacity: .8; }
+  .legend { display: flex; gap: 12px; color: var(--muted); font-size: 11.5px; margin-top: 8px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  .id { color: var(--muted); font-size: 11px; font-family: ui-monospace, Consolas, monospace; }
+  .hidden { display: none !important; }
+  .empty { grid-column: 1 / -1; color: var(--muted); text-align: center; padding: 40px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Contact sheet</h1>
+  <div class="sub">{{ input_dir }} · generated {{ generated }}</div>
+  <div class="stats">
+    <div class="stat"><b>{{ total }}</b><span>assets</span></div>
+    <div class="stat"><b style="color:var(--keep)">{{ kept }}</b><span>kept</span></div>
+    <div class="stat"><b style="color:var(--reject)">{{ total - kept }}</b><span>rejected</span></div>
+    <div class="stat"><b>{{ photos }}</b><span>photos</span></div>
+    <div class="stat"><b>{{ videos }}</b><span>videos</span></div>
+  </div>
+  <div class="filters" role="toolbar" aria-label="Filter">
+    <button class="chip" data-f="all" aria-pressed="true">All<span class="n">{{ total }}</span></button>
+    <button class="chip" data-f="keep" aria-pressed="false">Kept<span class="n">{{ kept }}</span></button>
+    <button class="chip" data-f="reject" aria-pressed="false">Rejected<span class="n">{{ total - kept }}</span></button>
+    <span class="sep"></span>
+    {% for r in reasons %}<button class="chip" data-f="r:{{ r.key }}" aria-pressed="false">{{ r.label }}<span class="n">{{ r.count }}</span></button>
+    {% endfor %}
+    <span class="sep"></span>
+    <button class="chip" data-k="image" aria-pressed="false">Photos only</button>
+    <button class="chip" data-k="video" aria-pressed="false">Videos only</button>
+  </div>
+  <div class="legend">
+    <span><i style="background:var(--keep)"></i>usable</span><span><i style="background:var(--trim)"></i>trimmed start/stop</span>
+    <span><i style="background:var(--r-blurry)"></i>blurry</span><span><i style="background:var(--r-too_shaky)"></i>too shaky</span>
+    <span><i style="background:var(--r-pocket)"></i>pocket / dark</span><span>▏shot cut · ⌴ kept window</span>
+  </div>
+</header>
+<main id="grid">
+{% for c in cards %}
+  <article class="card {{ c.kind }} {{ c.verdict }}" data-verdict="{{ c.verdict }}" data-kind="{{ c.kind }}" data-reasons="{{ c.reason_keys }}">
+    <div class="media">{% if c.thumb %}<img loading="lazy" src="{{ c.thumb }}" alt="{{ c.path }}">{% else %}<span class="facts">no preview</span>{% endif %}</div>
+    <div class="body">
+      <div class="name">{{ c.path }}</div>
+      <div><span class="verdict">{{ c.verdict }}</span> <span class="id" title="{{ c.id }}">{{ c.short }}</span></div>
+      {% if c.reasons %}<div class="tags">{% for r in c.reasons %}<span class="tag {{ r.key }}">{{ r.label }}</span>{% endfor %}</div>{% endif %}
+      {% if c.timeline %}
+      <div class="timeline" role="img" aria-label="per half-second quality">
+        {% for x in c.timeline.cells %}<div class="cell {{ x.reason }}" style="left:{{ x.x }}%;width:{{ x.w }}%" title="{{ x.tip }}"></div>{% endfor %}
+        {% for x in c.timeline.trims %}<div class="cell trimmed" style="left:{{ x.x }}%;width:{{ x.w }}%" title="trimmed start/stop"></div>{% endfor %}
+        {% for x in c.timeline.cuts %}<div class="cut" style="left:{{ x }}%" title="shot cut"></div>{% endfor %}
+      </div>
+      <div class="windows">{% for w in c.timeline.windows %}<div class="win" style="left:{{ w.x }}%;width:{{ w.w }}%"></div>{% endfor %}</div>
+      {% endif %}
+      <div class="facts">{% if c.dims %}<span>{{ c.dims }}</span>{% endif %}{% for f in c.facts %}<span>{{ f }}</span>{% endfor %}</div>
+      <div class="facts">{% if c.time %}<span title="{{ c.time_source }}">{{ c.time }} ({{ c.time_source }})</span>{% endif %}{% if c.device %}<span>{{ c.device }}</span>{% endif %}</div>
+    </div>
+  </article>
+{% endfor %}
+  <div class="empty hidden" id="empty">Nothing matches this filter.</div>
+</main>
+<script>
+  const chips = document.querySelectorAll("button.chip[data-f]");
+  const kinds = document.querySelectorAll("button.chip[data-k]");
+  let f = "all", k = null;
+  function apply() {
+    let shown = 0;
+    document.querySelectorAll("article.card").forEach(c => {
+      const okF = f === "all" || (f === c.dataset.verdict) ||
+        (f.startsWith("r:") && c.dataset.reasons.split(" ").includes(f.slice(2)));
+      const okK = !k || c.dataset.kind === k;
+      c.classList.toggle("hidden", !(okF && okK));
+      shown += okF && okK;
+    });
+    document.getElementById("empty").classList.toggle("hidden", shown > 0);
+  }
+  chips.forEach(b => b.onclick = () => { f = b.dataset.f; chips.forEach(x => x.setAttribute("aria-pressed", x === b)); apply(); });
+  kinds.forEach(b => b.onclick = () => { k = k === b.dataset.k ? null : b.dataset.k;
+    kinds.forEach(x => x.setAttribute("aria-pressed", x.dataset.k === k)); apply(); });
+</script>
+</body>
+</html>

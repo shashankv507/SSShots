@@ -1166,22 +1166,6 @@ wheels = [
 ]
 
 [[package]]
-name = "scenedetect"
-version = "0.7.3"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "click" },
-    { name = "numpy" },
-    { name = "opencv-python" },
-    { name = "platformdirs" },
-    { name = "tqdm" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/10/8b/53ba2573a4daf9697d9e5c7892d10cfce0c189063ab4df7fd74286ee029d/scenedetect-0.7.3.tar.gz", hash = "sha256:14c0bd6872fb4fd284817d77187f8164dc79ef403067840d5337660f3e9aa9fa", size = 326861, upload-time = "2026-11-08T22:44:54.928Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/f1/e2/e7f5d68da12b0909793b4cf6ab411a5984575f480f64673a334c94eaae35/scenedetect-0.7.3-py3-none-any.whl", hash = "sha256:74b92aac271c712facae35b816c8e1b953e8138ef5b302272da15b1ab72c036b", size = 159513, upload-time = "2026-11-08T22:44:51.529Z" },
-]
-
-[[package]]
 name = "scikit-learn"
 version = "1.9.1"
 source = { registry = "https://pypi.org/simple" }
@@ -1305,7 +1289,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "pyyaml" },
     { name = "rich" },
-    { name = "scenedetect" },
+    { name = "scipy" },
     { name = "typer" },
     { name = "xxhash" },
 ]
@@ -1339,7 +1323,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "rich", specifier = ">=13.9" },
-    { name = "scenedetect", specifier = ">=0.6.5" },
+    { name = "scipy", specifier = ">=1.13" },
     { name = "silero-vad", marker = "extra == 'ml'", specifier = ">=5.1" },
     { name = "torch", marker = "extra == 'ml'", specifier = ">=2.6", index = "https://download.pytorch.org/whl/cu126" },
     { name = "transformers", marker = "extra == 'ml'", specifier = ">=4.48" },

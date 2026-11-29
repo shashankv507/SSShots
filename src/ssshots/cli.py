@@ -45,6 +45,125 @@ def scan(input_dir: Path = typer.Argument(..., exists=True, file_okay=False, hel
     console.print(f"  index: {ws.assets_path}")
 
 
+StyleOpt = typer.Option(None, "--style", help="Style YAML merged over config/default_style.yaml.")
+SetOpt = typer.Option([], "--set", help="Override one style key, e.g. --set quality.jitter_max=0.01")
+
+
+def _style(style: Path | None, sets: list[str]):
+    import yaml
+
+    from .core.config import load_style
+
+    overrides = {}
+    for s in sets:
+        key, _, value = s.partition("=")
+        overrides[key.strip()] = yaml.safe_load(value)
+    return load_style(style, overrides)
+
+
+@app.command()
+def analyze(input_dir: Path = typer.Argument(..., exists=True, file_okay=False),
+            project_dir: Path = ProjectDir, style: Path | None = StyleOpt, set_: list[str] = SetOpt,
+            report: bool = typer.Option(True, help="Write the HTML contact sheet afterwards.")) -> None:
+    """Scan, extract metadata, build proxies, score quality and write the media index."""
+    from .core.overrides import load_overrides
+    from .core.workspace import Workspace
+    from .ingest.analyze import analyze as run_analyze
+
+    ws = Workspace(project_dir, input_dir)
+    r = run_analyze(ws, _style(style, set_), load_overrides(ws.overrides_path), progress=console.print)
+    total = len(r.index.assets)
+    console.print(f"[bold]{r.kept}/{total} assets kept[/]; rejected: "
+                  + (", ".join(f"{k} {v}" for k, v in r.reasons.most_common()) or "none"))
+    console.print("  computed: " + ", ".join(f"{k} {v}" for k, v in r.computed.items()))
+    console.print("  seconds:  " + ", ".join(f"{k} {v}" for k, v in r.timings.items()))
+    console.print(f"  index: {ws.assets_path}")
+    if report:
+        from .report.contact_sheet import write_contact_sheet
+
+        console.print(f"  report: {write_contact_sheet(ws)}")
+
+
+@app.command()
+def report(input_dir: Path = typer.Argument(..., exists=True, file_okay=False), project_dir: Path = ProjectDir) -> None:
+    """Rebuild the HTML contact sheet from the current media index."""
+    from .core.workspace import Workspace
+    from .report.contact_sheet import write_contact_sheet
+
+    console.print(f"report: {write_contact_sheet(Workspace(project_dir, input_dir))}")
+
+
+eval_app = typer.Typer(help="Evaluate the quality filter against your own labels (gate G1).", no_args_is_help=True)
+app.add_typer(eval_app, name="eval")
+LabelsOpt = typer.Option(None, "--labels", help="Labels YAML (default: <input>/labels.yaml).")
+
+
+def _load_index(ws):
+    from .core.io import read_json
+    from .core.schema import MediaIndex
+
+    if not ws.assets_path.exists():
+        console.print("[red]no media index yet: run `ssshots analyze` first[/]")
+        raise typer.Exit(1)
+    return MediaIndex.model_validate(read_json(ws.assets_path))
+
+
+@eval_app.command("init")
+def eval_init(input_dir: Path = typer.Argument(..., exists=True, file_okay=False), project_dir: Path = ProjectDir,
+              labels: Path | None = LabelsOpt) -> None:
+    """Write labels.yaml pre-filled with current predictions (existing labels are kept)."""
+    from .core.workspace import Workspace
+    from .eval.quality import init_labels
+
+    ws = Workspace(project_dir, input_dir)
+    path, added = init_labels(_load_index(ws), labels or ws.input_dir / "labels.yaml")
+    console.print(f"{path}: added {added} entries. Correct the verdicts you disagree with, then run "
+                  f"`ssshots eval quality`.")
+
+
+@eval_app.command("quality")
+def eval_quality(input_dir: Path = typer.Argument(..., exists=True, file_okay=False), project_dir: Path = ProjectDir,
+                 labels: Path | None = LabelsOpt, style: Path | None = StyleOpt, set_: list[str] = SetOpt,
+                 sweep: list[str] = typer.Option([], "--sweep", help="key=lo:hi:step, e.g. quality.jitter_max=0.004:0.012:0.001"),
+                 target: float = typer.Option(0.90, help="Gate G1 agreement target.")) -> None:
+    """Compare keep/reject verdicts with labels; optionally sweep thresholds."""
+    from rich.table import Table
+
+    from .core.overrides import load_overrides
+    from .core.workspace import Workspace
+    from .eval import quality as ev
+
+    ws = Workspace(project_dir, input_dir)
+    lab = ev.load_labels(labels or ws.input_dir / "labels.yaml")
+    st = _style(style, set_)
+    rep = ev.evaluate(_load_index(ws), lab)
+    colour = "green" if rep.agreement >= target else "red"
+    console.print(f"[bold {colour}]agreement {rep.agreement:.1%}[/] ({rep.agree}/{rep.labelled}); target {target:.0%}"
+                  f" · false keeps {rep.false_keeps} · false rejects {rep.false_rejects}"
+                  + (f" · reasons right {rep.reason_agree}/{rep.reason_checked}" if rep.reason_checked else ""))
+    if rep.missing:
+        console.print(f"[yellow]{len(rep.missing)} labelled files not in the index[/]: {', '.join(rep.missing[:5])}")
+    if rep.disagreements:
+        t = Table(title="Disagreements")
+        for col in ("file", "your label", "pipeline"):
+            t.add_column(col)
+        for row in rep.disagreements:
+            t.add_row(*row)
+        console.print(t)
+    for spec in sweep:
+        key, values = ev.parse_sweep(spec)
+        t = Table(title=f"Sweep {key}")
+        for col in ("value", "agreement", "false keeps", "false rejects"):
+            t.add_column(col, justify="right")
+        results = ev.sweep(ws, st, lab, key, values, load_overrides(ws.overrides_path))
+        best = max(results, key=lambda r: (r[1].agreement, -r[1].false_keeps))
+        for v, r in results:
+            mark = " ◀ best" if (v, r) == best else ""
+            t.add_row(f"{v:g}", f"{r.agreement:.1%}{mark}", str(r.false_keeps), str(r.false_rejects))
+        console.print(t)
+        console.print(f"set it with: --set {key}={best[0]:g}  (or edit config/default_style.yaml)")
+
+
 @app.command()
 def schema(out_dir: Path = typer.Option(Path("docs/schema"), help="Where to write JSON Schema files.")) -> None:
     """Export JSON Schemas for media_index and edit_plan."""

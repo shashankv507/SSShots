@@ -23,15 +23,26 @@ class _Strict(BaseModel):
 class QualityParams(_Strict):
     """Thresholds for Phase 2 quality filtering (tuned at gate G1)."""
 
+    # photos
     min_photo_px: int = 1_000_000
-    photo_sharpness_min: float = 60.0
+    photo_sharpness_min: float = 60.0  # p90 tile Laplacian variance on the 1024 px proxy
+    photo_clip_max: float = 0.35  # max fraction of clipped (near-white or near-black) pixels
     dup_phash_max_distance: int = 6
+    dup_phash_strict_distance: int = 3  # used when capture times are unreliable
     dup_max_seconds: float = 10.0
+    # videos
     jitter_max: float = 0.008  # residual RMS, fraction of frame diagonal
+    jitter_sigma_s: float = 0.5  # smoothing that separates intended motion from jitter
     sharpness_rel_min: float = 0.45  # vs clip median
+    video_sharpness_min: float = 25.0  # absolute floor, Laplacian variance on the 960 px proxy
     dark_luma_max: float = 22.0
+    edge_density_min: float = 0.004
+    pocket_min_s: float = 1.0
+    shot_cut_threshold: float = 0.4  # HSV histogram Bhattacharyya distance
+    min_shot_s: float = 0.5
     trim_min_s: float = 0.3
     trim_max_s: float = 1.2
+    trim_settle_s: float = 0.4
     window_min_s: float = 1.5
     window_max_s: float = 5.0
     window_step_s: float = 0.5

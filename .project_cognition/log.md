@@ -14,3 +14,9 @@
 - Phase 1 done: cache, hashing/registry, config, timebase, schemas, overrides, decisions log, GPU model manager, ffmpeg wrapper, workspace, incremental `ssshots scan`, synthetic fixtures
 - 21 tests pass (incl. real-CUDA VRAM test). Acceptance: rescan reads 0 files (0.05 s); adding 1 file reads exactly 1
 - Findings: FFmpeg 9 removed `-filter_complex_script` (use `-/filter_complex <file>`) and ignores output `-color_*` flags (use `setparams`); YAML turns unquoted hex prefixes like `012345` into numbers, so overrides load with BaseLoader. Plan updated.
+
+<!-- 2026-11-29T17:30:00+05:30 [implementation] [phase-2] PLAN_001 Phase 2 built; gate G1 open -->
+- Phase 2 built: metadata, proxies, photo/video/audio analyzers, orchestrator, contact sheet, eval loop (`ssshots analyze | report | eval init | eval quality`)
+- 55 tests pass. Synthetic set (18 files): every verdict correct; smooth pan kept (measured speed within 1% of truth), shake rejected, cut found at 3.0 s
+- Findings: testsrc2 is unusable for motion tests (moving content, flat areas); fixtures rebuilt from a textured still with known crops. Per-pixel scene diff treated shake as cuts, so shot detection switched to HSV histograms and motion tracks are built per shot. ffmpeg drawbox `t` means thickness, not time.
+- Gate G1 needs ~30 real files in samples/ (see samples/README.md)

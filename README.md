@@ -19,4 +19,4 @@ uv run pytest
 ```
 
 ## Status
-Phases 0–1 complete (environment, foundations, incremental `ssshots scan`). Next: Phase 2 ingest + quality filter.
+Phases 0–2 built: `ssshots analyze` (metadata, proxies, quality filter, contact sheet) and `ssshots eval` (labelled tuning). Gate G1 waits on real samples, see [samples/README.md](samples/README.md).

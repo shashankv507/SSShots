@@ -10,7 +10,7 @@ from ssshots.core.ffmpeg import BT709_SETPARAMS, FFmpegError, encoder_args, ffmp
 from ssshots.core.workspace import Workspace
 from ssshots.ingest.scanner import scan
 
-EXPECTED_MEDIA = 15  # 7 videos + 8 images in tests/fixtures/make.py
+EXPECTED_MEDIA = 18  # 10 videos + 8 images in tests/fixtures/make.py
 
 
 # fixtures sanity: each generated file really has the property it is meant to test ----
@@ -57,7 +57,7 @@ def test_scan_incremental(media_copy: Path, tmp_path: Path):
     assert r1.discovered == EXPECTED_MEDIA and r1.hashed == EXPECTED_MEDIA
     assert len(r1.new) == EXPECTED_MEDIA and ws.assets_path.exists()
     kinds = sorted(a.kind.value for a in r1.index.assets)
-    assert kinds.count("video") == 7 and kinds.count("image") == 8
+    assert kinds.count("video") == 10 and kinds.count("image") == 8
 
     r2 = scan(ws)  # nothing changed: no bytes read, nothing new
     assert r2.hashed == 0 and r2.new == [] and r2.removed == []

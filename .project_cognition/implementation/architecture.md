@@ -1,11 +1,12 @@
 ---
 active_plan: plan_001
 updated: 2026-11-29
-state: phase-1-complete
+state: phase-2-built-awaiting-G1
 ---
 # Architecture: Current State
 
-**Status:** Phases 0–1 complete (2026-11-29). Next: Phase 2 (ingest, normalization, quality). Target design: `plans/plan_001.md`.
+**Status:** Phases 0–1 complete; Phase 2 built and passing on synthetic media (2026-11-29). **Gate G1 is open**:
+it needs ~30 real files in `samples/` plus labels. Target design: `plans/plan_001.md`.
 
 ## What exists
 | Module | Role |
@@ -24,8 +25,22 @@ state: phase-1-complete
 | `core/models.py` | `gpu_model()`: one model resident at a time, peak VRAM logged, 3.5 GB hard limit |
 | `core/workspace.py` | Paths: shared `.cache/`, per-input `out/<slug>/` (media_index, logs, overrides, streams) |
 | `ingest/scanner.py` | Discover → identify (parallel hashing) → incremental `assets.json`; duplicate-file and moved-file handling |
-| `cli.py` | `ssshots doctor`, `scan`, `schema` |
-| `tests/fixtures/make.py` | Synthetic media: steady, shaky, blurry, dark/pocket, portrait, VFR, HLG HDR, 12 MP detail, burst, EXIF-rotated, HEIC, tiny PNG |
+| `ingest/metadata.py` | Batched exiftool + ffprobe + PIL header: display dims/rotation, HDR, bit depth, VFR (packet spacing), audio, origins, device id, GPS, `time_utc` with source + confidence |
+| `ingest/images.py` | HEIC registration, EXIF transpose, ICC → sRGB, fast JPEG draft decode |
+| `ingest/proxies.py` | Video proxy (960 px, 15 fps CFR, HDR tonemapped, bt709), 16 kHz WAV, 1024 px photo proxy + thumb, on-demand 6144 px master |
+| `analyzers/photo_quality.py` | Cached metrics (tile-p90 sharpness, clipping, pHash) → verdicts (low_resolution, blurry, over/underexposed, burst `duplicate_of`) |
+| `analyzers/video_quality.py` | Cached per-frame matrix (luma, edges, sharpness, LK+affine camera motion, subject motion, HSV-histogram scene distance) → shots, trims, pocket runs, 0.5 s cells, scored windows, verdicts |
+| `analyzers/audio_basic.py` | 10 Hz RMS envelope, transient peaks, Silero VAD speech segments |
+| `ingest/analyze.py` | Orchestrator; `write=False` mode for sweeps |
+| `report/contact_sheet.py` + template | Self-contained HTML: thumbnails, verdict, reason chips, per-clip timeline (cells, trims, cuts, kept windows), filters |
+| `eval/quality.py` | labels.yaml init (pre-filled), agreement/confusion/reason accuracy, threshold sweeps |
+| `cli.py` | `doctor`, `scan`, `analyze`, `report`, `eval init`, `eval quality`, `schema` |
+| `tests/fixtures/make.py` | Synthetic media cropped from a photo-like texture with known motion: steady, smooth pan, shake, blur, pocket, portrait, VFR, HLG, two shots, rotation metadata, burst, EXIF-rotated + dated, HEIC, 12 MP, tiny |
+
+## Key design points (Phase 2)
+- **Metrics are cached, verdicts are not.** Changing any `quality.*` threshold re-runs only the evaluation (sub-second), which is what makes sweeps cheap.
+- **Shake vs pan:** camera trajectory (cumulative centre translation) smoothed with σ = 0.5 s; jitter = residual RMS. Tracks are built per shot so a cut never reads as motion.
+- **Shot cuts** use histogram distance (shake-invariant) instead of PySceneDetect.
 
 ## Conventions
 - Timeline = integer frames at plan fps. Source in/out = source seconds (µs-rounded), origin = first video PTS.

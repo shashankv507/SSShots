@@ -52,7 +52,7 @@ def _python_checks() -> list[Check]:
     is_312 = (v.major, v.minor) == (3, 12)
     checks.append(Check("python", OK if is_312 else WARN, platform.python_version(),
                         "" if is_312 else "use the uv .venv (Python 3.12)"))
-    for mod in ("numpy", "cv2", "PIL", "imagehash", "xxhash", "scenedetect", "pydantic", "yaml"):
+    for mod in ("numpy", "cv2", "PIL", "imagehash", "xxhash", "scipy", "pydantic", "yaml", "jinja2"):
         try:
             m = importlib.import_module(mod)
             checks.append(Check(f"py:{mod}", OK, str(getattr(m, "__version__", "installed"))))
