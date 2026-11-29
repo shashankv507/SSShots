@@ -140,7 +140,11 @@ def suggest(ws: Workspace, a: Asset, spec: TourSpec, aspect: str | None) -> dict
     """What the AI would add under this spec (assist/auto), and the best alternatives with reasons."""
     _, t, ready = _tour(ws, a, spec, aspect)
     picks = [_public(c) for c in t.details if c["source"] != "user"]
-    alts = [_public(c) for c in t.rejected if c.get("reason") not in ("low_resolution", "too_wide")][:12]
+    rejected = t.rejected
+    if spec.mode == "manual":  # the AI adds nothing, but its ideas stay available as optional alternatives
+        _, ideas, _ = _tour(ws, a, spec.model_copy(update={"mode": "assist"}), aspect)
+        rejected = [c for c in ideas.details if c["source"] != "user"] + ideas.rejected
+    alts = [_public(c) for c in rejected if c.get("reason") not in ("low_resolution", "too_wide", "dismissed")][:12]
     return {"ai_ready": ready, "picks": picks, "alternatives": alts}
 
 

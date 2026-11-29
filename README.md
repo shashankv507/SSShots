@@ -55,4 +55,4 @@ Still open:
 - Gate G1 needs your labels and some real phone clips, to validate the video half of the quality filter, clip
   sound and speech handling on real footage.
 - GPU video encoding waits on an NVIDIA driver update (CPU encoding is used meanwhile).
-- PLAN_002 (local UI): UI-1 is built (`uv run ssshots ui`: runs, media inspector, decisions, outputs, status). The Tour Studio for hand-picked frames is next.
+- PLAN_002 (local UI): UI-1 and UI-2 are built (`uv run ssshots ui`: runs, media inspector, decisions, outputs, status, and the Tour Studio for hand-picked pan & zoom frames). Next: tuning settings by section (UI-3).

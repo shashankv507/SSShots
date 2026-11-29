@@ -172,3 +172,7 @@ a.button { display: inline-block; border: 1px solid var(--line); border-radius: 
 .frames input[type=number] { width: 64px; padding: 2px 6px; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
 .preview { width: 100%; border-radius: 6px; background: #000; min-height: 60px; display: block; }
 @media (max-width: 1100px) { .studio { grid-template-columns: 1fr; } .studio-side .panel { position: static; max-height: none; } }
+/* OpenSeadragon 5 wraps each overlay in a positioned div ("overlay-wrapper-*"); the full-photo camera-path
+   overlay's wrapper would otherwise swallow every click. Wrappers are click-through; frames and labels are not. */
+#osd [id^="overlay-wrapper"] { pointer-events: none; }
+#osd .frame, #osd .frame .h, #osd .sugg .tag { pointer-events: auto; }

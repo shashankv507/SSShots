@@ -404,7 +404,7 @@ export function createStudio(h) {
     const sg = S.sugg;
     document.getElementById("sugg").innerHTML = !sg ? "" : !sg.ai_ready
       ? `<p class="muted small-note">No AI suggestions for this photo yet.</p><button id="get-ai">Get AI suggestions</button>`
-      : S.spec.mode === "manual" ? `<p class="muted small-note">Manual mode: suggestions are shown on the photo (dashed); accept any you like.</p>`
+      : S.spec.mode === "manual" ? `<p class="muted small-note">Manual mode: the AI adds nothing. Tick <strong>more AI candidates</strong> to see its ideas on the photo and adopt any with ✓.</p>`
       : `<p class="muted small-note">${sg.picks.length ? `${sg.picks.length} AI frame(s) will be added (dashed on the photo): ✓ to adopt, ✕ to dismiss.` : "The AI adds nothing: your frames fill the tour."}
          ${S.spec.dismissed.length ? `${S.spec.dismissed.length} dismissed · <button class="small" id="undismiss">bring back</button>` : ""}</p>`;
     document.getElementById("get-ai")?.addEventListener("click", guard(async () => {

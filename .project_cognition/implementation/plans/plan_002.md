@@ -11,8 +11,8 @@ supersedes: PLAN_001
 | Phase | State |
 |---|---|
 | UI-1 Foundation | **Built**: gate U1 met (UI plan byte-identical to CLI plan) |
-| UI-2 Tour Studio | Next |
-| UI-3 Tune | Planned |
+| UI-2 Tour Studio | **Built**: gate U2 met (hand-picked frames incl. one kept soft, my order then auto order, render reports the soft frame; tests + browser walk-through) |
+| UI-3 Tune | Next |
 | UI-4 Montage + Renders | Planned |
 
 ## Objective

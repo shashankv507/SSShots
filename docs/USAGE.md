@@ -54,6 +54,7 @@ keeping your comments, and refuses to save over a file that changed since it was
 |---|---|
 | **Runs** | Buttons for Analyze, Plan, Preview, Render and Evaluate labels, with a settings field (`key=value; key=value`, same keys as `--set`). Every run from the CLI or the UI is listed, with per-stage timings, files recomputed vs. cached, GPU models with peak memory, result summary, exact settings, log and errors. |
 | **Media** | Every file with verdict and reasons; filter by verdict, kind, reason, banned/pinned, name. Click a file to open the inspector: preview (seekable video), metadata and capture-time source, quality numbers, shake/sharpness curves over time against the current limits, kept windows, loudness, speech and sound tags, the tour's detail boxes on photos, and every decision about the file. **Label** it (for Evaluate labels), **Ban** it or **Pin** it to montages. |
+| **Tour Studio** | Pick the frames of a Pan & Zoom tour by hand; see [Tour Studio](#tour-studio). |
 | **Decisions** | Every keep/reject/select/skip decision from `logs/*.jsonl`, filterable by stage and verdict, searchable by file, reason or metric. |
 | **Outputs** | Per stream: the latest render (player), files, plan summary and render report. Warns when the plan changed after the video was rendered. |
 | **Status** | Machine checks (`doctor`) on demand, the encoder in use, and all known input folders. |
@@ -61,6 +62,40 @@ keeping your comments, and refuses to save over a file that changed since it was
 
 Deep links pick the folder: `http://127.0.0.1:8765/?input=<folder-slug>#/media/<file-id>`.
 Run records are stored in `out/<folder>/runs/`. The API is browsable at `/api/docs`.
+
+### Tour Studio
+
+Open it from the menu, or with **Open in Tour Studio** on a photo in Media.
+
+- **Zoom and pan** with the mouse wheel and drag, as in a map (the photo streams in tiles cut from the same master
+  the renderer uses). **Whole photo** resets the view.
+- **Draw a frame:** press **＋ Frame** (or **F**) and drag. Frames always have the output's shape (16:9 or 9:16,
+  switch with **Output**). Drag a frame to move it, drag a corner to resize it, press **Delete** to remove the selected one.
+- **Sharpness badge** on every frame:
+  - **sharp · 2.2×**: within the budget.
+  - **soft · 7.8×**: below it. Choose **Widen to sharpest**, which keeps the centre and zooms only as far as stays
+    sharp, or tick **keep as drawn**.
+
+  Soft frames are never dropped: the plan and render report mark them.
+- **Mode:**
+  - **AI-assisted** (default): your frames, plus AI frames for free slots, shown dashed. **✓** adopts a
+    suggestion as your frame; **✕** dismisses it for good (**bring back** undoes that).
+  - **Manual:** only your frames. Tick **more AI candidates** to see the AI's ideas anyway.
+  - **Auto:** the AI chooses everything.
+- **Order:**
+  - **My order:** the frames list order. Drag items or use ↑ ↓; reordering switches to My order automatically.
+  - **Best order (auto):** the tool finds the shortest, smoothest camera path.
+- **Per frame:** a label (shown in reports) and a dwell time (blank = `tour.dwell_s`).
+- **Preview without rendering:**
+  - The yellow line is the camera path.
+  - The scrub bar (or ▶) shows the real rendered frame at any moment.
+  - The tour length updates as you edit.
+- **AI suggestions** come from cached analysis; if a photo has none yet, **Get AI suggestions** runs it as a job
+  (about 10–60 s, GPU).
+- **Save** writes the photo's `tour:` entry in `overrides.yaml`. **Plan**, **Preview 540p** and **Render** save
+  first, then queue the jobs.
+- **Multi-photo tours:** tick **in multi-photo tour** on each photo you want; the strip numbers them in order.
+  Planning from any of them then tours all of them, joined with crossfades.
 
 ## Where things are
 
@@ -125,8 +160,16 @@ Create `out/<folder>-<hash>/overrides.yaml`. It's read by `analyze` (bans) and `
 ```yaml
 ban: ["*IMG_0042*", "3fa9c1"]        # path globs or content-id prefixes (>= 6 hex characters): never use
 pin: ["3fa9c1@12.5-16.0", "b77e02"]   # montage: always include (a clip range, or a whole file/photo)
-roi:
-  "9d02ee": [[1200, 800, 2400, 1475]] # tour: use exactly these detail boxes (source pixels x1,y1,x2,y2)
+tour:                                 # Tour Studio choices per photo (the studio writes these for you)
+  "4c3027cef26f":
+    mode: assist                      # auto | assist (default) | manual
+    order: keep                       # keep (your order) | auto (shortest camera path)
+    frames:                           # source pixels x1, y1, x2, y2
+      - {box: [1646, 611, 3400, 1597], label: village, dwell_s: 3.0}
+      - {box: [459, 4958, 3570, 6708], label: person, keep_soft: true}   # kept although below the budget
+    dismissed: [[3500, 1750, 5250, 2736]]   # AI suggestions never to use again
+roi:                                  # older form, still read as manual frames
+  "9d02ee": [[1200, 800, 2400, 1475]]
 duration:
   tour-0: 50                          # tour: stretch item to this many seconds (only slower, never past limits)
 ```

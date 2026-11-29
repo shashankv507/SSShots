@@ -62,7 +62,14 @@ Python **3.12** (via `uv python install 3.12`). Install: `uv sync --extra ml`.
 | httpx | 0.29.0 | Test client for the UI's API |
 
 The UI's browser code is plain JavaScript shipped in `src/ssshots/ui/static/`, with no Node.js build step and no
-downloads at run time.
+downloads at run time. One third-party library is vendored there:
+
+| Library | Version | Used for | Licence |
+|---|---|---|---|
+| OpenSeadragon | 5.0.1 | Deep zoom in the Tour Studio | BSD-3-Clause (`ui/static/vendor/OPENSEADRAGON-LICENSE.txt`) |
+
+Browser checks during development drove the installed Edge with Playwright, run ad hoc
+(`uv run --with playwright ...`). It is not a project dependency.
 
 Installed transitively and worth knowing: torchvision 0.29.2 (with torch), torchlibrosa 0.1.0 (with panns_inference).
 

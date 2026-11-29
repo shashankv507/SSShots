@@ -391,7 +391,8 @@ def tour_item(t: PhotoTour, item_id: str, start: int, xfade: int, aspect: float,
     keys, n = build_camera(t.asset, ordered, full, aspect, t.mode, tp, fps, duration_override)
     mine = sum(d["source"] == "user" for d in ordered)
     soft = [i + 1 for i, d in enumerate(ordered) if d.get("below_budget")]
-    labels = ", ".join(d.get("label") or d["source"].split("@")[0] for d in ordered)
+    labels = ", ".join(d.get("label") or (f"frame {i + 1}" if d["source"] == "user" else d["source"].split("@")[0])
+                       for i, d in enumerate(ordered))
     how = (f"{mine} of yours ({t.spec.mode}, order {t.spec.order}); " if t.spec and mine else
            f"({t.spec.mode}); " if t.spec else "")
     reason = (f"detail tour of {Path(t.asset.path).name}: {len(ordered)} details ({labels}); {how}"

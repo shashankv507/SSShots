@@ -48,10 +48,22 @@ class TourFrame(BaseModel):
     label: str = ""
     keep_soft: bool = False  # the user accepted this frame although it is below the sharpness budget
 
+    @field_validator("box", mode="before")
+    @classmethod
+    def _round(cls, v):
+        return _round_box(v)
+
     @field_validator("box")
     @classmethod
     def _box_ok(cls, v: Box) -> Box:
         return _check_box(v)
+
+
+def _round_box(v):
+    """Accept fractional pixel coordinates (e.g. a suggested fix box): round to whole pixels."""
+    if isinstance(v, (list, tuple)):
+        return [round(float(x)) for x in v]
+    return v
 
 
 class TourSpec(BaseModel):
@@ -69,6 +81,11 @@ class TourSpec(BaseModel):
     order: Literal["keep", "auto"] = "keep"
     frames: list[TourFrame] = []
     dismissed: list[Box] = []  # AI suggestions the user rejected: never chosen again for this photo
+
+    @field_validator("dismissed", mode="before")
+    @classmethod
+    def _round_dismissed(cls, v):
+        return [_round_box(b) for b in v] if isinstance(v, list) else v
 
     @field_validator("dismissed")
     @classmethod

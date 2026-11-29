@@ -1,11 +1,11 @@
 ---
 active_plan: plan_002
 updated: 2026-11-29
-state: plan-002-ui-1-built
+state: plan-002-ui-2-built
 ---
 # Architecture: Current State
 
-**Status:** PLAN_001 (MVP) built; PLAN_002 UI-1 (foundation: `ssshots ui`, jobs, run records, Runs/Media/Decisions/Outputs/Status) built. Next: UI-2 Tour Studio.
+**Status:** PLAN_001 (MVP) built; PLAN_002 UI-1 (foundation: `ssshots ui`, jobs, run records, Runs/Media/Decisions/Outputs/Status) built; UI-2 Tour Studio built. Next: UI-3 Tune.
 `samples/` plus labels; **gate G2** needs a visual judder check of a tour of a real high-res photo.
 Target design: `plans/plan_001.md`.
 
@@ -73,6 +73,9 @@ Target design: `plans/plan_001.md`.
 | `ui/jobs.py` | Single-worker job queue (keeps one GPU model at a time) over `ops`, live logs incl. pipeline warnings |
 | `ui/edits.py` | Round-trip (comment-preserving) edits of `overrides.yaml` (ban/pin) and `labels.yaml`, mtime-guarded (409 on conflict), validated before write |
 | `ui/static/` | No-build frontend (index.html, app.js, style.css): Runs, Media + inspector (SVG charts, ROI overlay), Decisions, Outputs, Status, Jobs drawer |
+| `ui/studio.py` | Tour Studio: DZI tiles from the master, per-frame budget/overlap checks (planner's `user_frame`), AI suggestions from cached candidates (never runs a model inline), side-effect-free camera-path preview, single-frame renders |
+| `ui/static/studio.js` + `vendor/openseadragon.min.js` | Studio frontend: deep zoom, aspect-locked draw/move/resize, suggestions accept/dismiss, frames list (labels, dwell, fix/keep-soft, reorder), mode/order, path overlay, scrub, photo strip |
+| `core/overrides.py` `TourSpec` | `tour:` per photo: mode auto/assist/manual, order keep/auto, frames (box, dwell_s, label, keep_soft), dismissed; legacy `roi:` = manual |
 | `cli.py` | `doctor`, `scan`, `analyze`, `report`, `eval init`, `eval quality`, `plan --stream detail_tour\|smart_montage`, `preview`, `render`, `schema` |
 | `tests/fixtures/make.py` | Synthetic media cropped from a photo-like texture with known motion: steady, smooth pan, shake, blur, pocket, portrait, VFR, HLG, two shots, rotation metadata, burst, EXIF-rotated + dated, HEIC, 12 MP, tiny |
 
