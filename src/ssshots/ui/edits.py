@@ -116,14 +116,15 @@ def set_tour_spec(path: Path, asset_id: str, spec: dict | None, expected_mtime: 
         entry["mode"], entry["order"] = spec.get("mode", "assist"), spec.get("order", "keep")
         # pace and AI settings: written only when they differ from the defaults, to keep the file short
         for k, default in (("ai_frames", None), ("ai_close", False), ("speed", 1.0), ("dwell_s", None), ("arrive", "push"),
-                           ("moves", "swoop"), ("surround", "photo"), ("surround_colour", "#000000")):
+                           ("moves", "swoop"), ("surround", "photo"), ("surround_colour", "#000000"),
+                           ("director", None), ("story", ""), ("story_model", None)):
             if spec.get(k) is not None and spec.get(k) != default:
                 entry[k] = spec[k]
         frames = Seq()
         for f in spec.get("frames", []):
             m = CommentedMap()
             m["box"] = flow([int(round(float(v))) for v in f["box"]])
-            for k in ("dwell_s", "label", "keep_soft", "arrive"):
+            for k in ("dwell_s", "label", "keep_soft", "arrive", "note"):
                 if f.get(k) not in (None, "", False):
                     m[k] = f[k]
             frames.append(m)

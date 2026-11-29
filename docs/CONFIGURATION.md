@@ -33,7 +33,7 @@ Per-file hand edits (ban a file, force one in, fix a detail box, change a durati
 
 | Key | Default | Cost | What it does | When to change |
 |---|---|---|---|---|
-| `aspect` | `16:9` | 🧠 re-analysis | Output shape: `"16:9"` (landscape) or `"9:16"` (vertical, for Reels/Shorts). | Vertical social video. |
+| `aspect` | `16:9` | 🧠 re-analysis | Video format (width:height): `"16:9"` YouTube/landscape, `"9:16"` Reels/Shorts/TikTok, `"1:1"` square post, `"4:5"` Instagram portrait post, `"4:3"` classic, `"3:2"` photo, `"21:9"` cinematic. The resolution is the short side. | Where the video will be posted. |
 | `resolution` | `1080p` | 🔁 re-plan | Output size: `540p`, `1080p` or `4k`. Previews are always 540p. | 4K output (tours need ≥ 24 MP photos for 4K zooms). |
 | `fps` | `30` | 🔁 re-plan | Output frame rate. | 60 for very smooth pans. |
 | `target_duration_s` | `75.0` | 🔁 re-plan | Montage length in seconds (the planner lands within a fraction of a second). | Every montage. |
@@ -93,6 +93,7 @@ Tune against your own labels with the Tune screen or `ssshots eval quality --swe
 | `min_center_dist` | `0.12` | 🔁 re-plan | Minimum distance between detail centres (fraction of the diagonal). | Rarely. |
 | `detector_bonus` | `0.4` | 🔁 re-plan | Bonus for boxes around a detected object. | Detector picks feel too weak/strong. |
 | `subject_bonus` | `1.0` | 🔁 re-plan | Larger bonus for people and animals (often the point of the photo). | Tours ignore or over-focus on people. |
+| `director_bonus` | `1.5` | 🔁 re-plan | Bonus for details the AI director (a vision-language model, run from the Detail tour editor) proposed; its first pick gets the most. | Director picks should mix more (lower) or less (higher) with the other suggestions. |
 | `subject_labels` | see the YAML | 🔁 re-plan | Florence-2 labels that count as living subjects. | Add labels your photos produce. |
 | `dwell_s` | `2.5` | 🔁 re-plan | Time on each detail. | Pacing. |
 | `drift` | `0.06` | 🔁 re-plan | Slow push-in while dwelling (fraction of view width). | Stiller or livelier dwells. |

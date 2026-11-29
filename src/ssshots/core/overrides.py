@@ -48,6 +48,7 @@ class TourFrame(BaseModel):
     label: str = ""
     keep_soft: bool = False  # the user accepted this frame although it is below the sharpness budget
     arrive: Literal["push", "hold", "pull"] | None = None  # what the camera does here; None: the tour's setting
+    note: str = ""  # why this frame is here (from the AI director), shown in the editor
 
     @field_validator("box", mode="before")
     @classmethod
@@ -97,6 +98,9 @@ class TourSpec(BaseModel):
     # frames of any shape: what fills the video around a frame whose shape differs from the video's
     surround: Literal["photo", "blur", "colour"] = "photo"  # photo: the photo around it (blur only past its edges)
     surround_colour: str = Field("#000000", pattern=r"^#[0-9a-fA-F]{6}$")
+    director: str | None = None  # AI director model whose proposals for this photo join the suggestions
+    story: str = ""  # the director's story for the current frame order (shown so you can judge it)
+    story_model: str | None = None
 
     @field_validator("dismissed", mode="before")
     @classmethod

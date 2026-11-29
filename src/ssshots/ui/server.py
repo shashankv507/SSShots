@@ -425,6 +425,12 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None) -> FastAPI:
         except edits.Conflict as e:
             raise HTTPException(409, str(e)) from e
 
+    @app.get("/api/director/models")
+    def director_models() -> list[dict]:
+        from ..analyzers import director as director_an
+
+        return director_an.model_list()
+
     # --- Tune (UI-3) ------------------------------------------------------------------------------------------
     @app.get("/api/tune/schema")
     def tune_schema() -> dict:

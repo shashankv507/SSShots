@@ -8,7 +8,7 @@ lo/hi/step: slider range for numbers (the model itself accepts any valid value).
 from __future__ import annotations
 
 META: dict[str, dict] = {
-    'aspect': {'desc': 'Output shape: `"16:9"` (landscape) or `"9:16"` (vertical, for Reels/Shorts).', 'when': 'Vertical social video.', 'cost': 'analysis'},
+    'aspect': {'desc': 'Video format (width:height): `"16:9"` YouTube/landscape, `"9:16"` Reels/Shorts/TikTok, `"1:1"` square post, `"4:5"` Instagram portrait post, `"4:3"` classic, `"3:2"` photo, `"21:9"` cinematic. The resolution is the short side.', 'when': 'Where the video will be posted.', 'cost': 'analysis'},
     'resolution': {'desc': 'Output size: `540p`, `1080p` or `4k`. Previews are always 540p.', 'when': '4K output (tours need ≥ 24 MP photos for 4K zooms).', 'cost': 'plan'},
     'fps': {'desc': 'Output frame rate.', 'when': '60 for very smooth pans.', 'cost': 'plan', 'lo': 0, 'hi': 90, 'step': 1},
     'target_duration_s': {'desc': 'Montage length in seconds (the planner lands within a fraction of a second).', 'when': 'Every montage.', 'cost': 'plan', 'lo': 0.0, 'hi': 225.0, 'step': 1.125},
@@ -50,6 +50,7 @@ META: dict[str, dict] = {
     'tour.max_overlap_small': {'desc': "Max overlap measured against the smaller box, so one detail can't sit inside another.", 'when': 'Rarely.', 'cost': 'plan', 'lo': 0.0, 'hi': 1.2, 'step': 0.006},
     'tour.min_center_dist': {'desc': 'Minimum distance between detail centres (fraction of the diagonal).', 'when': 'Rarely.', 'cost': 'plan', 'lo': 0.0, 'hi': 1.0, 'step': 0.005},
     'tour.detector_bonus': {'desc': 'Bonus for boxes around a detected object.', 'when': 'Detector picks feel too weak/strong.', 'cost': 'plan', 'lo': 0.0, 'hi': 1.2, 'step': 0.006},
+    'tour.director_bonus': {'desc': 'Bonus for details the AI director (a vision-language model, run from the Detail tour editor) proposed; its first pick gets the most.', 'when': 'Director picks should mix more (lower) or less (higher) with the other suggestions.', 'cost': 'plan', 'lo': 0.0, 'hi': 4.0, 'step': 0.05},
     'tour.subject_bonus': {'desc': 'Larger bonus for people and animals (often the point of the photo).', 'when': 'Tours ignore or over-focus on people.', 'cost': 'plan', 'lo': 0.0, 'hi': 3.0, 'step': 0.015},
     'tour.subject_labels': {'desc': 'Florence-2 labels that count as living subjects.', 'when': 'Add labels your photos produce.', 'cost': 'plan'},
     'tour.dwell_s': {'desc': 'Time on each detail.', 'when': 'Pacing.', 'cost': 'plan', 'lo': 0.0, 'hi': 7.5, 'step': 0.0375},

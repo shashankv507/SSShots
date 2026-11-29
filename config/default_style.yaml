@@ -47,6 +47,7 @@ tour:                     # Zoom & Pan Detail Tour
   weights: {detail: 0.35, interest: 0.35, aesthetic: 0.2, saliency: 0.1}  # detail ranking (z-scored per photo)
   detector_bonus: 0.4     # score bonus for boxes around a detected object (building, boat, ...)
   subject_bonus: 1.0      # bonus for people and animals instead (labels below)
+  director_bonus: 1.5     # bonus for details the AI director proposed (Detail tour editor), its first pick most
   subject_labels: [person, man, woman, boy, girl, child, human face, people, dog, cat, bird, animal, cow,
                    horse, monkey, goat, elephant, penguin]   # "penguin": Florence-2-base's label for a person in dark clothes
   # sharpness budget (never show soft, upscaled pixels)

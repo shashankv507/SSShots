@@ -53,7 +53,9 @@ _renderers = _LRU(2)     # PhotoFrameRenderer per (master, size, mode)
 
 
 def style_for(aspect: str | None) -> StyleConfig:
-    return load_style(overrides={"aspect": aspect} if aspect in ("16:9", "9:16") else None)
+    from ..core.config import ASPECTS
+
+    return load_style(overrides={"aspect": aspect} if aspect in ASPECTS else None)
 
 
 def master_of(ws: Workspace, a: Asset) -> Path:
@@ -115,7 +117,7 @@ def check(ws: Workspace, a: Asset, frames: list[TourFrame], aspect: str | None) 
 
 def _public(c: dict) -> dict:
     keep = ("box", "source", "label", "dwell_s", "keep_soft", "k_eff", "r_eff", "zoom", "below_budget", "fix_box",
-            "score", "interest", "aesthetic", "detail", "reason")
+            "score", "interest", "aesthetic", "detail", "reason", "why", "rank", "subject_box", "note")
     out = {k: c[k] for k in keep if k in c}
     for k in ("box", "fix_box"):
         if out.get(k):
@@ -131,9 +133,18 @@ def _tour(ws: Workspace, a: Asset, spec: TourSpec, aspect: str | None):
     master = master_of(ws, a)
     cands = roi_an.cached_candidates(ws.cache(), a.id, out_w / out_h, use_florence=tp.use_florence,
                                      retention=tp.effective_retention)
-    gray = _gray(master) if spec.frames and spec.mode != "auto" else None
-    t = dt.photo_tour(a, spec, cands or [], master, out_w, out_w / out_h, tp, gray)
-    return style, t, cands is not None
+    ready = cands is not None  # the photo's AI candidates have been computed (an empty list is still "ready")
+    gray = _gray(master) if (spec.frames and spec.mode != "auto") or spec.director else None
+    cands = list(cands or [])
+    if spec.director:  # the AI director's proposals join the suggestions
+        from ..analyzers import director as director_an
+
+        props = director_an.cached_proposals(ws.cache(), a.id, spec.director)
+        if props:
+            mw, _ = master_size(master)
+            cands += dt.director_candidates(a, props, mw, out_w / out_h, tp, gray)
+    t = dt.photo_tour(a, spec, cands, master, out_w, out_w / out_h, tp, gray)
+    return style, t, ready
 
 
 def suggest(ws: Workspace, a: Asset, spec: TourSpec, aspect: str | None) -> dict:
@@ -152,7 +163,7 @@ def suggest(ws: Workspace, a: Asset, spec: TourSpec, aspect: str | None) -> dict
         c["caption"] = caps.get(roi_an.box_key(c["box"]))
     return {"ai_ready": ready, "picks": picks, "plays": spec.mode != "manual", "asked": asked,
             "available": sum(1 for c in most.details if c["source"] != "user"), "alternatives": alts,
-            "uncaptioned": [c["box"] for c in picks if c["caption"] is None]}
+            "uncaptioned": [c["box"] for c in picks if c["caption"] is None and c["source"] != "director"]}
 
 
 def path(ws: Workspace, a: Asset, spec: TourSpec, aspect: str | None) -> dict:

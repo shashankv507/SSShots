@@ -60,7 +60,8 @@ class TourParams(_Strict):
     max_overlap_small: float = 0.4  # intersection / smaller box: stops a detail nesting inside another
     min_center_dist: float = 0.12
     detector_bonus: float = 0.4  # added to the score of boxes Florence-2 found an object in
-    subject_bonus: float = 1.0  # instead, for living subjects (people, animals): usually the point of the photo
+    subject_bonus: float = 1.0
+    director_bonus: float = 1.5  # added to details the AI director proposed (its first pick most)  # instead, for living subjects (people, animals): usually the point of the photo
     subject_labels: list[str] = ["person", "man", "woman", "boy", "girl", "child", "human face", "people", "dog",
                                  "cat", "bird", "animal", "cow", "horse", "monkey", "goat", "elephant", "penguin"]  # fraction of the image diagonal between detail centres
     dwell_s: float = 2.5
@@ -113,8 +114,13 @@ class AudioParams(_Strict):
     speech_shift_s: float = 0.4  # how far a clip may slide inside its window to avoid cutting speech
 
 
+# video formats: width:height. The resolution names the SHORT side (1080p: 1920x1080, 1080x1920, 1080x1350 ...)
+ASPECTS = {"16:9": 16 / 9, "9:16": 9 / 16, "1:1": 1.0, "4:5": 4 / 5, "4:3": 4 / 3, "3:2": 3 / 2, "21:9": 21 / 9}
+Aspect = Literal["16:9", "9:16", "1:1", "4:5", "4:3", "3:2", "21:9"]
+
+
 class StyleConfig(_Strict):
-    aspect: Literal["16:9", "9:16"] = "16:9"
+    aspect: Aspect = "16:9"
     resolution: Literal["540p", "1080p", "4k"] = "1080p"
     fps: int = 30
     target_duration_s: float = 75.0
@@ -132,8 +138,10 @@ class StyleConfig(_Strict):
     def output_size(self, resolution: str | None = None) -> tuple[int, int]:
         """(width, height), both even."""
         short = RESOLUTIONS[resolution or self.resolution]
-        long = int(round(short * 16 / 9 / 2)) * 2
-        return (long, short) if self.aspect == "16:9" else (short, long)
+        r = ASPECTS[self.aspect]
+        if r >= 1:
+            return int(round(short * r / 2)) * 2, short
+        return short, int(round(short / r / 2)) * 2
 
     def hash(self) -> str:
         return params_hash(self)

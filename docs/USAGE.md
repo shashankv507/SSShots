@@ -153,8 +153,16 @@ selecting several photos in the Library (**Make a detail tour…**, or **Change 
   *Saving…* / *✓ Saved*. **↶ Undo** (or **Ctrl+Z**) steps back through your edits. If the photo's frames were also
   changed somewhere else (a hand edit, another tab), a message asks which version to keep; changes to other photos
   in the file never interrupt you.
+- **Video format** (top left of the photo): 16:9 YouTube/landscape, 9:16 Reels/Shorts/TikTok, 1:1 Instagram square,
+  4:5 Instagram portrait, 4:3, 3:2 or 21:9. The resolution is the short side, e.g. 1080p 4:5 is 1080×1350. The
+  `aspect` setting does the same for the command line and the montage.
+- **Viewfinder** (on by default): the video's frame, centred on the photo, with everything outside it darkened. Zoom
+  and pan until it shows what you want, then **＋ Frame from view** (or **V**) makes exactly that a frame.
+  Clicking a frame in the strip, or **Zoom to it**, fits that frame into the viewfinder.
 - **Zoom and pan** with the mouse wheel and drag, as in a map (the photo streams in tiles cut from the same master
   the renderer uses). **Whole photo** resets the view.
+- **Selecting frames:** only the selected frame is drawn bold, with resize handles, on top of the others. The
+  others are faint outlines; click a frame's number tag on the photo, or its card in the strip, to select it.
 - **Draw a frame:** **＋ Draw frame** (or **F**), then drag. Frames can have **any shape**: the camera frames each
   one with the smallest video-shaped view that shows it whole. Tick **Lock new frames to the video's shape** for
   video-shaped frames instead. Drag a frame to move it, drag a corner to resize, **Delete** removes the selected one.
@@ -192,6 +200,22 @@ selecting several photos in the Library (**Make a detail tour…**, or **Change 
   - **✓ keep** makes a suggestion your frame, **✕** removes it for good, **Keep all as mine** keeps them all. If a
     photo has none yet, **Get AI suggestions** runs the analysis (about 10–60 s, GPU). Tick **more AI ideas** to
     see extra candidates on the photo.
+- **🎬 AI director:** a vision-language model (Qwen3-VL, running on your GPU in 4 bits) that looks at the photo as a
+  person would.
+  - **Model:** *Qwen3-VL 4B* (recommended; about 3.2 GB of GPU memory, more specific picks) or *Qwen3-VL 2B*
+    (about 1.8 GB, simpler picks, repeats itself more). Larger models take longer but give better results.
+  - **Timing:** loading takes about 30 s the first time. Later director actions reuse the loaded model, until
+    another AI step needs the GPU. A model not yet downloaded is fetched on first use (8.9 or 4.3 GB).
+  - **Suggest details:** it proposes the photo's most interesting details, each with a name and a reason (about
+    30 s). They join the suggestions marked 🎬 and rank first; hover a card to read its reason. With the
+    director on, it also names the other suggestions.
+  - **Find…:** type what you want ("the boat", "people on the bridge"); it's added as a frame, named by what you
+    typed (about 5 s once loaded).
+  - **Order my frames as a story:** it puts your frames in an order that tells a small story. It shows the story
+    and a note for each stop, so you can judge it; the note also appears on the selected frame. **Undo** puts the
+    old order back, and **Clear the story** removes the text.
+  - Its proposals are cached per photo and model. The photo's `tour:` entry records `director:`, so the command
+    line uses them too.
 - **Watch without rendering:** the yellow line is the camera path; the slider (or ▶) shows the real video frame at
   any moment under *What the camera sees*, and the tour length updates as you edit.
 - **Tour settings** (folded at the bottom of the panel):
@@ -279,6 +303,8 @@ tour:                                 # Detail Tour choices per photo (the UI wr
     moves: glide                      # between frames: swoop (default) | glide
     surround: blur                    # around frames of another shape: photo (default) | blur | colour
     surround_colour: "#203040"        # the fill for surround: colour
+    director: qwen3-vl-4b             # the AI director whose proposals for this photo join the suggestions
+    story: "A quiet village ..."      # the director's story for the current frame order (shown in the editor)
     frames:                           # source pixels x1, y1, x2, y2
       - {box: [1646, 611, 3400, 1597], label: village, dwell_s: 3.0, arrive: push}   # a frame may override arrive
       - {box: [459, 4958, 3570, 6708], label: person, keep_soft: true}   # kept although below the budget

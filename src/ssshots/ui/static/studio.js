@@ -14,6 +14,8 @@ export function createStudio(h) {
   const tourKey = () => `ssshots.tour.${state.slug}`;
   const tourSet = () => JSON.parse(localStorage.getItem(tourKey()) || "[]");
   const saveTourSet = (ids) => localStorage.setItem(tourKey(), JSON.stringify(ids));
+  const FORMATS = [["16:9", "16:9 · YouTube, landscape"], ["9:16", "9:16 · Reels, Shorts, TikTok"], ["1:1", "1:1 · Instagram square"],
+                   ["4:5", "4:5 · Instagram portrait"], ["4:3", "4:3 · Classic"], ["3:2", "3:2 · Photo"], ["21:9", "21:9 · Cinematic"]];
   const ARRIVE = { push: ["Push in", "Arrive slightly wide and creep in while resting"], hold: ["Hold still", "Rest on the frame without moving"],
                    pull: ["Pull back", "Rest, slowly widening a little"] };
   const VERB = { push: "pushes in", hold: "holds still", pull: "pulls back" };
@@ -33,9 +35,13 @@ export function createStudio(h) {
     document.getElementById("ed-tools").innerHTML = `<button id="undo" class="small" disabled title="Undo (Ctrl+Z)">↶ Undo</button>`;
     document.getElementById("ed-main").innerHTML = `
       <div class="studio-bar">
-        <button id="draw" title="Drag on the photo to frame a detail (shortcut F)">＋ Draw frame</button>
-        <button id="from-view" title="Zoom and pan until you see what you want, then make that view a frame (shortcut V)">＋ Frame from view</button>
+        <label class="fmt" title="The video's format: where it will be posted">
+          <select id="aspect" aria-label="Video format">${FORMATS.map(([v, label]) => `<option value="${v}" ${aspect === v ? "selected" : ""}>${label}</option>`).join("")}</select></label>
         <button id="fit" class="small" title="Show the whole photo">Whole photo</button>
+        <label class="row" style="gap:6px" title="Show the video frame on the photo; outside it is darkened"><input type="checkbox" id="show-vf"> viewfinder</label>
+        <span class="tool-sep"></span>
+        <button id="from-view" title="Zoom and pan until the viewfinder shows what you want, then make it a frame (shortcut V)">＋ Frame from view</button>
+        <button id="draw" title="Drag on the photo to frame a detail of any shape (shortcut F)">＋ Draw frame</button>
         <label class="row" style="gap:6px"><input type="checkbox" id="show-path" checked> camera path</label>
         <label class="row" style="gap:6px"><input type="checkbox" id="show-alt"> more AI ideas</label>
       </div>
@@ -84,6 +90,20 @@ export function createStudio(h) {
         <label class="row small-note" style="gap:6px" title="Off: suggestions are only shown, for you to keep or remove; the video uses only the frames you kept">
           <input type="checkbox" id="ai-plays"> Play suggestions I haven't kept yet</label>
         <div id="sugg"></div></section>
+      <section id="director"><h2>🎬 AI director</h2>
+        <p class="small-note muted" style="margin:0 0 6px">A vision-language model that looks at the photo like a person: it proposes named details
+          with reasons, finds what you ask for, and orders frames into a story.</p>
+        <div class="field"><label for="dir-model" class="small-note muted">Model</label>
+          <select id="dir-model" style="width:100%"></select>
+          <p class="small-note muted" id="dir-model-note" style="margin:4px 0 0"></p></div>
+        <div class="row" style="gap:6px">
+          <button class="small" id="dir-propose" title="The director proposes the photo's most interesting details; they join the suggestions (🎬)">Suggest details</button>
+          <button class="small" id="dir-story" title="The director orders your frames into a story and explains each stop">Order my frames as a story</button></div>
+        <div class="row" style="gap:6px;margin-top:6px"><input type="text" id="dir-find" placeholder="Find… e.g. the boat, people on the bridge" style="flex:1;min-width:0">
+          <button class="small" id="dir-find-go">Find</button></div>
+        <p class="small-note" id="dir-status" aria-live="polite" style="margin:6px 0 0"></p>
+        <div id="dir-story-box"></div>
+      </section>
       <section><h2>What the camera sees</h2><img id="preview" class="preview" alt="The video frame at the current position"></section>
       <section id="photos"></section>
       <details class="settings">
@@ -93,8 +113,6 @@ export function createStudio(h) {
           <div class="seg" role="radiogroup" aria-label="Order">
             <label title="The order of the frame strip"><input type="radio" name="order" value="keep"><span>My order</span></label>
             <label title="The shortest, smoothest camera path"><input type="radio" name="order" value="auto"><span>Best order</span></label></div></div>
-        <div class="field"><label>Video shape <select id="aspect"><option value="16:9" ${aspect === "16:9" ? "selected" : ""}>Landscape 16:9</option>
-          <option value="9:16" ${aspect === "9:16" ? "selected" : ""}>Portrait 9:16 (phone)</option></select></label></div>
         <p class="small-note muted">Ending: ${esc(info.reveal_mode)} · saved automatically to <code>overrides.yaml</code>, so the command line uses your frames too.</p>
       </details>`;
     bind(main);
@@ -107,7 +125,7 @@ export function createStudio(h) {
 
   // ---------- geometry ------------------------------------------------------------------------------
   const s = () => S.info.master.src_per_master;
-  const A = () => (S.aspect === "9:16" ? 9 / 16 : 16 / 9);
+  const A = () => { const [w, h] = S.aspect.split(":").map(Number); return w / h; };
   const toVp = (b) => S.viewer.viewport.imageToViewportRectangle(b[0] / s(), b[1] / s(), (b[2] - b[0]) / s(), (b[3] - b[1]) / s());
   const imgPt = (ev) => {
     const r = S.viewer.element.getBoundingClientRect();
@@ -143,8 +161,20 @@ export function createStudio(h) {
   }
   const thumbUrl = (box) => frameUrl(box);
   function frameFromView() {
-    const r = S.viewer.viewport.viewportToImageRectangle(S.viewer.viewport.getBounds(true));
-    let b = [r.x, r.y, r.x + r.width, r.y + r.height].map((v) => v * s());
+    let b;
+    if (vfOn()) {  // exactly what the viewfinder shows
+      const r = vfRect(), vp = S.viewer.viewport;
+      const p0 = vp.viewerElementToImageCoordinates(new OpenSeadragon.Point(r.x, r.y));
+      const p1 = vp.viewerElementToImageCoordinates(new OpenSeadragon.Point(r.x + r.w, r.y + r.h));
+      b = [p0.x, p0.y, p1.x, p1.y].map((v) => v * s());
+      if (b[0] < 0 || b[1] < 0 || b[2] > W() || b[3] > H()) {  // past the photo: keep the video's shape, inside the photo
+        const w = Math.min(b[2] - b[0], W(), H() * A());
+        b = clampBox([(b[0] + b[2]) / 2 - w / 2, (b[1] + b[3]) / 2 - w / A() / 2, (b[0] + b[2]) / 2 + w / 2, (b[1] + b[3]) / 2 + w / A() / 2]);
+      }
+    } else {
+      const r = S.viewer.viewport.viewportToImageRectangle(S.viewer.viewport.getBounds(true));
+      b = [r.x, r.y, r.x + r.width, r.y + r.height].map((v) => v * s());
+    }
     b = [Math.max(0, b[0]), Math.max(0, b[1]), Math.min(W(), b[2]), Math.min(H(), b[3])];
     if (locked()) {  // the largest video-shaped box inside what you see, same centre
       const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2, w = Math.min(b[2] - b[0], (b[3] - b[1]) * A());
@@ -163,7 +193,8 @@ export function createStudio(h) {
       maxZoomPixelRatio: 2, visibilityRatio: 1, constrainDuringPan: true, animationTime: 0.5,
       gestureSettingsMouse: { clickToZoom: false, dblClickToZoom: true },
     });
-    S.viewer.addHandler("open", () => { drawOverlays(); drawPath(); });
+    S.viewer.addHandler("open", () => { drawOverlays(); drawPath(); placeViewfinder(); });
+    S.viewer.addHandler("resize", placeViewfinder);
     const layer = document.createElement("div");
     layer.className = "draw-layer"; layer.hidden = true;
     S.viewer.element.appendChild(layer);
@@ -186,6 +217,30 @@ export function createStudio(h) {
     });
   }
 
+  const vfOn = () => localStorage.getItem("ssshots.viewfinder") !== "0";
+  function vfRect() {  // the viewfinder in viewer pixels: the video's shape, as large as fits with a margin
+    const el = S.viewer.element, W0 = el.clientWidth, H0 = el.clientHeight, m = 0.06;
+    let w = W0 * (1 - 2 * m), h = w / A();
+    if (h > H0 * (1 - 2 * m)) { h = H0 * (1 - 2 * m); w = h * A(); }
+    return { x: (W0 - w) / 2, y: (H0 - h) / 2, w, h };
+  }
+  function placeViewfinder() {
+    if (!S?.viewer) return;
+    let vf = S.viewer.element.querySelector(".viewfinder");
+    if (!vf) { vf = document.createElement("div"); vf.className = "viewfinder"; vf.innerHTML = `<span></span>`; S.viewer.element.appendChild(vf); }
+    vf.hidden = !vfOn();
+    const r = vfRect();
+    Object.assign(vf.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
+    vf.querySelector("span").textContent = S.aspect;
+  }
+  // show a box (source px) so its video-shaped view fills the viewfinder
+  function fitToViewfinder(box) {
+    const bw = box[2] - box[0], bh = box[3] - box[1], w = Math.max(bw, bh * A()), cx = (box[0] + box[2]) / 2, cy = (box[1] + box[3]) / 2;
+    const r = vfRect(), el = S.viewer.element, kx = el.clientWidth / r.w, ky = el.clientHeight / r.h;
+    const W2 = w * kx, H2 = (w / A()) * ky;
+    S.viewer.viewport.fitBounds(toVp([cx - W2 / 2, cy - H2 / 2, cx + W2 / 2, cy + H2 / 2]));
+  }
+
   function setDraw(on) {
     S.layer.hidden = !on; S.viewer.setMouseNavEnabled(!on);
     const b = document.getElementById("draw");
@@ -197,16 +252,19 @@ export function createStudio(h) {
     for (const el of S.els.values()) S.viewer.removeOverlay(el);
     S.els.clear();
     const user = S.spec.mode === "auto" ? [] : S.spec.frames;
-    user.forEach((f, i) => {
-      const c = S.checks?.frames?.[i];
+    const order = user.map((_, i) => i).filter((i) => i !== S.sel);
+    if (S.sel != null && S.sel < user.length) order.push(S.sel);  // the selected frame last: on top of the others
+    for (const i of order) {
+      const f = user[i], c = S.checks?.frames?.[i], sel = i === S.sel;
       const el = document.createElement("div");
-      el.className = "frame" + (i === S.sel ? " sel" : "") + (c?.below_budget ? (f.keep_soft ? " soft-kept" : " soft") : "");
-      el.innerHTML = `<span class="tag">${i + 1}${f.label ? " · " + esc(f.label) : ""}${c ? ` · ${c.zoom}×` : ""}</span>
-        ${["nw", "ne", "sw", "se"].map((k) => `<i class="h ${k}" data-h="${k}"></i>`).join("")}`;
+      el.className = "frame" + (sel ? " sel" : " dim") + (c?.below_budget ? (f.keep_soft ? " soft-kept" : " soft") : "");
+      el.innerHTML = `<span class="tag" title="${sel ? "" : "Click to select this frame"}">${i + 1}${f.label ? " · " + esc(f.label.length > 24 ? f.label.slice(0, 23) + "…" : f.label) : ""}${c ? ` · ${c.zoom}×` : ""}</span>
+        ${sel ? ["nw", "ne", "sw", "se"].map((k) => `<i class="h ${k}" data-h="${k}"></i>`).join("") : ""}`;
       S.viewer.addOverlay(el, toVp(f.box));
       S.els.set(`f${i}`, el);
-      bindFrame(el, i);
-    });
+      if (sel) bindFrame(el, i);
+      else el.querySelector(".tag").addEventListener("pointerdown", (ev) => { ev.stopPropagation(); ev.preventDefault(); select(i); });
+    }
     const list = [...(S.sugg?.picks || []).map((b) => ({ ...b, kind: "pick" })),
                   ...(S.showAlt ? (S.sugg?.alternatives || []).map((b) => ({ ...b, kind: "alt" })) : [])];
     list.forEach((sg, j) => {
@@ -264,16 +322,16 @@ export function createStudio(h) {
   // ---------- frame edits, undo, autosave -------------------------------------------------------------------
   function addFrame(f) {
     if (S.spec.mode === "auto") S.spec.mode = "assist";  // drawing a frame means you want it used
-    S.spec.frames.push({ box: f.box, label: f.label || "", dwell_s: null, keep_soft: false, arrive: null });
+    S.spec.frames.push({ box: f.box, label: f.label || "", dwell_s: null, keep_soft: false, arrive: null, note: f.note || "" });
     S.sel = S.spec.frames.length - 1; changed();
   }
-  const sgName = (sg) => sg.caption || sg.label || "";
-  function acceptSugg(sg) { addFrame({ box: sg.box.map(Math.round), label: sgName(sg) }); }
+  const sgName = (sg) => (sg.source === "director" ? sg.label || sg.caption : sg.caption || sg.label) || "";
+  function acceptSugg(sg) { addFrame({ box: sg.box.map(Math.round), label: sgName(sg), note: sg.why || "" }); }
   function dismissSugg(sg) { S.spec.dismissed.push(sg.box.map(Math.round)); changed(); }
   function select(i) {
     S.sel = i;
     document.querySelectorAll("#fstrip .fcard[data-i]").forEach((c) => c.classList.toggle("sel", +c.dataset.i === i));
-    for (const [k, el] of S.els) if (k.startsWith("f")) el.classList.toggle("sel", +k.slice(1) === i);
+    drawOverlays();  // the selected frame gets the handles and goes on top
     renderSelected();
   }
   function move(from, to) {
@@ -297,9 +355,10 @@ export function createStudio(h) {
   }
   // compare specs as the server stores them (it fills defaults), to tell "the file changed elsewhere" from "this photo changed"
   const norm = (sp) => JSON.stringify({ mode: sp.mode, order: sp.order, ai_frames: sp.ai_frames ?? null, ai_close: !!sp.ai_close, speed: sp.speed ?? 1,
+    director: sp.director || null, story: sp.story || "", story_model: sp.story_model || null,
     surround: sp.surround || "photo", surround_colour: (sp.surround_colour || "#000000").toLowerCase(),
     dwell_s: sp.dwell_s ?? null, arrive: sp.arrive || "push", moves: sp.moves || "swoop",
-    frames: (sp.frames || []).map((f) => ({ box: f.box.map(Math.round), label: f.label || "", dwell_s: f.dwell_s ?? null, keep_soft: !!f.keep_soft, arrive: f.arrive || null })),
+    frames: (sp.frames || []).map((f) => ({ box: f.box.map(Math.round), label: f.label || "", dwell_s: f.dwell_s ?? null, keep_soft: !!f.keep_soft, arrive: f.arrive || null, note: f.note || "" })),
     dismissed: (sp.dismissed || []).map((b) => b.map(Math.round)) });
 
   async function save(st = S) {
@@ -365,7 +424,10 @@ export function createStudio(h) {
     if (!todo.length || S.naming) return;
     const st = S; st.naming = true;
     try {
-      const job = await waitJob((await submitJob("caption", { photo: st.id.slice(0, 12), boxes: todo })).id);
+      // with the AI director in use, it names them too: it's already loaded (Florence would push it off the GPU)
+      const job = st.spec.director
+        ? await waitJob((await submitJob("director", { photo: st.id.slice(0, 12), action: "name", model: st.spec.director, frames: todo.map((b) => ({ box: b })) })).id)
+        : await waitJob((await submitJob("caption", { photo: st.id.slice(0, 12), boxes: todo })).id);
       if (job.status === "done" && st === S) refresh(false);
     } finally { st.naming = false; }
   }
@@ -409,6 +471,8 @@ export function createStudio(h) {
     q("#draw").addEventListener("click", () => setDraw(S.layer.hidden));
     q("#fit").addEventListener("click", () => S.viewer.viewport.goHome());
     q("#from-view").addEventListener("click", frameFromView);
+    q("#show-vf").checked = vfOn();
+    q("#show-vf").addEventListener("change", (e) => { localStorage.setItem("ssshots.viewfinder", e.target.checked ? "1" : "0"); placeViewfinder(); });
     q("#lock").checked = locked();
     q("#lock").addEventListener("change", (e) => localStorage.setItem("ssshots.lockShape", e.target.checked ? "1" : "0"));
     main.querySelectorAll('input[name="surround"]').forEach((r) => r.addEventListener("change", () => { S.spec.surround = r.value; changed(); }));
@@ -444,6 +508,7 @@ export function createStudio(h) {
       }, 1000 / 6);
     });
     q("#undo").addEventListener("click", undo);
+    setupDirector(q);
     q("#ed-preview").addEventListener("click", guard((e) => run("preview", e.currentTarget)));
     q("#ed-export").addEventListener("click", guard((e) => run("render", e.currentTarget)));
 
@@ -457,7 +522,7 @@ export function createStudio(h) {
         if (e.target.dataset.act === "dismiss") dismissSugg(sg); else acceptSugg(sg);
         return;
       }
-      const i = +c.dataset.i; select(i); S.viewer.viewport.fitBounds(toVp(S.spec.frames[i].box));
+      const i = +c.dataset.i; select(i); fitToViewfinder(S.spec.frames[i].box);
     });
     let dragFrom = null;
     strip.addEventListener("dragstart", (e) => { dragFrom = +e.target.closest(".fcard[data-i]")?.dataset.i; });
@@ -477,7 +542,7 @@ export function createStudio(h) {
       else if (act === "down" && i < S.spec.frames.length - 1) move(i, i + 1);
       else if (act === "del") remove(i);
       else if (act === "fix" && S.checks?.frames?.[i]?.fix_box) { f.box = S.checks.frames[i].fix_box.map(Math.round); f.keep_soft = false; changed(); }
-      else if (act === "go") S.viewer.viewport.fitBounds(toVp(f.box));
+      else if (act === "go") fitToViewfinder(f.box);
       else if (act === "deselect") select(null);
       else if (act === "accept-all") {
         for (const p of S.sugg.picks) S.spec.frames.push({ box: p.box.map(Math.round), label: sgName(p), dwell_s: null, keep_soft: false, arrive: null });
@@ -533,7 +598,7 @@ export function createStudio(h) {
     root.querySelector("#ai-all").checked = sp.mode === "auto";
     root.querySelectorAll('input[name="order"]').forEach((r) => (r.checked = r.value === S.spec.order));
     if (S.sel != null && S.sel >= S.spec.frames.length) S.sel = null;
-    renderStrip(); renderSelected(); renderSugg(); renderSaveState();
+    renderStrip(); renderSelected(); renderSugg(); renderSaveState(); renderStory();
     document.getElementById("duration").textContent = S.path ? `tour length ${S.path.duration_s.toFixed(1)} s` : S.pathError || "";
     document.getElementById("preview").title = S.path?.reason || "";
   }
@@ -549,8 +614,8 @@ export function createStudio(h) {
         <span class="cap">${esc(f.label || (c ? `${c.zoom}× zoom` : ""))}</span></div>`;
     });
     const plays = S.sugg?.plays !== false;
-    const ai = (S.sugg?.picks || []).map((sg, j) => `<div class="fcard ai ${plays ? "" : "idea"}" data-s="${j}" title="${plays ? "Suggested by the AI and in the video unless you remove it" : "Suggested by the AI; not in the video unless you keep it"}: click to keep it as yours">
-        <img alt="" loading="lazy" draggable="false" src="${thumbUrl(sg.box)}"><span class="num">AI</span>
+    const ai = (S.sugg?.picks || []).map((sg, j) => `<div class="fcard ai ${plays ? "" : "idea"} ${sg.source === "director" ? "director" : ""}" data-s="${j}" title="${sg.why ? esc(sg.why) + "\n" : ""}${plays ? "Suggested by the AI and in the video unless you remove it" : "Suggested by the AI; not in the video unless you keep it"}: click to keep it as yours">
+        <img alt="" loading="lazy" draggable="false" src="${thumbUrl(sg.box)}"><span class="num">${sg.source === "director" ? "🎬" : "AI"}</span>
         <span class="name" title="${esc(sgName(sg))}">${sgName(sg) ? esc(sgName(sg)) : `<span class="muted">naming…</span>`}</span>
         <span class="cap"><button class="mini" data-act="keep" title="Keep as my frame">✓ keep</button><button class="mini" data-act="dismiss" title="Never suggest this again">✕</button></span></div>`);
     el.innerHTML = [...cards, ...ai, `<div class="fcard add" data-add title="Draw a new frame on the photo (F)"><span class="plus">＋</span><span class="cap">Draw frame</span></div>`].join("");
@@ -580,6 +645,7 @@ export function createStudio(h) {
     el.innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">Frame ${i + 1} of ${S.spec.frames.length}</h2>
         <button class="link small-note" data-act="deselect">done</button></div>
       <img class="sel-thumb" alt="" src="${thumbUrl(f.box)}">
+      ${f.note ? `<p class="small-note">🎬 ${esc(f.note)}</p>` : ""}
       ${sharp}
       <div class="field"><label>Name <input type="text" data-k="label" value="${esc(f.label || "")}" placeholder="optional, shown in reports"></label></div>
       <div class="field"><label>Seconds here <input type="number" data-k="dwell" value="${f.dwell_s ?? ""}" placeholder="${S.spec.dwell_s ?? S.info.tour.dwell_s}" step="0.5" min="0.3" style="width:80px"></label></div>
@@ -616,6 +682,82 @@ export function createStudio(h) {
         <p class="small-note muted">They play in this order, joined with crossfades. Click one to edit its frames.</p>`
         : `<p class="small-note muted">Just this photo.</p>`}
       <a class="link small-note" href="#/media/select">${joined ? "Change photos…" : "Add more photos…"}</a>`;
+  }
+
+  // ---------- AI director --------------------------------------------------------------------------------------
+  let MODELS = [];
+  const dirModel = () => localStorage.getItem("ssshots.directorModel") || MODELS.find((m) => m.default)?.key || "qwen3-vl-4b";
+  const modelName = (k) => MODELS.find((m) => m.key === k)?.name || k;
+  async function setupDirector(q) {
+    MODELS = await api("/api/director/models");
+    const sel = q("#dir-model");
+    sel.innerHTML = MODELS.map((m) => `<option value="${esc(m.key)}" ${m.key === dirModel() ? "selected" : ""}>${esc(m.name)} · ~${m.vram_gb} GB GPU${m.default ? " (recommended)" : ""}</option>`).join("");
+    const note = () => {
+      const m = MODELS.find((x) => x.key === sel.value);
+      q("#dir-model-note").innerHTML = `${esc(m.note)}. Larger models take longer but give better results. The first action loads the model
+        (about 30 s); later ones reuse it until another AI step needs the GPU.${m.downloaded ? "" : ` <strong>Downloads ${m.download_gb} GB first.</strong>`}`;
+    };
+    sel.addEventListener("change", () => { localStorage.setItem("ssshots.directorModel", sel.value); note(); });
+    note();
+    q("#dir-propose").addEventListener("click", guard(() => directorRun("propose")));
+    q("#dir-story").addEventListener("click", guard(() => directorRun("story")));
+    q("#dir-find-go").addEventListener("click", guard(() => directorRun("find")));
+    q("#dir-find").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); directorRun("find"); } });
+  }
+
+  async function directorRun(action) {
+    const st = S, model = dirModel(), status = document.getElementById("dir-status");
+    const params = { photo: st.id.slice(0, 12), action, model };
+    if (action === "propose") params.n = Math.max(5, st.spec.ai_frames ?? 6);
+    if (action === "find") {
+      params.query = document.getElementById("dir-find").value.trim();
+      if (!params.query) return toast("Type what to find, e.g. the boat", true);
+    }
+    if (action === "story") {
+      if (st.spec.frames.length < 2) return toast("Keep or draw at least two frames first; the director orders your frames", true);
+      params.frames = st.spec.frames.map((f, i) => ({ box: f.box, name: f.label || `frame ${i + 1}` }));
+    }
+    const buttons = document.querySelectorAll("#director button");
+    buttons.forEach((b) => (b.disabled = true));
+    status.className = "small-note saving";
+    status.textContent = `${modelName(model)} is ${{ propose: "looking for details", find: `looking for ${params.query}`, story: "working out a story" }[action]}… (loading the model takes ~30 s the first time)`;
+    try {
+      const job = await waitJob((await submitJob("director", params)).id);
+      if (st !== S) return;
+      if (job.status !== "done") { status.className = "small-note error"; status.textContent = `The director failed: ${job.error}`; return; }
+      const r = job.summary, took = `${r.think_s} s${r.load_s > 1 ? ` + ${r.load_s} s loading` : ""}`;
+      status.className = "small-note";
+      if (action === "propose") {
+        S.spec.director = model;
+        if (S.spec.ai_frames == null || S.spec.ai_frames < r.details.length) S.spec.ai_frames = r.details.length;
+        changed();
+        status.textContent = `${modelName(model)} proposed ${r.details.length} detail(s) in ${took}: ${r.details.map((d) => d.name).join(", ")}. They're marked 🎬 in the strip.`;
+      } else if (action === "find") {
+        const f = r.found[0];
+        if (!f) { status.textContent = `${modelName(model)} didn't find "${params.query}" (${took}).`; return; }
+        addFrame({ box: f.box.map(Math.round), label: params.query.replace(/^(the|a|an)\s+/i, ""), note: `found by ${modelName(model)}` });
+        fitToViewfinder(f.box);
+        status.textContent = `Found "${params.query}" in ${took}: added as frame ${S.spec.frames.length}.`;
+      } else {
+        const frames = r.order.map((i, k) => ({ ...S.spec.frames[i], note: r.notes[k] || S.spec.frames[i].note || "" }));
+        S.spec.frames = frames; S.spec.order = "keep"; S.spec.story = r.text || ""; S.spec.story_model = model; S.sel = null;
+        changed();
+        status.textContent = `${modelName(model)} ordered ${frames.length} frames in ${took}.${r.raw ? " (Its answer wasn't clean; frames it skipped kept their order.)" : ""} Undo puts them back.`;
+      }
+    } finally {
+      buttons.forEach((b) => (b.disabled = false));
+    }
+  }
+
+  function renderStory() {
+    const el = document.getElementById("dir-story-box"); if (!el) return;
+    const sp = S.spec;
+    if (!sp.story) { el.innerHTML = ""; return; }
+    el.innerHTML = `<div class="story"><div class="small-note muted">Story by ${esc(modelName(sp.story_model))}</div>
+      <p>“${esc(sp.story)}”</p>
+      <ol>${sp.frames.map((f) => `<li><strong>${esc(f.label || "frame")}</strong>${f.note ? ` · ${esc(f.note)}` : ""}</li>`).join("")}</ol>
+      <button class="link small-note" id="story-clear">Clear the story</button></div>`;
+    el.querySelector("#story-clear").addEventListener("click", () => { S.spec.story = ""; S.spec.story_model = null; changed(); });
   }
 
   function leave() {

@@ -49,7 +49,9 @@ Python **3.12** (via `uv python install 3.12`). Install: `uv sync --extra ml`.
 |---|---|---|
 | torch (CUDA 12.6 build) | 2.14.1+cu126 | Runs every model, on the GPU when available |
 | open_clip_torch | 4.2.2 | CLIP ViT-B-32: "interesting" and aesthetic scores, embeddings for variety and pairing |
-| transformers | 5.24.1 | Florence-2 object detection (native class, no remote code) |
+| transformers | 5.24.1 | Florence-2 object detection and captions; Qwen3-VL (AI director); native classes, no remote code |
+| bitsandbytes | 0.50.2 | Loads the AI director's model in 4 bits so it fits the 4 GB GPU |
+| accelerate | 1.16.0 | Places the 4-bit model on the GPU while loading |
 | silero-vad | 6.3 | Speech detection (cut protection, music ducking) |
 | librosa | 1.0.1 | Beat tracking, onsets, resampling |
 | panns_inference | 0.1.1 | Ambient sound tagging (PANNs CNN14); pulls in torchlibrosa 0.1.0 |
@@ -82,10 +84,14 @@ Downloaded automatically on first use. No accounts or tokens are needed.
 | Florence-2-base | Object boxes for tour details (people, buildings…) | Hugging Face `florence-community/Florence-2-base` | ~0.46 GB | 0.61 GB (fp16) | `~/.cache/huggingface` | MIT |
 | CLIP ViT-B-32 (OpenAI weights) | Interest + aesthetic scoring, embeddings | Hugging Face `timm/vit_base_patch32_clip_224.openai` (via open_clip) | ~0.6 GB | 1.04 GB (with the aesthetic head) | `~/.cache/huggingface` | MIT |
 | LAION aesthetic predictor v1 (ViT-B/32 linear head) | Aesthetic score | GitHub `LAION-AI/aesthetic-predictor` | 3 KB | (part of CLIP) | `.cache/models/` | MIT |
+| Qwen3-VL-4B-Instruct (AI director, default) | Detail tour: proposes named details with reasons, finds what you ask for, orders frames as a story, names suggestions | Hugging Face `Qwen/Qwen3-VL-4B-Instruct` | 8.9 GB | 3.2 GB (4-bit) | `~/.cache/huggingface` | Apache 2.0 |
+| Qwen3-VL-2B-Instruct (AI director, faster) | Same, lighter: simpler picks, repeats itself more | Hugging Face `Qwen/Qwen3-VL-2B-Instruct` | 4.3 GB | 1.8 GB (4-bit) | `~/.cache/huggingface` | Apache 2.0 |
 | Silero VAD | Speech segments | bundled in the `silero-vad` package | (none) | CPU | package | MIT |
 | PANNs CNN14 (`Cnn14_mAP=0.431.pth`) + AudioSet labels | Ambient sound tags | Zenodo record 3987831; Google AudioSet CSV | ~0.33 GB | 0.61 GB | `~/panns_data` | Code MIT; AudioSet ontology CC BY 4.0 |
 
 Models load **one at a time** (enforced by `core/models.py`, hard limit 3.5 GB), so the 4 GB card is never shared.
+The AI director is kept loaded between its own actions (loading takes ~30 s); any other model's step unloads it first.
+Its models download only when you first use it from the Detail tour editor.
 `panns_inference` normally downloads with `wget`, which Windows lacks; SSShots downloads both files itself.
 
 Why CLIP **B-32** rather than B-16: LAION publishes its aesthetic head only for B-32 (and L-14).

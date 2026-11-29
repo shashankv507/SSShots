@@ -104,6 +104,29 @@ def _dismissed(box, dismissed) -> bool:
     return any(roi_an.iou(box, d) >= 0.5 or _overlap_small(box, d) >= 0.6 for d in dismissed)
 
 
+def director_candidates(asset: Asset, proposals: list[dict], master_w: int, aspect: float, tp: TourParams,
+                        master_gray=None) -> list[dict]:
+    """The AI director's proposals (tight boxes around subjects) as tour candidates: a video-shaped view around each
+    subject, measured for real detail like any other candidate; the director's name and reason come along."""
+    img_w, img_h = float(asset.width), float(asset.height)
+    m_per_src = master_w / img_w
+    out = []
+    for rank, p in enumerate(proposals):
+        x0, y0, x1, y1 = p["box"]
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        view = roi_an.shape_box(cx, cy, max(x1 - x0, (y1 - y0) * aspect) * 1.15, aspect, img_w, img_h)
+        if not view:
+            continue
+        k = 1.0
+        if master_gray is not None:
+            crop = master_gray[max(0, int(view[1] * m_per_src)):int(view[3] * m_per_src), max(0, int(view[0] * m_per_src)):int(view[2] * m_per_src)]
+            if crop.size:
+                k = roi_an.effective_factor(crop, tp.effective_retention)
+        out.append({"box": [float(v) for v in view], "source": "director", "label": p.get("name", ""), "why": p.get("why", ""),
+                    "rank": rank, "subject_box": list(p["box"]), "k_eff": k})
+    return out
+
+
 def spec_params(tp: TourParams, spec: TourSpec | None) -> TourParams:
     """The tour params for one photo under its Tour Studio spec: speed scales every move limit, and the
     spec's seconds-per-frame replace the style's."""
@@ -140,12 +163,19 @@ def select_details(asset: Asset, cands: list[dict], master_w: int, out_w: int, a
                                    "min_center_dist": min(tp.min_center_dist, 0.05)})
 
     pool = [dict(c) for c in cands if c.get("k_eff")]
-    metrics = {k: _z([c.get(k, 0.0) for c in pool]) for k in tp.weights}
+    for k in tp.weights:  # a candidate without a measurement (the AI director's) counts as average, not as zero
+        known = [c[k] for c in pool if k in c]
+        avg = sum(known) / len(known) if known else 0.0
+        for c in pool:
+            c.setdefault(k, avg)
+    metrics = {k: _z([c[k] for c in pool]) for k in tp.weights}
     for i, c in enumerate(pool):
         bonus = 0.0
         if c["source"] == "florence":  # a detected object is worth a visit; a person or animal even more
             is_subject = str(c.get("label", "")).lower() in {s.lower() for s in tp.subject_labels}
             bonus = tp.subject_bonus if is_subject else tp.detector_bonus
+        elif c["source"] == "director":  # the vision-language model's picks, in its order of preference
+            bonus = max(0.0, tp.director_bonus - 0.05 * c.get("rank", 0))
         c["score"] = round(sum(tp.weights[k] * metrics[k][i] for k in tp.weights) + bonus, 4)
     pool.sort(key=lambda c: (-c["score"], c["box"]))
 
@@ -162,7 +192,7 @@ def select_details(asset: Asset, cands: list[dict], master_w: int, out_w: int, a
         # (same centre, less zoom); small subjects such as a person or a bird are often the best details.
         # Generic windows are not grown: their scores describe the small crop, and larger windows exist anyway.
         min_bw = tp.min_native_ratio * out_w * c["k_eff"] / m_per_src
-        if bw < min_bw and c["source"] == "florence":
+        if bw < min_bw and c["source"] in ("florence", "director"):
             grown = roi_an.shape_box((x0 + x1) / 2, (y0 + y1) / 2, min_bw * 1.001, aspect, img_w, img_h)
             if grown:
                 c["box"], c["grown_from"] = list(grown), round(bw, 1)
@@ -378,6 +408,14 @@ def plan_detail_tour(ws: Workspace, style: StyleConfig, overrides: Overrides | N
     need_ai = [a for a in chosen if not ((s := overrides.tour_for(a)) and s.mode == "manual")]
     cands = roi_an.compute_candidates([(a, masters[a.id]) for a in need_ai], cache, aspect,
                                       use_florence=tp.use_florence, retention=tp.effective_retention, progress=progress)
+    from ..analyzers import director as director_an
+
+    for a in chosen:
+        s = overrides.tour_for(a)
+        if s and s.director and (props := director_an.cached_proposals(cache, a.id, s.director)):
+            with Image.open(masters[a.id]) as im:
+                mw = im.width
+            cands[a.id] = list(cands.get(a.id, [])) + director_candidates(a, props, mw, aspect, tp, _master_gray(masters[a.id]))
     tours: list[PhotoTour] = []
     for a in chosen:
         t = photo_tour(a, overrides.tour_for(a), cands.get(a.id, []), masters[a.id], out_w, aspect, tp)

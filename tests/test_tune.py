@@ -30,7 +30,8 @@ def test_schema_covers_every_setting_with_the_right_controls(tune_api):
     s = client.get("/api/tune/schema").json()
     fields = {f["key"]: f for sec in s["sections"] for f in sec["fields"]}
     assert set(fields) == {k for k, _ in leaves()}  # all 86, each in exactly one tab
-    assert fields["aspect"]["kind"] == "enum" and fields["aspect"]["options"] == ["16:9", "9:16"]
+    assert fields["aspect"]["kind"] == "enum" and fields["aspect"]["options"][:2] == ["16:9", "9:16"]
+    assert {"1:1", "4:5", "21:9"} <= set(fields["aspect"]["options"])
     assert fields["tour.use_florence"]["kind"] == "bool" and fields["tour.weights"]["kind"] == "dict"
     assert fields["tour.subject_labels"]["kind"] == "list" and fields["music"]["kind"] == "text"
     jm = fields["quality.jitter_max"]

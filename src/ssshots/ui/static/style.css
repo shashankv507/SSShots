@@ -340,3 +340,20 @@ body.editing main { max-width: none; padding: 12px 16px; }
 .fcard.ai.idea { opacity: .7; border-color: #8f8f8f; }
 .fcard .name { font-size: 11.5px; padding: 3px 6px 0; line-height: 1.25; height: 2.5em; overflow: hidden; display: -webkit-box;
   -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
+/* editor toolbar + viewfinder + one editable frame at a time */
+.studio-bar .fmt select { font-weight: 600; }
+.tool-sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 2px; }
+.viewfinder { position: absolute; z-index: 4; pointer-events: none; border: 1px solid #fffc; box-shadow: 0 0 0 9999px #000a; border-radius: 2px; }
+.viewfinder span { position: absolute; right: 6px; top: 4px; font-size: 11px; color: #fffd; background: #0007; border-radius: 3px; padding: 0 5px; }
+#osd .frame.dim { border-width: 1px; border-color: #ffffff99; box-shadow: none; cursor: default; pointer-events: none; }
+#osd .frame.dim.soft { border-color: #ff5a4aaa; }
+#osd .frame.dim .tag { pointer-events: auto; cursor: pointer; opacity: .85; }
+#osd .frame.sel { z-index: 3; }
+
+.fcard.ai.director { border-color: #ffb347; }
+.story { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-top: 8px; }
+.story p { margin: 4px 0; font-style: italic; }
+.story ol { margin: 4px 0 4px 18px; padding: 0; font-size: 12.5px; }
+#dir-status.saving { color: var(--warn); } #dir-status.error { color: var(--reject); }
+#osd { overflow: hidden; }  /* the viewfinder darkens only the photo, not the page */
