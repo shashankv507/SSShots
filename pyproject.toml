@@ -1,0 +1,53 @@
+[project]
+name = "ssshots"
+version = "0.1.0"
+description = "Local AI-assisted travel photo & video editing pipeline"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "numpy>=2.0",
+    "opencv-python>=4.10",
+    "pillow>=11.0",
+    "pillow-heif>=0.20",
+    "imagehash>=4.3",
+    "xxhash>=3.5",
+    "scenedetect>=0.6.5",
+    "pydantic>=2.9",
+    "pyyaml>=6.0",
+    "typer>=0.15",
+    "rich>=13.9",
+    "jinja2>=3.1",
+]
+
+[project.optional-dependencies]
+ml = [
+    "torch>=2.6",
+    "open_clip_torch>=2.29",
+    "transformers>=4.48",
+    "silero-vad>=5.1",
+    "librosa>=0.10.2",
+    "panns_inference>=0.1.1",
+]
+
+[project.scripts]
+ssshots = "ssshots.cli:app"
+
+[dependency-groups]
+dev = ["pytest>=8.3"]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu126" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ssshots"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

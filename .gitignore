@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.cache/
+out/
+samples/*
+!samples/labels.yaml
+!samples/README.md
+*.egg-info/
+.pytest_cache/
