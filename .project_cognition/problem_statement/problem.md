@@ -1,9 +1,9 @@
 ---
-version: 1
+version: 2
 updated: 2026-11-29
-source: requirements.md
+source: requirements.md + user requirements 2026-11-29 (UI)
 ---
-# Problem Statement (v1)
+# Problem Statement (v2)
 
 Build a fully automated, locally runnable pipeline that takes a raw folder of travel photos and
 video clips and produces one or more edited videos, each following a distinct **Idea Stream**.
@@ -30,3 +30,14 @@ and a render report explaining kept/skipped media.
 Later streams: Details & Sounds, Human Expressions.
 
 Full detail: `requirements.md`.
+
+## Added in v2 (2026-11-29): user control alongside automation
+The pipeline keeps running fully automatically, and a local UI adds:
+- **Observability:** runs, stages, timings, cache use, GPU memory, every decision and its reason.
+- **Configuration tuning by pipeline section** (quality, tour, montage, audio, output), whenever needed.
+- **Pan & Zoom with user-chosen frames:** deep-zoom into a photo and choose several frames by hand; the rest of
+  the pipeline (camera path, timing, reveal, render) runs on those frames.
+  - Frame quality is the user's call: a frame below the sharpness budget is flagged with the fix offered, but the
+    user may keep it as drawn when it matters to the story.
+  - The default mode is AI-assisted: AI suggestions the user accepts or edits.
+  - Frame order is the user's: keep and reorder the chosen frames, or switch to automatic ordering.

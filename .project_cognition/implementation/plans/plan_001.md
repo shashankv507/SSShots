@@ -1,13 +1,13 @@
 ---
 id: PLAN_001
 created: 2026-11-29
-status: ACTIVE
+status: SUPERSEDED
 based_on: problem_statement v1
 supersedes: none
 ---
 # Plan 001: Local travel-media pipeline, MVP execution (Detail Tour + Smart Montage)
 
-## Status (2026-11-30)
+## Status (2026-11-29)
 | Phase | State | Gate |
 |---|---|---|
 | 0 Environment | Done | `doctor`: all required checks pass; NVENC needs driver >= 610 (libx264 used meanwhile) |

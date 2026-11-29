@@ -5,23 +5,23 @@
 - Created PLAN_001: detailed MVP execution plan (Detail Tour + Smart Montage) based on requirements.md, current-analysis.md, proposed-approach.md and the revised analysis
 - No previous plan to supersede (first plan); initialized problem_statement v1 and architecture.md
 
-<!-- 2026-11-29T15:10:00+05:30 [implementation] [phase-0] PLAN_001 Phase 0 complete -->
+<!-- 2026-11-29 (time not recorded) [implementation] [phase-0] PLAN_001 Phase 0 complete -->
 - Phase 0 done: installed FFmpeg 9.1 (Gyan full), uv, ExifTool 13.64, yt-dlp; Python 3.12 venv with core + ml deps (torch cu126, CUDA OK)
 - `ssshots doctor`: 31 ok, 2 warnings, 0 failures; 2 pytest tests pass
 - Finding: NVENC needs NVIDIA driver >= 610 (installed 576.57); pipeline falls back to libx264 via `.cache/capabilities.json`
 
-<!-- 2026-11-29T16:05:00+05:30 [implementation] [phase-1] PLAN_001 Phase 1 complete -->
+<!-- 2026-11-29 (time not recorded) [implementation] [phase-1] PLAN_001 Phase 1 complete -->
 - Phase 1 done: cache, hashing/registry, config, timebase, schemas, overrides, decisions log, GPU model manager, ffmpeg wrapper, workspace, incremental `ssshots scan`, synthetic fixtures
 - 21 tests pass (incl. real-CUDA VRAM test). Acceptance: rescan reads 0 files (0.05 s); adding 1 file reads exactly 1
 - Findings: FFmpeg 9 removed `-filter_complex_script` (use `-/filter_complex <file>`) and ignores output `-color_*` flags (use `setparams`); YAML turns unquoted hex prefixes like `012345` into numbers, so overrides load with BaseLoader. Plan updated.
 
-<!-- 2026-11-29T17:30:00+05:30 [implementation] [phase-2] PLAN_001 Phase 2 built; gate G1 open -->
+<!-- 2026-11-29 (time not recorded) [implementation] [phase-2] PLAN_001 Phase 2 built; gate G1 open -->
 - Phase 2 built: metadata, proxies, photo/video/audio analyzers, orchestrator, contact sheet, eval loop (`ssshots analyze | report | eval init | eval quality`)
 - 55 tests pass. Synthetic set (18 files): every verdict correct; smooth pan kept (measured speed within 1% of truth), shake rejected, cut found at 3.0 s
 - Findings: testsrc2 is unusable for motion tests (moving content, flat areas); fixtures rebuilt from a textured still with known crops. Per-pixel scene diff treated shake as cuts, so shot detection switched to HSV histograms and motion tracks are built per shot. ffmpeg drawbox `t` means thickness, not time.
 - Gate G1 needs ~30 real files in samples/ (see samples/README.md)
 
-<!-- 2026-11-29T19:40:00+05:30 [implementation] [phase-3] PLAN_001 Phase 3 built; G2 mostly met -->
+<!-- 2026-11-29 (time not recorded) [implementation] [phase-3] PLAN_001 Phase 3 built; G2 mostly met -->
 - Phase 3 built: camera maths (eases, van Wijk-Nuij paths, clamping, speed stats), ROI candidates (multi-scale windows + spectral-residual saliency + Florence-2 boxes, CLIP interest + LAION aesthetic, effective-resolution factor), planner (budget, overlap, ordering, speed-limited camera), trilinear frame renderer, assembly with xfade, render report; CLI `plan | preview | render`
 - 76 tests pass. 12 MP fixture: 3 details, max zoom 2.2x, min 0.94 source px/output px; 28 s tour renders at 1080p in 42 s (libx264), 540p preview 11.5 s
 - Models: Florence-2-base 0.61 GB peak, CLIP ViT-B-32 + aesthetic 1.04 GB peak (no HF token needed)
@@ -29,7 +29,7 @@
 - Defaults changed: max_pan_speed 0.25 view-widths/s (0.15 made moves ~13 s), rho 1.2, CLIP B-32
 - G2 open item: visual judder check on a real high-res photo
 
-<!-- 2026-11-29T21:10:00+05:30 [validation] [samples] First real sample set: 30 Sony A7C II JPEGs (33 MP), no videos -->
+<!-- 2026-11-29 (time not recorded) [validation] [samples] First real sample set: 30 Sony A7C II JPEGs (33 MP), no videos -->
 - analyze: 30 photos in ~5 s; 29 keep, 1 blurry (DSC06572, sharp 10.6 vs 110-7000 others). Times exif+offset on all.
 - Possible missed burst: DSC06203/06204 (1 s apart) at pHash distance 12 vs threshold 6; next-closest different scenes are 18 and minutes apart -> candidate for `quality.dup_phash_max_distance` ~12-14 once labels confirm.
 - samples/labels.yaml written (pre-filled predictions); awaiting user corrections for G1.
@@ -41,21 +41,28 @@
 - Result: DSC06179 tour = village -> houses/boulders -> person -> full reveal; 44.7 s, min 0.80 px/px, 1080p render 59 s. Pacing (10-20 s moves at 0.25 view-widths/s) needs the user's judgement.
 - Also: duplicate candidates (saliency peaks clamped to one edge box) de-duplicated (rois v4).
 
-<!-- 2026-11-29T23:30:00+05:30 [implementation] [phase-4] PLAN_001 Phase 4 built (montage visuals) -->
+<!-- 2026-11-29 (time not recorded) [implementation] [phase-4] PLAN_001 Phase 4 built (montage visuals) -->
 - User feedback on the real Detail Tour: "a good first video, captures my intended idea". More user-control + AI requirements deferred until the pipeline is complete (after Phase 5).
 - Phase 4 built: CLIP embeddings (1/s for video), per-device clock offsets, moments, joint scoring, MMR selection with moment quotas and photo/clip rules, chronological order, dissolves at moment changes, photo Ken Burns drift, clip segments (accurate seek, HDR tonemap, CFR, vidstab, fill/blurfill/smartcrop/letterbox), CLI `--stream smart_montage`
 - 98 tests pass. Real samples: 60 s montage of 19/29 photos in 3 moments (hilltop, lake/waterfall, paddies); bursts dropped by CLIP similarity (06203~06204, 06318~06548); 1770/1770 frames; 1080p render 97 s
 - Bugs found and fixed: xfade/concat timebase mismatch; microsecond rounding put frame 276 before a 9.2 s xfade offset (+1 frame drift) -> all joins on a 1/fps timebase with pts = frame index (regression test sweeps offsets); clock-offset window 2 h -> 15 h (time-zone mistakes); soft moment quota starved small moments; last photo overshot the target; photo-only folders stopped short (photo rules now relax when clips run out); stale skip reasons
 - Synthetic textures are near-duplicates to CLIP (cos 0.93-0.99): selection is unit-tested with controlled embeddings; `montage.near_duplicate` is configurable
 
-<!-- 2026-11-30T02:10:00+05:30 [implementation] [phase-5] PLAN_001 Phase 5 built (montage audio); MVP pipeline complete -->
+<!-- 2026-11-29 (time not recorded) [implementation] [phase-5] PLAN_001 Phase 5 built (montage audio); MVP pipeline complete -->
 - Test music: "Carefree" by Kevin MacLeod (incompetech.com), CC BY 4.0, in music/ (git-ignored; licence + credit in music/README.md)
 - Phase 5 built: music beats/downbeats (FFmpeg decode + librosa, refined onto 5.8 ms onsets), PANNs CNN14 ambient tags (audio interest), speech-safe spans, beat snapping (downbeats at moment changes), clip sound with alternating J/L-cuts, deterministic music ducking envelope, numpy mixer (equal-power fades, sample-accurate envelopes), two-pass loudnorm + limiter, mux; overrides.yaml pins honoured by the montage
 - 111 tests. Real samples + music: 57.4 s, -14.0 LUFS, true peak -1.2 dBFS, audio = video = 57.400 s, 18/18 cuts on the beat (<= 0.44 frame)
 - Bugs found and fixed: PANNs downloads via `wget` (absent on Windows) -> direct download; audio_mode variable shadowed by photo framing mode (would have dropped all clip sound); moment changes missed downbeats (photo downbeat reach 1.3 s; one of two still misses: needs lookahead); librosa beats ~1 frame late and drifting at 117 vs 120 bpm -> onset refinement (5 ms mean error); linear loudnorm let true peak reach -0.8 -> limiter
 - Not yet validated on real clip sound/speech (samples are photos only)
 
-<!-- 2026-11-30T03:00:00+05:30 [docs] [update-docs] Documentation audit and completion -->
+<!-- 2026-11-29 (time not recorded) [docs] [update-docs] Documentation audit and completion -->
 - Audit found: 13 tour settings missing from config/default_style.yaml; tour.max_pan_speed was 0.25 in code but 0.15 in the YAML (the YAML won, so all approved tours used 0.15). Kept 0.15 (the approved look) and aligned the code default.
 - Added docs/USAGE.md (workflow, all commands, output layout, contact sheet, labels/tuning, overrides.yaml, music credit, troubleshooting), docs/CONFIGURATION.md (all 84 settings), docs/DEPENDENCIES.md (tools, packages with versions, models with size/VRAM/licence, storage, hardware); rewrote README as the entry point; marked current-analysis.md / proposed-approach.md as historical with the as-built differences; added a Status section to PLAN_001.
 - tests/test_docs.py guards: every setting in the YAML with the code default, every setting in CONFIGURATION.md, every command in USAGE.md, every declared package in DEPENDENCIES.md (verified it fails on the old YAML).
+
+<!-- 2026-11-29T17:26:54+05:30 [planning] [new-plan] PLAN_002: local web UI for observability, per-section config tuning and a Tour Studio for manually chosen pan & zoom frames (user decisions: soft frames are the user's call per frame; default mode AI-assisted; keep user frame order with reorder, or auto ordering) -->
+## 2026-11-29
+- Created PLAN_002: local UI (observability, section tuning, Tour Studio for user-chosen frames) on top of the unchanged automatic pipeline. User decisions: soft frames flagged with a fix offered but keepable as drawn; default mode AI-assisted; user order with reorder, or auto ordering.
+- Superseded PLAN_001 (MVP Phases 0-5 built; G1 + real clips, NVENC driver, downbeat lookahead and Phase 6 carried over)
+- Problem statement -> v2 (user control alongside automation)
+- Corrected earlier log entries whose times had been invented: now marked "(time not recorded)"; only the 14:37:05 and 17:26:54 entries come from the system clock

@@ -1,7 +1,7 @@
 ---
-active_plan: plan_001
+active_plan: plan_002
 updated: 2026-11-29
-state: phase-5-built-mvp-complete
+state: plan-002-ui-planned
 ---
 # Architecture: Current State
 
