@@ -112,3 +112,8 @@
 - Render history: ops.archive_render copies the previous render + report + plan to history/ (3 per name); plan snapshot written only after a successful render
 - Bugs found in browser walk-through: preview job summary held numpy.bool (job API 500); timeline Re-plan used defaults and dropped the plan's music/length -> now reuses the last plan run's settings (user's montage plan restored with its original settings); stateful screens no longer re-rendered by the job poller
 - Tests: test_timeline.py (order swap, history retention, reorder end-to-end + 409/400, two previews compared); 149 passed
+
+<!-- 2026-11-29T20:52:57+05:30 [implementation] [bugfix] UI saves always hit 409 (version stamp rounded by JavaScript) -->
+- User report: Tour Studio Save -> "overrides.yaml changed outside the studio". Cause: edits.mtime returned st_mtime_ns (~1.8e18) as a JSON number; JavaScript doubles hold integers exactly only to 2^53, so the stamp came back rounded (…875900 -> …875840) and every guarded write (studio save, pin/ban, labels, order) was refused. Python tests kept ints exact, so they never saw it.
+- Fix: stamps are strings end to end; regression test simulates the browser round trip. Verified in Edge against the real overrides.yaml (save 200, content unchanged).
+- Also: stale UI servers of mine had survived (killed child PID only); now killed with /T.

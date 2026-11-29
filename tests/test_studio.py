@@ -134,7 +134,7 @@ def test_save_replaces_legacy_roi_and_rejects_bad_specs(studio):
     mtime = client.get(f"/api/{slug}/overrides").json()["mtime"]
     bad = client.put(f"/api/{slug}/tour/{a.id}", json={"spec": {"mode": "wild"}, "mtime": mtime})
     assert bad.status_code == 400
-    stale = client.put(f"/api/{slug}/tour/{a.id}", json={"spec": {"mode": "auto"}, "mtime": mtime - 1})
+    stale = client.put(f"/api/{slug}/tour/{a.id}", json={"spec": {"mode": "auto"}, "mtime": str(int(mtime) - 1)})
     assert stale.status_code == 409
 
 

@@ -34,12 +34,14 @@ def _yaml() -> YAML:
     return y
 
 
-def mtime(path: Path) -> int:
-    return path.stat().st_mtime_ns if path.exists() else 0
+def mtime(path: Path) -> str:
+    """The file's version stamp, as text: nanosecond times (~1.8e18) don't survive JavaScript numbers (2^53),
+    so a numeric stamp came back from the browser rounded and every save looked like a conflict."""
+    return str(path.stat().st_mtime_ns) if path.exists() else "0"
 
 
-def _check(path: Path, expected_mtime: int | None) -> None:
-    if expected_mtime is not None and mtime(path) != expected_mtime:
+def _check(path: Path, expected_mtime: str | int | None) -> None:
+    if expected_mtime is not None and mtime(path) != str(expected_mtime):
         raise Conflict(f"{path.name} changed since it was loaded; reload and try again")
 
 
@@ -52,7 +54,7 @@ def _load(path: Path, header: str) -> CommentedMap:
     return data if isinstance(data, CommentedMap) else CommentedMap()
 
 
-def _dump(path: Path, data: CommentedMap) -> int:
+def _dump(path: Path, data: CommentedMap) -> str:
     buf = io.StringIO()
     _yaml().dump(data, buf)
     atomic_write_text(path, buf.getvalue())
@@ -64,7 +66,7 @@ def read_text(path: Path) -> dict:
             "mtime": mtime(path)}
 
 
-def set_list_member(path: Path, key: str, value: str, present: bool, expected_mtime: int | None) -> int:
+def set_list_member(path: Path, key: str, value: str, present: bool, expected_mtime: str | int | None) -> str:
     """Add or remove `value` in the top-level list `key` (e.g. ban / pin). Returns the new mtime."""
     _check(path, expected_mtime)
     data = _load(path, OVERRIDES_HEADER)
@@ -85,7 +87,7 @@ def set_list_member(path: Path, key: str, value: str, present: bool, expected_mt
     return _dump(path, data)
 
 
-def set_tour_spec(path: Path, asset_id: str, spec: dict | None, expected_mtime: int | None) -> int:
+def set_tour_spec(path: Path, asset_id: str, spec: dict | None, expected_mtime: str | int | None) -> str:
     """Write (or with None, remove) one photo's Tour Studio spec under `tour:`, keyed by a 12-char id prefix.
     Any other key for the same photo (a different prefix, or a legacy `roi:` entry) is replaced."""
     from ruamel.yaml.comments import CommentedSeq as Seq
@@ -128,7 +130,7 @@ def set_tour_spec(path: Path, asset_id: str, spec: dict | None, expected_mtime: 
     return _dump(path, data)
 
 
-def set_order(path: Path, order: list[str], expected_mtime: int | None) -> int:
+def set_order(path: Path, order: list[str], expected_mtime: str | int | None) -> str:
     """Replace the top-level `order:` list (file id prefixes in the wanted montage sequence); empty removes it."""
     _check(path, expected_mtime)
     data = _load(path, OVERRIDES_HEADER)
@@ -142,7 +144,7 @@ def set_order(path: Path, order: list[str], expected_mtime: int | None) -> int:
     return _dump(path, data)
 
 
-def set_label(path: Path, rel_path: str, label: str | None, expected_mtime: int | None) -> int:
+def set_label(path: Path, rel_path: str, label: str | None, expected_mtime: str | int | None) -> str:
     """Set (or with None, remove) one file's label in labels.yaml, keeping the rest of the file intact."""
     from ..eval.quality import HEADER
 

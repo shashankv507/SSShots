@@ -153,3 +153,21 @@ def test_failed_job_reports_error_and_records_run(ui):
     done = _wait(client, job["id"])
     assert done["status"] == "failed" and done["error"]
     assert client.post("/api/jobs", json={"kind": "explode", "slug": slug}).status_code == 400
+
+
+def test_version_stamps_survive_a_javascript_round_trip(tmp_path):
+    """Regression: a numeric ns stamp came back from the browser rounded (2^53), so every UI save hit 409."""
+    from ssshots.ui import edits
+
+    f = tmp_path / "overrides.yaml"
+    f.write_text("{}\n", encoding="utf-8")
+    stamp = edits.mtime(f)
+    assert isinstance(stamp, str)
+    js_number = float(int(stamp))  # what JSON.parse would have made of a number
+    if int(js_number) != int(stamp):  # this machine's stamp isn't exactly representable: the old bug would fire
+        try:
+            edits.set_list_member(f, "ban", "abcdef", True, int(js_number))
+            raise AssertionError("rounded stamp must not match")
+        except edits.Conflict:
+            pass
+    edits.set_list_member(f, "ban", "abcdef", True, stamp)  # the text stamp always matches
