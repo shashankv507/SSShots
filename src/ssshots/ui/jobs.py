@@ -122,6 +122,8 @@ class JobManager:
         ws: Workspace = self.workspaces(job.slug)
         sets = p.get("set") or {}
         style_path = Path(p["style"]) if p.get("style") else None
+        if style_path is not None and not style_path.is_absolute():  # profiles are given relative to the project
+            style_path = self.project_dir / style_path
         style = load_style(style_path, sets)
         if job.kind == "analyze":
             res = ops.analyze(ws, style, sets=sets, style_path=style_path, progress=progress)

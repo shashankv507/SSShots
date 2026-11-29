@@ -260,6 +260,14 @@ def ui(project_dir: Path = ProjectDir,
 
 
 @app.command()
+def docs(out: Path = typer.Option(Path("docs/CONFIGURATION.md"), help="Where to write the settings reference.")) -> None:
+    """Regenerate docs/CONFIGURATION.md from the settings model and its descriptions."""
+    from .docs_gen import write_config_doc
+
+    console.print(f"wrote {write_config_doc(out)}")
+
+
+@app.command()
 def schema(out_dir: Path = typer.Option(Path("docs/schema"), help="Where to write JSON Schema files.")) -> None:
     """Export JSON Schemas for media_index and edit_plan."""
     from .core.schema import export_json_schemas

@@ -29,6 +29,11 @@ class ScanResult:
     seconds: float = 0.0
 
 
+class _NoLog:
+    def record(self, *args, **kwargs) -> None:
+        pass
+
+
 def discover(input_dir: Path) -> list[Path]:
     """Media files under `input_dir`, recursively, skipping hidden/system entries; sorted for determinism."""
     found = []
@@ -51,7 +56,8 @@ def _load_previous(ws: Workspace) -> dict[str, Asset]:
     return idx.by_id() if idx.schema_version == INDEX_SCHEMA_VERSION else {}
 
 
-def scan(ws: Workspace, *, workers: int = 8) -> ScanResult:
+def scan(ws: Workspace, *, workers: int = 8, write: bool = True) -> ScanResult:
+    """`write=False` identifies files and builds the index in memory only (no index, log or registry writes)."""
     start = time.perf_counter()
     if not ws.input_dir.is_dir():
         raise FileNotFoundError(f"input folder not found: {ws.input_dir}")
@@ -70,12 +76,15 @@ def scan(ws: Workspace, *, workers: int = 8) -> ScanResult:
     with ThreadPoolExecutor(max_workers=workers) as pool:
         for ident in pool.map(registry.identify, to_hash):
             identified[ident.path] = ident
-    registry.save()
+    if write:
+        registry.save()
 
     previous = _load_previous(ws)
     assets: dict[str, Asset] = {}
     duplicates = 0
-    with ws.decision_log("scan") as log:
+    from contextlib import nullcontext
+
+    with (ws.decision_log("scan") if write else nullcontext(_NoLog())) as log:
         for p in files:
             ident = identified[p]
             rel = str(p.relative_to(ws.input_dir))
@@ -97,7 +106,8 @@ def scan(ws: Workspace, *, workers: int = 8) -> ScanResult:
 
     index = MediaIndex(input_dir=str(ws.input_dir), created=datetime.now(timezone.utc),
                        assets=list(assets.values()))
-    write_json(ws.assets_path, index.model_dump(mode="json"))
+    if write:
+        write_json(ws.assets_path, index.model_dump(mode="json"))
     return ScanResult(
         index=index,
         discovered=len(files),

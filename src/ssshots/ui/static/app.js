@@ -2,6 +2,7 @@
 // Plain ES module, no build step. All dynamic text goes through esc() before innerHTML.
 
 import { createStudio } from "./studio.js";
+import { createTune } from "./tune.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const main = $("#main");
@@ -54,12 +55,36 @@ async function loadInputs() {
 }
 $("#input-select").addEventListener("change", (e) => { state.slug = e.target.value; localStorage.setItem("ssshots.slug", state.slug); route(); });
 $("#add-input").addEventListener("click", guard(async () => {
-  const path = prompt("Folder with photos/videos (full path):");
+  const path = await pickFolder();
   if (!path) return;
   const r = await api("/api/inputs", { method: "POST", body: { path } });
   state.slug = r.slug; localStorage.setItem("ssshots.slug", r.slug);
   await loadInputs(); toast("Added. Run Analyze from the Runs page."); location.hash = "#/runs";
 }));
+
+async function pickFolder() {
+  // modal folder browser over /api/fs (folders only); resolves to a path or null
+  return new Promise((resolve) => {
+    const dlg = document.createElement("dialog");
+    dlg.className = "picker";
+    document.body.appendChild(dlg);
+    const close = (v) => { dlg.close(); dlg.remove(); resolve(v); };
+    const show = guard(async (path) => {
+      const r = await api(`/api/fs?path=${encodeURIComponent(path)}`);
+      dlg.innerHTML = `<h1>Choose a folder</h1><p class="mono small-note">${esc(r.path || "This PC")}</p>
+        ${r.path ? `<p class="small-note">${r.media_files} photo/video file(s) directly in this folder</p>` : ""}
+        <ul class="list dirs">${r.parent !== null && r.path ? `<li data-p="${esc(r.parent)}">⬑ ..</li>` : ""}
+          ${r.dirs.map((d) => `<li data-p="${esc(d.path)}">📁 ${esc(d.name)}</li>`).join("") || `<li class="muted">no sub-folders</li>`}</ul>
+        <div class="row" style="margin-top:10px"><button class="primary" id="pick" ${r.path ? "" : "disabled"}>Use this folder</button>
+          <button id="cancel">Cancel</button></div>`;
+      dlg.querySelectorAll("li[data-p]").forEach((li) => li.addEventListener("click", () => show(li.dataset.p)));
+      dlg.querySelector("#pick").addEventListener("click", () => close(r.path));
+      dlg.querySelector("#cancel").addEventListener("click", () => close(null));
+    });
+    dlg.addEventListener("cancel", () => close(null));
+    dlg.showModal(); show("");
+  });
+}
 
 // ---------- jobs ------------------------------------------------------------------------------------
 async function waitJob(id) {
@@ -70,6 +95,10 @@ async function waitJob(id) {
   }
 }
 async function submitJob(kind, params = {}) {
+  const profile = localStorage.getItem("ssshots.profile");
+  if (profile && !params.style && !(params.set && Object.keys(params.set).length) && kind !== "doctor") {
+    params = { ...params, style: `config/styles/${profile}.yaml` };
+  }
   const job = await api("/api/jobs", { method: "POST", body: { kind, slug: state.slug, params } });
   toast(`${kind} queued`); openDrawer(job.id); refreshJobs();
   return job;
@@ -121,13 +150,14 @@ async function selectJob(id) {
 setInterval(guard(refreshJobs), 2000);
 
 // ---------- router -----------------------------------------------------------------------------------
-let studio;
+let studio, tune;
 const views = { runs: viewRuns, media: viewMedia, decisions: viewDecisions, outputs: viewOutputs, status: viewStatus,
-                tour: (id) => studio.view(main, id) };
+                tour: (id) => studio.view(main, id), tune: (sec) => tune.view(main, sec) };
 async function route() {
   const [name, ...rest] = (location.hash.replace(/^#\//, "") || "runs").split("/");
   document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.view === name));
   if (name !== "tour") studio?.leave();
+  if (name !== "tune") tune?.leave();
   document.querySelector(".inspector")?.remove();
   if (!state.slug && name !== "status") { main.innerHTML = `<div class="empty">No input folders yet. Use <strong>+ Folder</strong> to add one, then run Analyze.</div>`; return; }
   try { await (views[name] || viewRuns)(...rest); } catch (e) { main.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
@@ -145,7 +175,9 @@ async function viewRuns(runId) {
       <select id="stream" aria-label="Stream"><option value="detail_tour">Detail Tour</option><option value="smart_montage">Smart Montage</option></select>
       <button data-job="plan">Plan</button><button data-job="preview">Preview 540p</button><button data-job="render">Render</button>
       <button data-job="eval" title="Agreement with samples/labels.yaml">Evaluate labels</button>
-      <input type="text" id="sets" placeholder="settings, e.g. target_duration_s=60; music=music/carefree_kevin_macleod.mp3" aria-label="Settings">
+      <select id="music" aria-label="Music for montages"><option value="">no music</option></select>
+      <input type="text" id="sets" placeholder="extra settings, e.g. target_duration_s=60; aspect=9:16" aria-label="Extra settings">
+      <span class="muted small-note">${localStorage.getItem("ssshots.profile") ? `profile: <a href="#/tune">${esc(localStorage.getItem("ssshots.profile"))}</a>` : `<a href="#/tune">defaults</a>`}</span>
     </div>
     <div class="split">
       <div class="panel" style="padding:0"><ul class="list" id="run-list">${runs.map((r) => `
@@ -158,10 +190,12 @@ async function viewRuns(runId) {
     </div>`;
   main.querySelectorAll("[data-job]").forEach((b) => b.addEventListener("click", guard(async () => {
     const kind = b.dataset.job, params = { set: parseSets($("#sets").value) };
+    if ($("#music").value && kind === "plan") params.set.music = $("#music").value;
     if (["plan", "preview", "render"].includes(kind)) params.stream = $("#stream").value;
     await submitJob(kind, params);
   })));
   $("#run-list").addEventListener("click", (e) => { const li = e.target.closest("li[data-id]"); if (li) location.hash = `#/runs/${li.dataset.id}`; });
+  api("/api/music").then((list) => { $("#music").innerHTML += list.map((m) => `<option value="${esc(m.path)}">${esc(m.name)}</option>`).join(""); });
   if (sel) await showRun(sel);
 }
 async function showRun(id) {
@@ -197,6 +231,7 @@ async function viewMedia(assetId) {
       ${["all", "keep", "reject", "image", "video", "banned", "pinned", ...reasons].map((f, i) =>
         `<button class="chip" data-f="${esc(f)}" aria-pressed="${i === 0}">${esc(f)}</button>`).join("")}
       <input type="search" id="q" placeholder="filter by name" aria-label="Filter by name">
+      <select id="sort" aria-label="Sort"><option value="time">capture time</option><option value="name">name</option><option value="kind">photos, then videos</option></select>
     </div>
     <div class="grid" id="grid">${assets.map((a) => `
       <button class="card ${esc(a.verdict)}" data-id="${esc(a.id)}" data-tags="${esc([a.verdict, a.kind, a.banned ? "banned" : "", a.pinned ? "pinned" : "", ...a.reasons.map((r) => r.split(":")[0])].join(" "))}" data-name="${esc(a.path.toLowerCase())}">
@@ -207,6 +242,15 @@ async function viewMedia(assetId) {
           <span class="muted">${a.width ?? "?"}×${a.height ?? "?"}${a.duration_s ? ` · ${a.duration_s.toFixed(1)} s` : ""}${a.hdr && a.hdr !== "sdr" ? ` · ${esc(a.hdr.toUpperCase())}` : ""}</span>
         </span></button>`).join("") || `<div class="empty">Nothing analysed yet: run Analyze on the Runs page.</div>`}</div>`;
   let filter = "all";
+  const grid = $("#grid"), sortBy = localStorage.getItem("ssshots.sort") || "time";
+  $("#sort").value = sortBy;
+  const byId = Object.fromEntries(assets.map((a) => [a.id, a]));
+  const sort = () => {
+    const how = $("#sort").value; localStorage.setItem("ssshots.sort", how);
+    const key = (c) => { const a = byId[c.dataset.id]; return how === "name" ? a.path.toLowerCase() : how === "kind" ? a.kind + (a.time_utc || "") : (a.time_utc || "~") + a.path; };
+    [...grid.querySelectorAll(".card")].sort((x, y) => key(x).localeCompare(key(y))).forEach((c) => grid.appendChild(c));
+  };
+  $("#sort").addEventListener("change", sort); sort();
   const apply = () => {
     const q = $("#q").value.toLowerCase();
     main.querySelectorAll(".card").forEach((c) => {
@@ -264,6 +308,13 @@ async function openInspector(id) {
   el.querySelector(".close").addEventListener("click", close);
   el.addEventListener("keydown", (e) => e.key === "Escape" && close());
   el.querySelector(".close").focus();
+  const video = el.querySelector("video");
+  if (video) el.querySelectorAll("svg.chart.seek").forEach((svg) => svg.addEventListener("click", (ev) => {
+    // click a point on a chart: the preview jumps there (chart x is source seconds; the preview starts at 0)
+    const r = svg.getBoundingClientRect(), d = svg.dataset, W = +d.w, pad = +d.pad;
+    const fx = ((ev.clientX - r.left) / r.width) * W, t = +d.x0 + ((fx - pad) / (W - pad - 6)) * (+d.x1 - +d.x0);
+    video.currentTime = Math.max(0, t - (a.proxy_map?.source_origin_s || 0)); video.play();
+  }));
 
   $("#label", el).addEventListener("change", guard(async (e) => {
     const cur = await api(`/api/${state.slug}/labels`);
@@ -297,7 +348,7 @@ function lineChart({ xs, series, bands = [], hlines = [], height = 90, ymax, uni
   const X = (x) => pad + ((x - x0) / Math.max(1e-9, x1 - x0)) * (W - pad - 6);
   const Y = (y) => H - 14 - (Math.min(y, top) / top) * (H - 22);
   const path = (ys) => ys.map((y, i) => `${i ? "L" : "M"}${X(xs[i]).toFixed(1)},${Y(y).toFixed(1)}`).join("");
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img">
+  return `<svg class="chart seek" viewBox="0 0 ${W} ${H}" role="img" data-x0="${x0}" data-x1="${x1}" data-pad="${pad}" data-w="${W}">
     ${bands.map((b) => `<rect x="${X(b.x0)}" y="4" width="${Math.max(1, X(b.x1) - X(b.x0))}" height="${H - 18}" fill="${b.color}" opacity=".18"/>`).join("")}
     ${hlines.map((h) => `<line x1="${pad}" x2="${W - 6}" y1="${Y(h.y)}" y2="${Y(h.y)}" stroke="${h.color}" stroke-dasharray="4 3"/><text x="${W - 8}" y="${Y(h.y) - 3}" text-anchor="end">${esc(h.label)}</text>`).join("")}
     ${series.map((s) => `<path d="${path(s.ys)}" fill="none" stroke="${s.color}" stroke-width="1.6"/>`).join("")}
@@ -415,6 +466,7 @@ async function viewStatus() {
 // ---------- start ----------------------------------------------------------------------------------------------
 (async () => {
   studio = createStudio({ api, esc, toast, guard, submitJob, waitJob, state });
+  tune = createTune({ api, esc, toast, guard, submitJob, state });
   try { state.config = await api("/api/config"); await loadInputs(); await refreshJobs(); } catch (e) { toast(e.message, true); }
   route();
 })();

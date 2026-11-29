@@ -34,6 +34,7 @@ Planning never re-runs AI models whose results are cached, and rendering never r
 | `preview <folder>` | Renders the current plan at 540p. | `--stream` |
 | `render <folder>` | Renders the current plan at full resolution and writes the render report. | `--stream`, `--quality` (CRF/CQ, lower = better, default 18) |
 | `schema` | Exports JSON Schemas of the media index and edit plan to `docs/schema/`. | `--out-dir` |
+| `docs` | Regenerates `docs/CONFIGURATION.md` from the settings model and their descriptions (`src/ssshots/core/config_meta.py`). | `--out` |
 | `ui` | Starts the local web UI (see [The UI](#the-ui)) and opens the browser. | `--input <folder>` (repeatable), `--port` (default 8765; the next free port is used if busy), `--no-browser` |
 
 Global option on most commands: `--project-dir` (where `.cache/` and `out/` live; default: current folder).
@@ -55,6 +56,7 @@ keeping your comments, and refuses to save over a file that changed since it was
 | **Runs** | Buttons for Analyze, Plan, Preview, Render and Evaluate labels, with a settings field (`key=value; key=value`, same keys as `--set`). Every run from the CLI or the UI is listed, with per-stage timings, files recomputed vs. cached, GPU models with peak memory, result summary, exact settings, log and errors. |
 | **Media** | Every file with verdict and reasons; filter by verdict, kind, reason, banned/pinned, name. Click a file to open the inspector: preview (seekable video), metadata and capture-time source, quality numbers, shake/sharpness curves over time against the current limits, kept windows, loudness, speech and sound tags, the tour's detail boxes on photos, and every decision about the file. **Label** it (for Evaluate labels), **Ban** it or **Pin** it to montages. |
 | **Tour Studio** | Pick the frames of a Pan & Zoom tour by hand; see [Tour Studio](#tour-studio). |
+| **Tune** | Every setting by pipeline section, with live effect and profiles; see [Tune](#tune). |
 | **Decisions** | Every keep/reject/select/skip decision from `logs/*.jsonl`, filterable by stage and verdict, searchable by file, reason or metric. |
 | **Outputs** | Per stream: the latest render (player), files, plan summary and render report. Warns when the plan changed after the video was rendered. |
 | **Status** | Machine checks (`doctor`) on demand, the encoder in use, and all known input folders. |
@@ -62,6 +64,36 @@ keeping your comments, and refuses to save over a file that changed since it was
 
 Deep links pick the folder: `http://127.0.0.1:8765/?input=<folder-slug>#/media/<file-id>`.
 Run records are stored in `out/<folder>/runs/`. The API is browsable at `/api/docs`.
+
+### Tune
+
+Every setting, grouped as **Quality filter, Detail Tour, Smart Montage, Montage sound, Output & general**.
+
+- **Controls:** each setting has the right control (slider with a number box, list, checkbox or text), its default,
+  a description, a "when to change" hint and a **reset** button.
+- **Cost badge** on every setting:
+  - **⚡ instant:** re-scores keep/reject from cached measurements.
+  - **🔁 re-plan:** needs a new plan.
+  - **🧠 re-analysis:** recomputes some cached analysis once.
+- **Live effect** (Quality filter): as you change a threshold, the panel shows within a fraction of a second:
+  - how many files are kept (photos and videos);
+  - agreement with your `labels.yaml`;
+  - exactly which files would change verdict, each linked to the Media inspector.
+
+  Nothing is written until you apply.
+- **Sweep:** pick a threshold and press **Sweep**. The chart shows the share of files kept, and agreement with your
+  labels, across its range; click a point to use that value.
+- **Profiles:** **Save as…** stores the settings that differ from the defaults as `config/styles/<name>.yaml`.
+  Choosing a profile makes every job (Runs, Tour Studio, Tune) use it, and the same file works from the CLI:
+  `uv run ssshots plan samples --style config/styles/<name>.yaml`.
+- **Apply:** **Re-score with these settings** runs Analyze (fast: measurements are cached); **Plan tour** and
+  **Plan montage** plan with the settings shown.
+
+Other conveniences:
+- **+ Folder** opens a folder browser.
+- **Runs** has a music dropdown (tracks in `music/`).
+- **Media** sorts by capture time, which follows the trip.
+- Clicking a chart in the inspector jumps the video preview to that moment.
 
 ### Tour Studio
 

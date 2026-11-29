@@ -26,7 +26,7 @@ from ..core.runs import list_runs
 from ..core.schema import MediaIndex, MediaKind
 from ..core.workspace import Workspace
 from ..ingest import proxies
-from . import edits, studio
+from . import edits, studio, tune
 from .jobs import JobManager
 
 STATIC = Path(__file__).parent / "static"
@@ -290,6 +290,87 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None) -> FastAPI:
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
         return {"mtime": m}
+
+    # --- Tune (UI-3) ------------------------------------------------------------------------------------------
+    @app.get("/api/tune/schema")
+    def tune_schema() -> dict:
+        return tune.schema()
+
+    @app.get("/api/tune/profiles")
+    def tune_profiles() -> list[dict]:
+        return tune.list_profiles(reg.project_dir)
+
+    @app.get("/api/tune/profiles/{name}")
+    def tune_profile(name: str) -> dict:
+        try:
+            return {"name": name, "values": tune.load_profile(reg.project_dir, name)}
+        except tune.BadSettings as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.put("/api/tune/profiles/{name}")
+    def tune_profile_save(name: str, body: dict = Body(...)) -> dict:
+        try:
+            return tune.save_profile(reg.project_dir, name, body.get("values") or {})
+        except tune.BadSettings as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.delete("/api/tune/profiles/{name}")
+    def tune_profile_delete(name: str) -> dict:
+        try:
+            tune.delete_profile(reg.project_dir, name)
+        except tune.BadSettings as e:
+            raise HTTPException(400, str(e)) from e
+        return {"deleted": name}
+
+    @app.post("/api/tune/validate")
+    def tune_validate(body: dict = Body(...)) -> dict:
+        try:
+            return {"changes": tune.changed(body.get("values") or {})}
+        except tune.BadSettings as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.post("/api/{slug}/tune/evaluate")
+    def tune_evaluate(slug: str, body: dict = Body(...)) -> dict:
+        try:
+            return tune.evaluate(reg.get(slug), body.get("values") or {})
+        except tune.BadSettings as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.post("/api/{slug}/tune/sweep")
+    def tune_sweep(slug: str, body: dict = Body(...)) -> dict:
+        try:
+            return tune.sweep(reg.get(slug), body.get("values") or {}, body["key"], float(body["lo"]),
+                              float(body["hi"]), int(body.get("steps", 9)))
+        except (tune.BadSettings, KeyError, ValueError) as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.get("/api/music")
+    def music() -> list[dict]:
+        d = reg.project_dir / "music"
+        exts = {".mp3", ".wav", ".m4a", ".flac", ".ogg", ".aac"}
+        return [{"name": p.name, "path": f"music/{p.name}"} for p in sorted(d.glob("*")) if p.suffix.lower() in exts]
+
+    @app.get("/api/fs")
+    def fs(path: str = "") -> dict:
+        """Folder browser for picking input folders (this machine only; folders, not file contents)."""
+        import string
+
+        if not path:
+            drives = [f"{c}:\\" for c in string.ascii_uppercase if Path(f"{c}:\\").exists()]
+            return {"path": "", "parent": None, "dirs": [{"name": d, "path": d} for d in drives]}
+        p = Path(path)
+        if not p.is_dir():
+            raise HTTPException(404, "not a folder")
+        try:
+            dirs = sorted((c for c in p.iterdir() if c.is_dir() and not c.name.startswith((".", "$"))),
+                          key=lambda c: c.name.lower())
+        except PermissionError as e:
+            raise HTTPException(403, "no access to that folder") from e
+        media = sum(1 for c in p.iterdir() if c.is_file() and c.suffix.lower() in
+                    {".jpg", ".jpeg", ".png", ".heic", ".heif", ".mp4", ".mov", ".mkv"})
+        parent = str(p.parent) if p.parent != p else ""
+        return {"path": str(p), "parent": parent, "media_files": media,
+                "dirs": [{"name": c.name, "path": str(c)} for c in dirs[:500]]}
 
     # --- Tour Studio (UI-2) --------------------------------------------------------------------------------
     def _photo(slug: str, asset_id: str):

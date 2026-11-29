@@ -176,3 +176,29 @@ a.button { display: inline-block; border: 1px solid var(--line); border-radius: 
    overlay's wrapper would otherwise swallow every click. Wrappers are click-through; frames and labels are not. */
 #osd [id^="overlay-wrapper"] { pointer-events: none; }
 #osd .frame, #osd .frame .h, #osd .sugg .tag { pointer-events: auto; }
+
+/* ---------- Tune ---------- */
+.tune { display: grid; grid-template-columns: 170px minmax(0, 1fr) 360px; gap: 14px; align-items: start; }
+.tabs { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 64px; }
+.tabs a { padding: 7px 10px; border-radius: 6px; color: var(--ink); text-decoration: none; }
+.tabs a[aria-selected=true] { background: var(--panel); box-shadow: inset 3px 0 0 var(--accent), 0 0 0 1px var(--line); font-weight: 600; }
+.tune-form { display: grid; gap: 8px; }
+.setting { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; display: grid; gap: 6px; }
+.setting.changed { box-shadow: inset 3px 0 0 var(--accent); }
+.setting-head { display: flex; align-items: center; gap: 8px; }
+.setting p { margin: 0; }
+.setting input[type=text], .setting select { max-width: 100%; }
+.slider { display: flex; gap: 10px; align-items: center; }
+.slider input[type=range] { flex: 1; }
+.slider input[type=number] { width: 110px; font: inherit; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
+.tune-live { position: sticky; top: 64px; max-height: calc(100vh - 80px); overflow-y: auto; }
+.tune-live .stats { flex-wrap: wrap; gap: 14px; }
+.flips { list-style: none; margin: 0; padding: 0; font-size: 12.5px; display: grid; gap: 4px; }
+svg.chart.seek { cursor: pointer; }
+dialog.picker { width: min(620px, 92vw); max-height: 80vh; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); padding: 16px; }
+dialog.picker::backdrop { background: #0007; }
+dialog.picker .dirs { max-height: 50vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; }
+@media (max-width: 1200px) { .tune { grid-template-columns: 1fr; } .tabs { flex-direction: row; flex-wrap: wrap; position: static; } .tune-live { position: static; max-height: none; } }
+.stats { display: flex; gap: 22px; margin: 6px 0 10px; }
+.stat b { display: block; font-size: 20px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.stat span { color: var(--muted); font-size: 12px; }

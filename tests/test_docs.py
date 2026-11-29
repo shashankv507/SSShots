@@ -53,16 +53,17 @@ def test_default_style_yaml_lists_every_setting_with_the_code_default():
     assert not differ, f"default_style.yaml disagrees with code defaults: {differ}"
 
 
-def test_configuration_doc_covers_every_setting():
-    text = (DOCS / "CONFIGURATION.md").read_text(encoding="utf-8")
-    sections = {"quality", "tour", "montage", "audio"}
-    missing = []
-    for key in _leaves(StyleConfig):
-        head, _, leaf = key.rpartition(".")
-        name = leaf if head in sections else key
-        if f"`{name}`" not in text:
-            missing.append(key)
-    assert not missing, f"docs/CONFIGURATION.md does not document: {missing}"
+def test_configuration_doc_is_generated_and_current():
+    """docs/CONFIGURATION.md is generated from the model + core/config_meta.py: every setting has a
+    description and a cost, and the committed file is exactly the generator's output (`ssshots docs`)."""
+    from ssshots.core.config_meta import META
+    from ssshots.docs_gen import config_markdown
+
+    keys = set(_leaves(StyleConfig))
+    assert keys == set(META), f"config_meta out of step: missing {keys - set(META)}, extra {set(META) - keys}"
+    assert all(m["desc"] and m["cost"] in ("verdict", "plan", "analysis") for m in META.values())
+    committed = (DOCS / "CONFIGURATION.md").read_text(encoding="utf-8")
+    assert committed == config_markdown(), "docs/CONFIGURATION.md is stale: run `uv run ssshots docs`"
 
 
 def test_usage_doc_covers_every_command():

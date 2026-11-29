@@ -60,7 +60,7 @@ def analyze(ws: Workspace, style: StyleConfig, overrides: Overrides | None = Non
         timings[name] = round(now - t, 2)
         t = now
 
-    scan_result = scan(ws)
+    scan_result = scan(ws, write=write)
     assets = [_clear(a) for a in scan_result.index.assets]
     cache = ws.cache()
     lap("scan")

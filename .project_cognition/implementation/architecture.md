@@ -1,11 +1,11 @@
 ---
 active_plan: plan_002
 updated: 2026-11-29
-state: plan-002-ui-2-built
+state: plan-002-ui-3-built
 ---
 # Architecture: Current State
 
-**Status:** PLAN_001 (MVP) built; PLAN_002 UI-1 (foundation: `ssshots ui`, jobs, run records, Runs/Media/Decisions/Outputs/Status) built; UI-2 Tour Studio built. Next: UI-3 Tune.
+**Status:** PLAN_001 (MVP) built; PLAN_002 UI-1 (foundation: `ssshots ui`, jobs, run records, Runs/Media/Decisions/Outputs/Status) built; UI-2 Tour Studio built; UI-3 Tune built. Next: UI-4 Montage timeline + render comparison.
 `samples/` plus labels; **gate G2** needs a visual judder check of a tour of a real high-res photo.
 Target design: `plans/plan_001.md`.
 
@@ -76,6 +76,10 @@ Target design: `plans/plan_001.md`.
 | `ui/studio.py` | Tour Studio: DZI tiles from the master, per-frame budget/overlap checks (planner's `user_frame`), AI suggestions from cached candidates (never runs a model inline), side-effect-free camera-path preview, single-frame renders |
 | `ui/static/studio.js` + `vendor/openseadragon.min.js` | Studio frontend: deep zoom, aspect-locked draw/move/resize, suggestions accept/dismiss, frames list (labels, dwell, fix/keep-soft, reorder), mode/order, path overlay, scrub, photo strip |
 | `core/overrides.py` `TourSpec` | `tour:` per photo: mode auto/assist/manual, order keep/auto, frames (box, dwell_s, label, keep_soft), dismissed; legacy `roi:` = manual |
+| `core/config_meta.py` | Single source for every setting's description, "when to change", cost (verdict/plan/analysis) and slider range; Tune tabs |
+| `docs_gen.py` | Generates docs/CONFIGURATION.md from the model + config_meta (`ssshots docs`); a test fails if stale |
+| `ui/tune.py` | Tune backend: settings schema, profiles in config/styles/ (only non-default keys), live re-score via `analyze(write=False)` with flips vs index + label agreement, sweeps |
+| `ui/static/tune.js` | Tune screen: sectioned forms with cost badges and reset, live effect, sweep chart, profiles; app.js also: folder picker, music dropdown, Media sort, chart click-to-seek |
 | `cli.py` | `doctor`, `scan`, `analyze`, `report`, `eval init`, `eval quality`, `plan --stream detail_tour\|smart_montage`, `preview`, `render`, `schema` |
 | `tests/fixtures/make.py` | Synthetic media cropped from a photo-like texture with known motion: steady, smooth pan, shake, blur, pocket, portrait, VFR, HLG, two shots, rotation metadata, burst, EXIF-rotated + dated, HEIC, 12 MP, tiny |
 
