@@ -44,7 +44,7 @@ def thumb_path(cache: AnalyzerCache, asset_id: str) -> Path:
 
 
 def photo_master_path(cache: AnalyzerCache, asset_id: str) -> Path:
-    return cache.media_path(asset_id, f"master_v{VERSION}_{MASTER_SIDE}.png")
+    return cache.media_path(asset_id, f"master_v2_{MASTER_SIDE}.jpg")
 
 
 def _even_scale(w: int, h: int, long_side: int) -> tuple[int, int]:
@@ -97,8 +97,8 @@ def ensure_photo_master(cache: AnalyzerCache, asset: Asset, src: Path) -> Path:
     out = photo_master_path(cache, asset.id)
     if not out.exists():
         im = open_display_rgb(src, max_side=MASTER_SIDE)
-        tmp = out.with_name(out.stem + ".part.png")
-        im.save(tmp, compress_level=1)
+        tmp = out.with_name(out.stem + ".part.jpg")
+        im.save(tmp, quality=97, subsampling=0)  # visually lossless, ~1/5 the size of PNG
         tmp.replace(out)
     return out
 

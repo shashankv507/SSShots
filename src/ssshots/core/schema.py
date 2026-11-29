@@ -138,7 +138,7 @@ class MediaIndex(_Model):
 # Edit plan
 # ---------------------------------------------------------------------------
 
-Ease = Literal["linear", "smootherstep", "ease_out_expo", "hold"]
+Ease = Literal["linear", "smootherstep", "ease_out_expo", "hold", "vwn"]  # vwn: van Wijk-Nuij pan-zoom path
 
 
 class CameraKey(_Model):
@@ -208,6 +208,7 @@ class PlanMeta(_Model):
     width: int = Field(gt=0)
     height: int = Field(gt=0)
     models: dict[str, str] = Field(default={}, description="model name -> version used for analysis")
+    params: dict[str, float | str] = Field(default={}, description="render-relevant planner settings, e.g. camera rho")
 
 
 class EditPlan(_Model):

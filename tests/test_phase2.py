@@ -42,13 +42,6 @@ EXPECTED = {
 }
 
 
-@pytest.fixture(scope="session")
-def analyzed(media_dir: Path, tmp_path_factory):
-    ws = Workspace(tmp_path_factory.mktemp("project"), media_dir)
-    result = analyze(ws, load_style())
-    return ws, result, {a.path: a for a in result.index.assets}
-
-
 def _windows(ws: Workspace, asset: Asset) -> dict:
     return read_json(ws.index_dir / "windows" / f"{asset.id}.json")
 

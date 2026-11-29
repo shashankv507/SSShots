@@ -164,6 +164,67 @@ def eval_quality(input_dir: Path = typer.Argument(..., exists=True, file_okay=Fa
         console.print(f"set it with: --set {key}={best[0]:g}  (or edit config/default_style.yaml)")
 
 
+STREAMS = ("detail_tour",)
+StreamOpt = typer.Option("detail_tour", "--stream", help=f"Idea stream: {', '.join(STREAMS)}")
+
+
+@app.command()
+def plan(input_dir: Path = typer.Argument(..., exists=True, file_okay=False), project_dir: Path = ProjectDir,
+         stream: str = StreamOpt, style: Path | None = StyleOpt, set_: list[str] = SetOpt,
+         photo: list[str] = typer.Option([], "--photo", help="Photo(s) to tour (file name, path or id prefix).")) -> None:
+    """Build edit_plan.json for a stream from the media index (no rendering)."""
+    from .core.overrides import load_overrides
+    from .core.workspace import Workspace
+    from .streams.detail_tour import plan_detail_tour
+
+    if stream not in STREAMS:
+        raise typer.BadParameter(f"unknown stream '{stream}'")
+    ws = Workspace(project_dir, input_dir)
+    _load_index(ws)
+    p = plan_detail_tour(ws, _style(style, set_), load_overrides(ws.overrides_path), photos=photo or None,
+                         progress=console.print)
+    console.print(f"[bold]{stream}[/]: {len(p.video_track)} item(s), {p.duration_f / p.meta.fps:.1f} s "
+                  f"at {p.meta.width}x{p.meta.height}")
+    for item in p.video_track:
+        console.print(f"  {item.id}: {item.reason}")
+    console.print(f"  plan: {ws.stream_dir(stream) / 'edit_plan.json'}")
+
+
+def _render(input_dir: Path, project_dir: Path, stream: str, name: str, height: int | None, quality: int) -> None:
+    from .core.workspace import Workspace
+    from .renderers.render_plan import load_plan, render_plan, write_render_report
+
+    ws = Workspace(project_dir, input_dir)
+    plan_path = ws.stream_dir(stream) / "edit_plan.json"
+    if not plan_path.exists():
+        console.print(f"[red]no plan yet: run `ssshots plan {input_dir} --stream {stream}` first[/]")
+        raise typer.Exit(1)
+    p = load_plan(plan_path)
+    out = ws.stream_dir(stream) / f"{name}.mp4"
+    r = render_plan(ws, p, out, height=height, quality=quality, progress=console.print)
+    report = write_render_report(p, r, ws.stream_dir(stream) / f"{name}_report.txt")
+    worst = min((s.min_ratio for s in r.items.values()), default=1.0)
+    budget = float(p.meta.params.get("min_native_ratio", 1.0)) * p.meta.height / r.height
+    flag = "within budget" if worst >= budget - 1e-6 else "[yellow]below budget: rendering larger than planned[/]"
+    console.print(f"[bold]{out}[/] ({r.width}x{r.height}) in {r.seconds:.1f}s; "
+                  f"min master px per output px {worst:.2f} ({flag})")
+    console.print(f"  report: {report}")
+
+
+@app.command()
+def preview(input_dir: Path = typer.Argument(..., exists=True, file_okay=False), project_dir: Path = ProjectDir,
+            stream: str = StreamOpt) -> None:
+    """Fast 540p render of the current plan."""
+    _render(input_dir, project_dir, stream, "preview", 540, 23)
+
+
+@app.command()
+def render(input_dir: Path = typer.Argument(..., exists=True, file_okay=False), project_dir: Path = ProjectDir,
+           stream: str = StreamOpt, quality: int = typer.Option(18, help="CRF/CQ: lower is better quality.")) -> None:
+    """Full-resolution render of the current plan."""
+    _render(input_dir, project_dir, stream, "final", None, quality)
+
+
 @app.command()
 def schema(out_dir: Path = typer.Option(Path("docs/schema"), help="Where to write JSON Schema files.")) -> None:
     """Export JSON Schemas for media_index and edit_plan."""

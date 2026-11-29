@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import tempfile
 from functools import lru_cache
 from pathlib import Path
@@ -103,3 +104,56 @@ def encoder_args(cache_dir: Path, *, quality: int = 19, intermediate: bool = Fal
     if intermediate:
         args += ["-g", "15"]
     return args + ["-pix_fmt", "yuv420p"]
+
+
+class FrameWriter:
+    """Stream raw BGR frames into an H.264 file.
+
+    RGB->YUV uses the BT.709 matrix explicitly (swscale defaults to BT.601 for RGB input, which
+    would shift every colour), and frames are tagged bt709 for players.
+    """
+
+    def __init__(self, out: Path, width: int, height: int, fps: int, cache_dir: Path, *,
+                 quality: int = 16, intermediate: bool = True):
+        self.out = out
+        self.frame_bytes = width * height * 3
+        out.parent.mkdir(parents=True, exist_ok=True)
+        self._log = tempfile.TemporaryFile()
+        args = [str(require_tool("ffmpeg")), "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
+                "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{width}x{height}", "-r", str(fps), "-i", "-",
+                "-an", "-vf", f"scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,{BT709_SETPARAMS}",
+                *encoder_args(cache_dir, quality=quality, intermediate=intermediate), str(out)]
+        self._args = args
+        self._proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=self._log)
+        self.frames = 0
+
+    def write(self, frame) -> None:
+        if frame.nbytes != self.frame_bytes:
+            raise ValueError(f"frame has {frame.nbytes} bytes, expected {self.frame_bytes}")
+        assert self._proc.stdin is not None
+        self._proc.stdin.write(memoryview(frame).cast("B") if frame.flags.c_contiguous else frame.tobytes())
+        self.frames += 1
+
+    def close(self) -> None:
+        assert self._proc.stdin is not None
+        self._proc.stdin.close()
+        code = self._proc.wait()
+        self._log.seek(0)
+        err = self._log.read().decode("utf-8", "replace")
+        self._log.close()
+        if code != 0:
+            raise FFmpegError(self._args, code, err)
+
+    def abort(self) -> None:
+        self._proc.kill()
+        self._proc.wait()
+        self._log.close()
+
+    def __enter__(self) -> FrameWriter:
+        return self
+
+    def __exit__(self, exc_type, *exc: object) -> None:
+        if exc_type is None:
+            self.close()
+        else:
+            self.abort()

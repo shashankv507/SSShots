@@ -50,13 +50,25 @@ class QualityParams(_Strict):
 
 class TourParams(_Strict):
     n_details: int = Field(3, ge=2, le=5)
-    min_native_ratio: float = 0.8
+    max_photos: int = Field(1, ge=1, le=10)  # photos per tour (joined with crossfades)
+    min_native_ratio: float = 0.8  # source px per output px, after the effective-resolution factor
+    effective_retention: float = 0.8  # detail energy kept by a down/up-scale to count as "no real detail"
+    min_zoom: float = 1.4  # a detail must be at least this much tighter than the full view
     max_iou: float = 0.25
+    min_center_dist: float = 0.12  # fraction of the image diagonal between detail centres
     dwell_s: float = 2.5
-    reveal_s: float = 3.5
-    max_pan_speed: float = 0.15  # screen widths per second
+    drift: float = 0.06  # push-in during a dwell (fraction of view width)
+    reveal_s: float = 3.5  # minimum; the speed limits may lengthen it
+    end_hold_s: float = 1.2
+    move_rate: float = 0.45  # van Wijk-Nuij path units per second before speed limiting
+    max_pan_speed: float = 0.25  # view widths per second (judder limit at 30 fps)
+    max_zoom_rate: float = 0.5  # |d ln(view width)| per second
+    rho: float = 1.2  # van Wijk-Nuij zoom-out amount (1.42 = paper default; lower = flatter)
     reveal_mode: Literal["crop", "blurfill"] = "crop"
     establishing_s: float = 0.0
+    crossfade_s: float = 0.8
+    use_florence: bool = True  # Florence-2 object boxes as extra detail candidates
+    weights: dict[str, float] = {"detail": 0.35, "interest": 0.35, "aesthetic": 0.2, "saliency": 0.1}
 
 
 class MontageParams(_Strict):

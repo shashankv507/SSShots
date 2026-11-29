@@ -19,4 +19,4 @@ uv run pytest
 ```
 
 ## Status
-Phases 0–2 built: `ssshots analyze` (metadata, proxies, quality filter, contact sheet) and `ssshots eval` (labelled tuning). Gate G1 waits on real samples, see [samples/README.md](samples/README.md).
+Phases 0–3 built: `ssshots analyze` (quality filter + contact sheet), `ssshots eval` (labelled tuning) and the Detail Tour (`ssshots plan | preview | render`). Gates G1/G2 wait on real samples, see [samples/README.md](samples/README.md).

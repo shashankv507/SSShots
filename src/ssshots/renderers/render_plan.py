@@ -1,0 +1,117 @@
+"""Render an EditPlan (Phase 3: photo items; video clips arrive in Phase 4).
+
+Each item renders to a silent intermediate in the same format (resolution, fps, yuv420p, bt709);
+items are then joined in one FFmpeg graph: `xfade` where the plan asks for a dissolve, `concat`
+otherwise. The camera path is resolution-independent (source pixels), so the same plan renders a
+540p preview or the full-size output.
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from ..core.ffmpeg import BT709_SETPARAMS, FrameWriter, encoder_args, ffmpeg
+from ..core.io import read_json
+from ..core.schema import EditPlan, MediaIndex
+from ..core.workspace import Workspace
+from ..ingest.proxies import ensure_photo_master
+from .camera import RHO, camera_frames
+from .frames import PhotoFrameRenderer, RenderStats, render_photo_item
+
+
+@dataclass
+class PlanRenderResult:
+    output: Path
+    width: int
+    height: int
+    seconds: float
+    items: dict[str, RenderStats] = field(default_factory=dict)
+
+
+def load_plan(path: Path) -> EditPlan:
+    return EditPlan.model_validate(read_json(path))
+
+
+def _even(x: float) -> int:
+    return max(2, int(round(x / 2)) * 2)
+
+
+def render_plan(ws: Workspace, plan: EditPlan, out: Path, *, height: int | None = None, quality: int = 18,
+                progress=lambda m: None) -> PlanRenderResult:
+    t0 = time.perf_counter()
+    rho = float(plan.meta.params.get("rho", RHO))  # must match the planner, which speed-checked this path
+    scale = (height / plan.meta.height) if height else 1.0
+    out_w, out_h = _even(plan.meta.width * scale), _even(plan.meta.height * scale)
+    aspect = plan.meta.width / plan.meta.height
+    index = MediaIndex.model_validate(read_json(ws.assets_path)).by_id()
+    cache = ws.cache()
+    work = out.parent / f".{out.stem}_parts"
+    work.mkdir(parents=True, exist_ok=True)
+    result = PlanRenderResult(out, out_w, out_h, 0.0)
+    parts: list[Path] = []
+    for item in plan.video_track:
+        if item.kind != "photo":
+            raise NotImplementedError("video clip items are rendered from Phase 4 on")
+        asset = index[item.src]
+        master = ensure_photo_master(cache, asset, ws.input_dir / asset.path)
+        renderer = PhotoFrameRenderer(master, asset.width, asset.height, out_w, out_h,
+                                      "blurfill" if item.framing == "blurfill" else "fill")
+        cam = camera_frames(item.camera, item.dur_f, asset.width, asset.height, aspect, renderer.mode, rho)
+        part = work / f"{item.id}.mp4"
+        progress(f"rendering {item.id}: {item.dur_f} frames at {out_w}x{out_h}")
+        with FrameWriter(part, out_w, out_h, plan.meta.fps, ws.cache_dir, quality=14, intermediate=True) as wr:
+            result.items[item.id] = render_photo_item(renderer, cam, wr)
+        parts.append(part)
+
+    _assemble(ws, plan, parts, out, quality)
+    for p in parts:
+        p.unlink(missing_ok=True)
+    work.rmdir()
+    result.seconds = time.perf_counter() - t0
+    return result
+
+
+def _assemble(ws: Workspace, plan: EditPlan, parts: list[Path], out: Path, quality: int) -> None:
+    fps = plan.meta.fps
+    inputs: list[str | Path] = []
+    for p in parts:
+        inputs += ["-i", p]
+    if len(parts) == 1:
+        graph = f"[0:v]{BT709_SETPARAMS}[v]"
+    else:
+        chain, prev = [], "[0:v]"
+        for i, item in enumerate(plan.video_track[1:], start=1):
+            tag = f"[x{i}]"
+            tr = item.transition_in
+            if tr.kind == "xfade" and tr.dur_f > 0:
+                chain.append(f"{prev}[{i}:v]xfade=transition=fade:duration={tr.dur_f / fps:.6f}:"
+                             f"offset={item.start_f / fps:.6f}{tag}")
+            else:
+                chain.append(f"{prev}[{i}:v]concat=n=2:v=1:a=0{tag}")
+            prev = tag
+        graph = ";".join(chain) + f";{prev}{BT709_SETPARAMS}[v]"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_name(out.stem + ".part" + out.suffix)
+    ffmpeg([*inputs, "-map", "[v]", "-an", *encoder_args(ws.cache_dir, quality=quality),
+            "-movflags", "+faststart", tmp], filter_graph=graph)
+    tmp.replace(out)
+
+
+def write_render_report(plan: EditPlan, result: PlanRenderResult, path: Path) -> Path:
+    """Plain-text account of what was rendered and why (requirements: render_report.txt)."""
+    fps = plan.meta.fps
+    budget = float(plan.meta.params.get("min_native_ratio", 1.0)) * (plan.meta.height / result.height)
+    lines = [f"stream: {plan.meta.stream}", f"output: {result.output.name} ({result.width}x{result.height}, {fps} fps, "
+             f"{plan.duration_f / fps:.1f} s)", f"rendered in {result.seconds:.1f} s", ""]
+    for item in plan.video_track:
+        st = result.items.get(item.id)
+        lines.append(f"[{item.id}] {item.start_f / fps:6.1f}s +{item.dur_f / fps:5.1f}s  {item.reason}")
+        if st:
+            verdict = f"within budget >= {budget:.2f}" if st.min_ratio >= budget - 1e-6 else \
+                f"BELOW budget {budget:.2f}: up to {budget / st.min_ratio:.2f}x softer than allowed"
+            lines.append(f"    master px per output px: min {st.min_ratio:.2f}, max {st.max_ratio:.2f} ({verdict}); "
+                         f"{st.frames} frames in {st.seconds:.1f} s")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path

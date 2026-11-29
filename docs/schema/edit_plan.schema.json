@@ -118,7 +118,8 @@
             "linear",
             "smootherstep",
             "ease_out_expo",
-            "hold"
+            "hold",
+            "vwn"
           ],
           "title": "Ease",
           "type": "string"
@@ -180,6 +181,22 @@
           "default": {},
           "description": "model name -> version used for analysis",
           "title": "Models",
+          "type": "object"
+        },
+        "params": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "default": {},
+          "description": "render-relevant planner settings, e.g. camera rho",
+          "title": "Params",
           "type": "object"
         }
       },

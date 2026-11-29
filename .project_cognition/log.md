@@ -20,3 +20,11 @@
 - 55 tests pass. Synthetic set (18 files): every verdict correct; smooth pan kept (measured speed within 1% of truth), shake rejected, cut found at 3.0 s
 - Findings: testsrc2 is unusable for motion tests (moving content, flat areas); fixtures rebuilt from a textured still with known crops. Per-pixel scene diff treated shake as cuts, so shot detection switched to HSV histograms and motion tracks are built per shot. ffmpeg drawbox `t` means thickness, not time.
 - Gate G1 needs ~30 real files in samples/ (see samples/README.md)
+
+<!-- 2026-11-29T19:40:00+05:30 [implementation] [phase-3] PLAN_001 Phase 3 built; G2 mostly met -->
+- Phase 3 built: camera maths (eases, van Wijk-Nuij paths, clamping, speed stats), ROI candidates (multi-scale windows + spectral-residual saliency + Florence-2 boxes, CLIP interest + LAION aesthetic, effective-resolution factor), planner (budget, overlap, ordering, speed-limited camera), trilinear frame renderer, assembly with xfade, render report; CLI `plan | preview | render`
+- 76 tests pass. 12 MP fixture: 3 details, max zoom 2.2x, min 0.94 source px/output px; 28 s tour renders at 1080p in 42 s (libx264), 540p preview 11.5 s
+- Models: Florence-2-base 0.61 GB peak, CLIP ViT-B-32 + aesthetic 1.04 GB peak (no HF token needed)
+- Findings: a 12 MP photo only allows ~2.6x zoom at 1080p (budget is real); k_eff must be checked for every candidate (top-N by detail density excluded the only usable large crops); a popping test must isolate the level switch (eps 1e-4), or zoom change masks it
+- Defaults changed: max_pan_speed 0.25 view-widths/s (0.15 made moves ~13 s), rho 1.2, CLIP B-32
+- G2 open item: visual judder check on a real high-res photo

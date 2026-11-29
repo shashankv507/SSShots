@@ -10,6 +10,10 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from fixtures.make import make_all  # noqa: E402
 
+from ssshots.core.config import load_style  # noqa: E402
+from ssshots.core.workspace import Workspace  # noqa: E402
+from ssshots.ingest.analyze import analyze  # noqa: E402
+
 
 @pytest.fixture(scope="session")
 def media_dir(tmp_path_factory) -> Path:
@@ -23,3 +27,11 @@ def media_copy(media_dir, tmp_path) -> Path:
     dst = tmp_path / "trip"
     shutil.copytree(media_dir, dst)
     return dst
+
+
+@pytest.fixture(scope="session")
+def analyzed(media_dir: Path, tmp_path_factory):
+    """(workspace, AnalyzeResult, {path: Asset}) for the synthetic media, analyzed once per session."""
+    ws = Workspace(tmp_path_factory.mktemp("project"), media_dir)
+    result = analyze(ws, load_style())
+    return ws, result, {a.path: a for a in result.index.assets}

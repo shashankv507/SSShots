@@ -1,12 +1,19 @@
 ---
 active_plan: plan_001
 updated: 2026-11-29
-state: phase-2-built-awaiting-G1
+state: phase-3-built-awaiting-G1-G2
 ---
 # Architecture: Current State
 
-**Status:** Phases 0–1 complete; Phase 2 built and passing on synthetic media (2026-11-29). **Gate G1 is open**:
-it needs ~30 real files in `samples/` plus labels. Target design: `plans/plan_001.md`.
+**Status:** Phases 0–3 built and passing on synthetic media (2026-11-29). **Gate G1** needs ~30 real files in
+`samples/` plus labels; **gate G2** needs a visual judder check of a tour of a real high-res photo.
+Target design: `plans/plan_001.md`.
+
+## Key design points (Phase 3)
+- Camera state is (cx, cy, w) in source display px: plans are resolution-independent; preview = same plan at 540p.
+- The planner samples each segment exactly as the renderer will (`camera_frames`) and stretches it until pan
+  speed and zoom rate are within limits; `rho` and `min_native_ratio` travel in `plan.meta.params`.
+- Pixel budget per detail: `box_w × master/src ÷ k_eff ÷ out_w ≥ min_native_ratio` (0.8).
 
 ## What exists
 | Module | Role |
@@ -34,7 +41,14 @@ it needs ~30 real files in `samples/` plus labels. Target design: `plans/plan_00
 | `ingest/analyze.py` | Orchestrator; `write=False` mode for sweeps |
 | `report/contact_sheet.py` + template | Self-contained HTML: thumbnails, verdict, reason chips, per-clip timeline (cells, trims, cuts, kept windows), filters |
 | `eval/quality.py` | labels.yaml init (pre-filled), agreement/confusion/reason accuracy, threshold sweeps |
-| `cli.py` | `doctor`, `scan`, `analyze`, `report`, `eval init`, `eval quality`, `schema` |
+| `analyzers/vision_models.py` | Florence-2-base (fp16) object boxes; CLIP ViT-B-32 + LAION aesthetic head; prompt lists |
+| `analyzers/rois.py` | Detail candidates in output aspect (windows, saliency peaks, Florence boxes) scored by detail/saliency/interest/aesthetic + effective-resolution factor k; cached per photo + aspect |
+| `renderers/camera.py` | Eases, `VWNPath` (van Wijk–Nuij), `sample`, `clamp_view`, `camera_frames`, `motion_stats` |
+| `streams/detail_tour.py` | Photo choice, `select_details` (budget/overlap/zoom), `order_details` (shortest vWN path), `build_camera` (speed-limited), plan + `media_index/rois/<id>.json` |
+| `renderers/frames.py` | `PhotoFrameRenderer`: trilinear pyramid, sub-pixel cubic warp, blurfill composite; threaded `render_photo_item` |
+| `renderers/render_plan.py` | Per-item intermediates → one-graph assembly (xfade/concat) → output; `render_report` |
+| `core/ffmpeg.py` `FrameWriter` | Raw BGR pipe → H.264 with explicit BT.709 RGB→YUV |
+| `cli.py` | `doctor`, `scan`, `analyze`, `report`, `eval init`, `eval quality`, `plan`, `preview`, `render`, `schema` |
 | `tests/fixtures/make.py` | Synthetic media cropped from a photo-like texture with known motion: steady, smooth pan, shake, blur, pocket, portrait, VFR, HLG, two shots, rotation metadata, burst, EXIF-rotated + dated, HEIC, 12 MP, tiny |
 
 ## Key design points (Phase 2)

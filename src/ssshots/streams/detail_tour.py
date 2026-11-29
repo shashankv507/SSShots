@@ -1,0 +1,286 @@
+"""Starter Idea #2 planner: Zoom & Pan Detail Tour (plan 3.4 - 3.8, 3.11, 3.12).
+
+For each chosen photo: pick 2-5 non-overlapping detail regions that survive the pixel budget,
+order them along a short camera path, then build camera keys:
+
+    D1 (slightly wide) --push-in dwell--> D1 --vwn move--> D2 (wide) --dwell--> D2 ... --vwn reveal--> full view --hold
+
+Every segment is sampled exactly as the renderer will draw it and stretched until on-screen pan
+speed and zoom rate stay under the configured limits. The result is a deterministic EditPlan.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from PIL import Image
+
+from ..analyzers import rois as roi_an
+from ..analyzers import vision_models as vm
+from ..analyzers.photo_quality import ANALYZER as PHOTO_METRICS, VERSION as PHOTO_METRICS_VERSION
+from ..core.config import StyleConfig, TourParams
+from ..core.io import read_json, write_json
+from ..core.overrides import Overrides
+from ..core.schema import ROI, Asset, CameraKey, EditPlan, MediaIndex, MediaKind, PlanMeta, Transition, VideoItem
+from ..core.workspace import Workspace
+from ..ingest.proxies import ensure_photo_master
+from ..renderers.camera import camera_frames, motion_stats, vwn_length
+
+STREAM = "detail_tour"
+View = tuple[float, float, float]  # cx, cy, w (source px)
+
+
+@dataclass
+class PhotoTour:
+    asset: Asset
+    details: list[dict]
+    rejected: list[dict] = field(default_factory=list)
+    rank: float = 0.0
+
+
+# --- selection ----------------------------------------------------------------------
+def _z(values: list[float]) -> list[float]:
+    if len(values) < 2:
+        return [0.0] * len(values)
+    mu = sum(values) / len(values)
+    sd = math.sqrt(sum((v - mu) ** 2 for v in values) / len(values)) or 1.0
+    return [(v - mu) / sd for v in values]
+
+
+def select_details(asset: Asset, cands: list[dict], master_w: int, out_w: int, aspect: float, tp: TourParams,
+                   override_boxes: list | None = None) -> tuple[list[dict], list[dict]]:
+    """Return (selected, rejected-with-reason). Boxes are source px; views are (cx, cy, w)."""
+    img_w, img_h = float(asset.width), float(asset.height)
+    m_per_src = master_w / img_w
+    fit_w = min(img_w, img_h * aspect)
+    diag = math.hypot(img_w, img_h)
+
+    if override_boxes:
+        pool = []
+        for b in override_boxes:
+            x0, y0, x1, y1 = map(float, b)
+            box = roi_an.shape_box((x0 + x1) / 2, (y0 + y1) / 2, max(x1 - x0, (y1 - y0) * aspect), aspect, img_w, img_h)
+            if box:
+                pool.append({"box": list(box), "source": "override", "score": 1.0, "k_eff": 1.0, "label": "override"})
+    else:
+        pool = [dict(c) for c in cands if c.get("k_eff")]
+        metrics = {k: _z([c.get(k, 0.0) for c in pool]) for k in tp.weights}
+        for i, c in enumerate(pool):
+            c["score"] = round(sum(tp.weights[k] * metrics[k][i] for k in tp.weights), 4)
+        pool.sort(key=lambda c: (-c["score"], c["box"]))
+
+    selected: list[dict] = []
+    rejected: list[dict] = []
+    for c in pool:
+        x0, y0, x1, y1 = c["box"]
+        bw = x1 - x0
+        c["r_eff"] = round(bw * m_per_src / c["k_eff"] / out_w, 3)
+        c["zoom"] = round(fit_w / bw, 2)
+        reason = None
+        if c["source"] != "override":
+            if c["r_eff"] < tp.min_native_ratio:
+                reason = "low_resolution"
+            elif c["zoom"] < tp.min_zoom:
+                reason = "too_wide"
+            elif any(roi_an.iou(c["box"], s["box"]) >= tp.max_iou for s in selected):
+                reason = "overlaps"
+            elif any(math.dist(_centre(c), _centre(s)) < tp.min_center_dist * diag for s in selected):
+                reason = "too_close"
+        if reason is None and len(selected) < tp.n_details:
+            c["view"] = (*_centre(c), bw)
+            selected.append(c)
+        else:
+            rejected.append({**c, "reason": reason or "not_needed"})
+    return selected, rejected
+
+
+def _centre(c: dict) -> tuple[float, float]:
+    x0, y0, x1, y1 = c["box"]
+    return ((x0 + x1) / 2, (y0 + y1) / 2)
+
+
+def full_view(asset: Asset, aspect: float, mode: str, details: list[dict]) -> View:
+    img_w, img_h = float(asset.width), float(asset.height)
+    if mode == "blurfill":
+        return (img_w / 2, img_h / 2, max(img_w, img_h * aspect))
+    w = min(img_w, img_h * aspect)
+    h = w / aspect
+    # when the output crops the photo, keep the crop where the details are
+    cx = sum(d["view"][0] for d in details) / len(details) if details else img_w / 2
+    cy = sum(d["view"][1] for d in details) / len(details) if details else img_h / 2
+    return (min(max(cx, w / 2), img_w - w / 2), min(max(cy, h / 2), img_h - h / 2), w)
+
+
+def order_details(details: list[dict], full: View, rho: float) -> list[dict]:
+    """Shortest van Wijk-Nuij path through all details, ending near the reveal; few direction flips."""
+    best, best_cost = details, float("inf")
+    for perm in itertools.permutations(details):
+        cost = sum(vwn_length(a["view"], b["view"], rho) for a, b in zip(perm, perm[1:]))
+        cost += 0.5 * vwn_length(perm[-1]["view"], full, rho)
+        dx = [b["view"][0] - a["view"][0] for a, b in zip(perm, perm[1:])]
+        cost += 0.3 * sum(1 for p, q in zip(dx, dx[1:]) if p * q < 0)
+        key = (round(cost, 9), [d["box"] for d in perm])
+        if key[0] < best_cost - 1e-9:
+            best, best_cost = list(perm), key[0]
+    return list(best)
+
+
+# --- camera path -------------------------------------------------------------------------
+def _fit_duration(start: View, end: View, ease: str, dur_s: float, asset: Asset, aspect: float, mode: str,
+                  tp: TourParams, fps: int) -> float:
+    """Stretch a segment until its peak pan speed and zoom rate are within limits."""
+    for _ in range(6):
+        n = max(2, round(dur_s * fps) + 1)
+        keys = [CameraKey(f=0, cx=start[0], cy=start[1], w=start[2], ease="linear"),
+                CameraKey(f=n - 1, cx=end[0], cy=end[1], w=end[2], ease=ease)]
+        cam = camera_frames(keys, n, float(asset.width), float(asset.height), aspect, mode, tp.rho)
+        st = motion_stats(cam, fps)
+        factor = max(st["pan"] / tp.max_pan_speed, st["zoom"] / tp.max_zoom_rate)
+        if factor <= 1.0:
+            return dur_s
+        dur_s *= factor * 1.03
+    return dur_s
+
+
+def build_camera(asset: Asset, details: list[dict], full: View, aspect: float, mode: str, tp: TourParams,
+                 fps: int, duration_override: float | None = None) -> tuple[list[CameraKey], int]:
+    def wide(v: View) -> View:
+        return (v[0], v[1], v[2] * (1 + tp.drift))
+
+    segments: list[tuple[View, str, float]] = []  # (target, ease, seconds)
+    start = wide(details[0]["view"])
+    if tp.establishing_s > 0:
+        start = full
+        segments.append((full, "linear", tp.establishing_s))
+        segments.append((wide(details[0]["view"]), "vwn", vwn_length(full, wide(details[0]["view"]), tp.rho) / tp.move_rate))
+    for i, d in enumerate(details):
+        if i > 0:
+            prev = details[i - 1]["view"]
+            segments.append((wide(d["view"]), "vwn", max(1.2, vwn_length(prev, wide(d["view"]), tp.rho) / tp.move_rate)))
+        segments.append((d["view"], "linear", tp.dwell_s))
+    last = details[-1]["view"]
+    segments.append((full, "vwn", max(tp.reveal_s, vwn_length(last, full, tp.rho) / tp.move_rate)))
+    segments.append(((full[0], full[1], full[2] * 0.985), "linear", tp.end_hold_s))
+
+    fitted = []
+    cur = start
+    for target, ease, dur in segments:
+        fitted.append((target, ease, _fit_duration(cur, target, ease, dur, asset, aspect, mode, tp, fps)))
+        cur = target
+    if duration_override:
+        total = sum(d for _, _, d in fitted)
+        scale = duration_override / total
+        if scale < 1:  # never speed past the limits: only allow slowing down
+            scale = 1.0
+        fitted = [(t, e, d * scale) for t, e, d in fitted]
+
+    keys = [CameraKey(f=0, cx=start[0], cy=start[1], w=start[2], ease="linear")]
+    f = 0
+    for target, ease, dur in fitted:
+        f += max(1, round(dur * fps))
+        keys.append(CameraKey(f=f, cx=round(target[0], 3), cy=round(target[1], 3), w=round(target[2], 3), ease=ease))
+    return keys, f + 1
+
+
+# --- photo choice + plan ---------------------------------------------------------------------
+def _match(index: MediaIndex, names: list[str]) -> list[Asset]:
+    out = []
+    for n in names:
+        key = n.replace("\\", "/").lower()
+        hits = [a for a in index.assets if a.kind is MediaKind.image and
+                (a.path.replace("\\", "/").lower() == key or Path(a.path).name.lower() == key or a.id.startswith(key))]
+        if not hits:
+            raise ValueError(f"photo '{n}' not found in the media index")
+        out.append(hits[0])
+    return out
+
+
+def plan_detail_tour(ws: Workspace, style: StyleConfig, overrides: Overrides | None = None, *,
+                     photos: list[str] | None = None, progress=lambda m: None) -> EditPlan:
+    tp = style.tour
+    overrides = overrides or Overrides()
+    index = MediaIndex.model_validate(read_json(ws.assets_path))
+    out_w, out_h = style.output_size()
+    aspect = out_w / out_h
+    mode = "blurfill" if tp.reveal_mode == "blurfill" else "fill"
+    cache = ws.cache()
+
+    if photos:
+        chosen = _match(index, photos)
+    else:
+        pool = [a for a in index.assets if a.kind is MediaKind.image and a.verdict == "keep"
+                and not overrides.is_banned(a)]
+
+        def prerank(a: Asset) -> float:
+            m = cache.get(a.id, PHOTO_METRICS, PHOTO_METRICS_VERSION) or {}
+            return (a.width or 0) * (a.height or 0) / 1e6 + m.get("sharp_p90", 0) / 100
+
+        chosen = sorted(pool, key=lambda a: (-prerank(a), a.path))[: max(6, 3 * tp.max_photos)]
+    if not chosen:
+        raise ValueError("no usable photos: run `ssshots analyze` and check the contact sheet")
+
+    masters = {a.id: ensure_photo_master(cache, a, ws.input_dir / a.path) for a in chosen}
+    cands = roi_an.compute_candidates([(a, masters[a.id]) for a in chosen], cache, aspect,
+                                      use_florence=tp.use_florence, retention=tp.effective_retention, progress=progress)
+    tours: list[PhotoTour] = []
+    for a in chosen:
+        with Image.open(masters[a.id]) as im:
+            master_w = im.width
+        sel, rej = select_details(a, cands[a.id], master_w, out_w, aspect, tp, overrides.rois_for(a))
+        _write_rois(ws, a, sel, rej)
+        if len(sel) >= 2:
+            rank = sum(d.get("interest", 0) + d.get("aesthetic", 0) for d in sel) / len(sel)
+            tours.append(PhotoTour(a, sel, rej, rank))
+    if photos:
+        order = {a.id: i for i, a in enumerate(chosen)}
+        tours.sort(key=lambda t: order[t.asset.id])
+    else:
+        tours.sort(key=lambda t: (-t.rank, t.asset.path))
+    tours = tours[: (len(photos) if photos else tp.max_photos)]
+    if not tours:
+        raise ValueError("no photo has 2+ detail regions within the pixel budget; try higher-resolution photos, "
+                         "a lower output resolution, or --set tour.min_native_ratio=0.7")
+
+    items: list[VideoItem] = []
+    start = 0
+    xfade = round(tp.crossfade_s * style.fps)
+    for i, t in enumerate(tours):
+        full = full_view(t.asset, aspect, mode, t.details)
+        ordered = order_details(t.details, full, tp.rho)
+        item_id = f"tour-{i}"
+        keys, n = build_camera(t.asset, ordered, full, aspect, mode, tp, style.fps, overrides.duration.get(item_id))
+        labels = ", ".join(d.get("label") or d["source"].split("@")[0] for d in ordered)
+        if i > 0:
+            start -= xfade
+        items.append(VideoItem(
+            id=item_id, src=t.asset.id, kind="photo", start_f=start, dur_f=n, framing=mode, camera=keys,
+            transition_in=Transition(kind="xfade", dur_f=xfade) if i > 0 else Transition(),
+            reason=f"detail tour of {Path(t.asset.path).name}: {len(ordered)} details ({labels}); "
+                   f"max zoom {max(d['zoom'] for d in ordered):.1f}x; min source px per output px "
+                   f"{min(d['r_eff'] for d in ordered):.2f}",
+            scores={"rank": round(t.rank, 3), "min_r_eff": min(d["r_eff"] for d in ordered)},
+        ))
+        start += n
+    plan = EditPlan(meta=PlanMeta(stream=STREAM, input_dir=str(ws.input_dir), style_hash=style.hash(), seed=style.seed,
+                                  fps=style.fps, width=out_w, height=out_h,
+                                  models={"detector": vm.FLORENCE_ID if tp.use_florence else "none",
+                                          "clip": f"{vm.CLIP_ARCH}/{vm.CLIP_WEIGHTS}", "rois": f"v{roi_an.VERSION}"},
+                                  params={"rho": tp.rho, "min_native_ratio": tp.min_native_ratio}),
+                    video_track=items)
+    write_json(ws.stream_dir(STREAM) / "edit_plan.json", plan.model_dump(mode="json"))
+    return plan
+
+
+def _write_rois(ws: Workspace, a: Asset, sel: list[dict], rej: list[dict]) -> None:
+    rois = []
+    for c, verdict in [(c, "keep") for c in sel] + [(c, "reject") for c in rej[:30]]:
+        x0, y0, x1, y1 = (int(round(v)) for v in c["box"])
+        rois.append(ROI(asset_id=a.id, box=(max(0, x0), max(0, y0), x1, y1), label=c.get("label"),
+                        scores={k: c[k] for k in ("score", "detail", "saliency", "interest", "aesthetic", "r_eff", "zoom")
+                                if isinstance(c.get(k), (int, float))},
+                        max_safe_scale=c.get("zoom"), verdict=verdict,
+                        reasons=[] if verdict == "keep" else [c.get("reason", "")]).model_dump(mode="json"))
+    write_json(ws.index_dir / "rois" / f"{a.id}.json", rois)
