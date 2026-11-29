@@ -69,7 +69,9 @@ class PhotoFrameRenderer:
         tx = 0.5 * s - cxl * s + self.out_w / 2 - 0.5
         ty = 0.5 * s - cyl * s + self.out_h / 2 - 0.5
         mat = np.array([[s, 0.0, tx], [0.0, s, ty]], dtype=np.float64)
-        border = cv2.BORDER_REFLECT101 if self.mode == "fill" else cv2.BORDER_CONSTANT
+        # blurfill crops the warped photo to its exact rectangle anyway; REPLICATE (not black CONSTANT) keeps the
+        # bicubic kernel from pulling dark pixels into the outermost photo pixels (a faint dark fringe)
+        border = cv2.BORDER_REFLECT101 if self.mode == "fill" else cv2.BORDER_REPLICATE
         return cv2.warpAffine(img, mat, (self.out_w, self.out_h), flags=cv2.INTER_CUBIC, borderMode=border)
 
     def render(self, cx: float, cy: float, w: float) -> np.ndarray:

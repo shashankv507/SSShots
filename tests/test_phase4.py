@@ -204,3 +204,17 @@ def test_montage_end_to_end(analyzed, tmp_path):
     assert int(s["nb_frames"]) == plan.duration_f and s["height"] == 180
     log = (ws.out_dir / "logs" / "smart_montage.jsonl").read_text(encoding="utf-8")
     assert '"verdict":"select"' in log.replace(" ", "")
+
+
+def test_dissolve_pre_roll_stays_inside_the_approved_window():
+    """Regression: a dissolve pulled 0.4 s before the clip's approved window (e.g. the trimmed record-start)."""
+    fps = 30
+    # plenty of room before t0: pre-roll taken just before it
+    assert sm.clip_source_start(5.0, 2.0, 9.0, 90 + 12, 12, fps) == pytest.approx(4.6)
+    # t0 at the window start: shift later instead of reading rejected footage before win0
+    assert sm.clip_source_start(2.0, 2.0, 9.0, 90 + 12, 12, fps) == pytest.approx(2.0)
+    # never past the window end either
+    s = sm.clip_source_start(6.0, 2.0, 9.0, 90 + 12, 12, fps)
+    assert s + (90 + 12) / fps <= 9.0 + 1e-6
+    # window too short for shot + dissolve: None (the planner then cuts instead)
+    assert sm.clip_source_start(2.0, 2.0, 5.2, 90 + 12, 12, fps) is None

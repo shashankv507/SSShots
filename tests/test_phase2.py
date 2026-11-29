@@ -6,6 +6,7 @@ import math
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from ssshots.analyzers.photo_quality import evaluate_photos
@@ -205,3 +206,49 @@ def test_eval_loop(analyzed, tmp_path):
     assert key == "quality.jitter_max" and values == [0.008, 0.029, 0.05]
     results = ev.sweep(ws, load_style(), labels, key, values)
     assert results[0][1].false_rejects == 1 and results[-1][1].false_rejects == 0
+
+
+# --- hardening (independent review, 2026-11-29) --------------------------------------------------
+def _motion(dx: np.ndarray, ok: float = 1.0) -> np.ndarray:
+    from ssshots.analyzers.video_quality import COLS, C as COL
+
+    m = np.zeros((len(dx), len(COLS)), np.float32)
+    m[:, COL["dx"]] = dx
+    m[:, COL["motion_ok"]] = ok
+    m[:, COL["sharp"]] = 300.0
+    m[:, COL["luma"]] = 120.0
+    m[:, COL["edges"]] = 0.05
+    return m
+
+
+@pytest.mark.parametrize("speed", [0.04, 0.1, 0.2, 0.5])
+def test_smooth_pan_has_no_jitter_at_shot_edges(speed):
+    """Regression: position smoothing with edge padding made a smooth 0.1-0.2 diag/s pan read 2.5-5x over
+    the shake limit in its first and last half second (over-trimming, false too_shaky)."""
+    from ssshots.analyzers.video_quality import motion_tracks
+
+    j = motion_tracks(_motion(np.full(90, speed / 15)), 15, QualityParams().jitter_sigma_s)["jitter"]
+    assert j.max() < QualityParams().jitter_max / 10
+
+
+def test_shake_is_measured_the_same_with_or_without_a_pan():
+    from ssshots.analyzers.video_quality import motion_tracks
+
+    o = (np.random.default_rng(1).random(90) - 0.5) * 0.024
+    shake = np.diff(np.r_[0, o])
+    still = motion_tracks(_motion(shake), 15, 0.5)["jitter"]
+    panning = motion_tracks(_motion(shake + 0.2 / 15), 15, 0.5)["jitter"]
+    assert np.allclose(still, panning, atol=1e-9) and np.sqrt((still**2).mean()) > 0.005
+
+
+def test_untrackable_footage_is_not_scored_perfectly_steady():
+    from ssshots.analyzers.video_quality import evaluate_video
+    from ssshots.core.timebase import ProxyMap
+
+    q = QualityParams()
+    tracked = evaluate_video("a" * 32, _motion(np.zeros(90), ok=1.0), ProxyMap(proxy_fps="15"), q)
+    untracked = evaluate_video("a" * 32, _motion(np.zeros(90), ok=0.0), ProxyMap(proxy_fps="15"), q)
+    assert tracked["windows"][0]["scores"]["steady"] == 1.0
+    w = untracked["windows"][0]
+    assert w["scores"]["steady"] == 0.5 and w["scores"]["low_tracking"] == 1.0 and w["verdict"] == "keep"
+    assert untracked["summary"]["low_tracking_windows"] == len(untracked["windows"])

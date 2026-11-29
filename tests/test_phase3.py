@@ -273,3 +273,16 @@ def test_detected_person_with_average_scores_makes_the_tour():
 @pytest.mark.parametrize("w, h, expected", [(6000, 4000, "fill"), (4000, 3000, "fill"), (4000, 6000, "blurfill")])
 def test_auto_reveal_mode(w, h, expected):
     assert dt._reveal_mode(_asset(w, h), 16 / 9, TourParams()) == expected
+
+
+def test_blurfill_has_no_dark_fringe_at_photo_edges(tmp_path):
+    """Regression: black BORDER_CONSTANT let the bicubic kernel darken the outermost photo pixels."""
+    from PIL import Image
+
+    p = tmp_path / "white.jpg"
+    Image.new("RGB", (1600, 1200), (255, 255, 255)).save(p, quality=95)
+    r = PhotoFrameRenderer(p, 1600, 1200, 640, 360, "blurfill")
+    frame = r.render(800, 600, 1200 * 16 / 9)  # whole photo, pillarboxed
+    row = frame[180]
+    inside = np.flatnonzero(row.min(axis=1) > 200)  # columns showing the photo
+    assert inside.size and row[inside[0]].min() >= 245 and row[inside[-1]].min() >= 245

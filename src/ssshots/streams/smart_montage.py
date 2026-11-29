@@ -415,6 +415,14 @@ def plan_smart_montage(ws: Workspace, style: StyleConfig, overrides: Overrides |
         n = max(1, int(ends[i] - (ends[i - 1] if i else 0)))
         moment_change = i > 0 and c.moment != picked[i - 1].moment
         tr = Transition(kind="xfade", dur_f=xfade) if moment_change and xfade else Transition()
+        src_in = 0.0
+        if c.kind == "clip":
+            # the dissolve needs `xfade` frames of pre-roll; take them from inside the approved window
+            src_in = clip_source_start(c.t0, c.win0, c.win1, n + tr.dur_f, tr.dur_f, fps)
+            if src_in is None:  # the window can't also hold the dissolve: cut instead of showing rejected footage
+                tr = Transition()
+                fallback = clip_source_start(c.t0, c.win0, c.win1, n, 0, fps)
+                src_in = c.t0 if fallback is None else fallback
         if tr.kind == "xfade":
             start -= tr.dur_f
             n += tr.dur_f  # keep the shot's visible length despite the overlap
@@ -436,7 +444,7 @@ def plan_smart_montage(ws: Workspace, style: StyleConfig, overrides: Overrides |
                 cam = [CameraKey(f=0, cx=round(sx, 1), cy=round(sy, 1), w=min(c.asset.width, c.asset.height * aspect))]
             jitter = c.scores.get("jitter", 0.0)
             items.append(VideoItem(id=f"m{i:03d}", src=c.asset.id, kind="clip", start_f=start, dur_f=n,
-                                   src_in_s=round(max(0.0, c.t0 - (tr.dur_f / fps if tr.kind == "xfade" else 0)), 3),
+                                   src_in_s=round(src_in, 3),
                                    framing=framing, camera=cam, transition_in=tr,
                                    stabilize=jitter > 0.6 * style.quality.jitter_max,
                                    reason=why, scores={"quality": c.quality, **{k: c.scores[k] for k in
@@ -474,6 +482,15 @@ def plan_smart_montage(ws: Workspace, style: StyleConfig, overrides: Overrides |
     write_json(ws.stream_dir(STREAM) / "edit_plan.json", plan.model_dump(mode="json"))
     _log(ws, picked, cands, offsets)
     return plan
+
+
+def clip_source_start(t0: float, win0: float, win1: float, n_frames: int, pre_frames: int, fps: int) -> float | None:
+    """Source start for a clip segment of `n_frames` that should show `t0` after `pre_frames` of pre-roll,
+    kept inside the approved window [win0, win1] (shifted if needed). None if the window is too short."""
+    need = n_frames / fps
+    if win1 - win0 + 1e-6 < need:
+        return None
+    return round(min(max(t0 - pre_frames / fps, win0), win1 - need), 4)
 
 
 def _audio_meta(ws: Workspace, a: Asset) -> dict:

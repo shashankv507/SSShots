@@ -116,12 +116,23 @@ def _rms(x: np.ndarray) -> float:
 
 
 def motion_tracks(m: np.ndarray, fps: float, sigma_s: float) -> dict[str, np.ndarray]:
+    """Split camera motion into the intended path and jitter (the residual).
+
+    The intended path is the integral of the *smoothed velocity*. Smoothing the position instead
+    (with edge padding) assumes the camera stops beyond the shot's ends, which bends a steady pan and
+    made a perfectly smooth 0.1-0.2 diagonal/s pan read 2.5-5x over the shake limit in its first and
+    last half second. Velocity padding assumes the motion continues, which is exact for a pan, while
+    frame-to-frame shake is still removed by the same Gaussian."""
     dx, dy = m[:, C["dx"]].astype(np.float64), m[:, C["dy"]].astype(np.float64)
     x, y = np.cumsum(dx), np.cumsum(dy)
     sigma = max(1.0, sigma_s * fps)
-    xs, ys = gaussian_filter1d(x, sigma, mode="nearest"), gaussian_filter1d(y, sigma, mode="nearest")
+    vx, vy = gaussian_filter1d(dx, sigma, mode="nearest"), gaussian_filter1d(dy, sigma, mode="nearest")
+    xs, ys = np.cumsum(vx), np.cumsum(vy)
+    # remove the constant offset between the two integrals (the raw first step vs its smoothed value)
+    xs += np.mean(x - xs)
+    ys += np.mean(y - ys)
     jitter = np.hypot(x - xs, y - ys)
-    speed = np.hypot(np.gradient(xs), np.gradient(ys)) * fps  # frame diagonals per second
+    speed = np.hypot(vx, vy) * fps  # frame diagonals per second
     return {"jitter": jitter, "speed": speed}
 
 
@@ -232,7 +243,13 @@ def evaluate_video(asset_id: str, m: np.ndarray, proxy_map: ProxyMap, q: Quality
             if b - a < wmin:
                 continue
             s = _window_stats(m, tracks, dark, a, b, clip_sharp)
-            s["steady"] = round(max(0.0, 1.0 - s["jitter"] / q.jitter_max), 3)
+            # share of frames whose camera motion could be measured: where the tracker had nothing to follow
+            # (fog, water, open sky), jitter reads 0 by default; that is "unknown", not "perfectly steady"
+            s["tracking"] = round(float(m[max(a, 1):b, C["motion_ok"]].mean()), 3)
+            steady = max(0.0, 1.0 - s["jitter"] / q.jitter_max)
+            if s["tracking"] < q.min_tracking:
+                steady, s["low_tracking"] = min(steady, 0.5), 1.0
+            s["steady"] = round(steady, 3)
             reasons = _reasons(s, q)
             windows.append(Window(asset_id=asset_id, t0=to_src(a), t1=to_src(b), scores=s,
                                   verdict="reject" if reasons else "keep", reasons=reasons))
@@ -254,5 +271,6 @@ def evaluate_video(asset_id: str, m: np.ndarray, proxy_map: ProxyMap, q: Quality
         "jitter_rms": round(_rms(tracks["jitter"][usable[0]:usable[1]]), 5),
         "clip_sharp": round(clip_sharp, 2),
         "motion_ok_frac": round(float(m[:, C["motion_ok"]].mean()), 3),
+        "low_tracking_windows": sum(1 for w in windows if w.scores.get("low_tracking")),
     }
     return result

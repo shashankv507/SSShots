@@ -362,17 +362,31 @@ async function viewDecisions() {
 // ---------- Outputs ------------------------------------------------------------------------------------------
 async function viewOutputs() {
   const out = await api(`/api/${state.slug}/outputs`);
+  const file = (stream, f) => `/api/${state.slug}/file?path=${encodeURIComponent(`${stream}/${f}`)}`;
   const blocks = await Promise.all(Object.entries(out).map(async ([stream, o]) => {
-    const vid = ["final.mp4", "preview.mp4"].find((f) => o.files.includes(f));
-    const rep = vid && o.files.includes(vid.replace(".mp4", "_report.txt")) ? await api(`/api/${state.slug}/file?path=${encodeURIComponent(`${stream}/${vid.replace(".mp4", "_report.txt")}`)}`) : "";
-    return `<div class="panel" style="margin-bottom:16px"><h1>${esc(stream.replace("_", " "))}</h1>
+    // both renders are shown (Final and the 540p Preview), each with its own staleness check and report
+    const vids = ["final.mp4", "preview.mp4"].filter((f) => o.files.includes(f));
+    const panes = await Promise.all(vids.map(async (vid, k) => {
+      const repName = vid.replace(".mp4", "_report.txt");
+      const rep = o.files.includes(repName) ? await api(file(stream, repName)) : "";
+      const stale = o.mtimes[vid] < (o.mtimes["edit_plan.json"] || 0);
+      return `<div class="pane" data-pane="${esc(vid)}" ${k ? "hidden" : ""}>
+        ${stale ? `<p class="badge running" role="alert">The plan changed after this video was rendered: render again to see the current plan.</p>` : ""}
+        <p class="muted small-note">rendered ${when(new Date(o.mtimes[vid] * 1000).toISOString())}</p>
+        <video class="player" controls preload="metadata" src="${file(stream, vid)}#t=0.5"></video>
+        ${rep ? `<h2>Render report</h2><pre class="report">${esc(rep)}</pre>` : ""}</div>`;
+    }));
+    const tabs = vids.length > 1 ? `<div class="seg" role="tablist" aria-label="Render">${vids.map((v, k) =>
+      `<label><input type="radio" name="vid-${esc(stream)}" value="${esc(v)}" ${k ? "" : "checked"}><span>${v === "final.mp4" ? "Final" : "Preview 540p"}</span></label>`).join("")}</div>` : "";
+    return `<div class="panel output" style="margin-bottom:16px"><div class="row"><h1 style="margin:0">${esc(stream.replace("_", " "))}</h1>${tabs}</div>
       ${o.plan ? `<p class="muted">${o.plan.items} shots · ${o.plan.audio_items} sound item(s) · ${o.plan.seconds} s · ${esc(o.plan.size)}</p>` : ""}
-      ${vid && o.mtimes[vid] < (o.mtimes["edit_plan.json"] || 0) ? `<p class="badge running" role="alert">The plan changed after this video was rendered: render again to see the current plan.</p>` : ""}
-      ${vid ? `<video class="player" controls preload="metadata" src="/api/${state.slug}/file?path=${encodeURIComponent(`${stream}/${vid}`)}#t=0.5"></video>` : `<p class="muted">Not rendered yet.</p>`}
-      <div class="row" style="margin:8px 0">${o.files.map((f) => `<a href="/api/${state.slug}/file?path=${encodeURIComponent(`${stream}/${f}`)}" target="_blank" rel="noopener">${esc(f)}</a>`).join(" · ")}</div>
-      ${rep ? `<h2>Render report</h2><pre class="report">${esc(rep)}</pre>` : ""}</div>`;
+      ${panes.join("") || `<p class="muted">Not rendered yet.</p>`}
+      <div class="row" style="margin:8px 0">${o.files.map((f) => `<a href="${file(stream, f)}" target="_blank" rel="noopener">${esc(f)}</a>`).join(" · ")}</div></div>`;
   }));
   main.innerHTML = `<h1>Outputs</h1>${blocks.join("") || `<div class="empty">No plans or renders yet.</div>`}`;
+  main.querySelectorAll(".output").forEach((box) => box.querySelectorAll('.seg input').forEach((r) => r.addEventListener("change", () => {
+    box.querySelectorAll(".pane").forEach((p) => { p.hidden = p.dataset.pane !== r.value; p.querySelector("video")?.pause(); });
+  })));
 }
 
 // ---------- Status -------------------------------------------------------------------------------------------

@@ -33,6 +33,7 @@ class QualityParams(_Strict):
     # videos
     jitter_max: float = 0.008  # residual RMS, fraction of frame diagonal
     jitter_sigma_s: float = 0.5  # smoothing that separates intended motion from jitter
+    min_tracking: float = 0.5  # below this share of trackable frames, steadiness is unknown: scored neutral (0.5)
     sharpness_rel_min: float = 0.45  # vs clip median
     video_sharpness_min: float = 25.0  # absolute floor, Laplacian variance on the 960 px proxy
     dark_luma_max: float = 22.0

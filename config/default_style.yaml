@@ -23,6 +23,7 @@ quality:                  # Phase 2 filters; tune with `ssshots eval quality`
   # videos
   jitter_max: 0.008             # residual camera jitter, fraction of frame diagonal
   jitter_sigma_s: 0.5           # smoothing that separates intended pans from shake
+  min_tracking: 0.5             # share of frames the motion tracker must follow; below it steadiness counts as unknown
   sharpness_rel_min: 0.45       # frame sharpness relative to the clip median
   video_sharpness_min: 25.0     # absolute floor on the 960 px proxy
   dark_luma_max: 22.0

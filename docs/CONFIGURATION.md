@@ -56,6 +56,7 @@ Tune against your own labels with `ssshots eval quality --sweep`.
 | `dup_max_seconds` | `10.0` | Max time between burst photos. | Slow bursts. |
 | `jitter_max` | `0.008` | Max camera shake (residual motion, fraction of the frame diagonal) before `too_shaky`. Intentional pans are not counted. | Labels say shaky clips are kept or fine clips rejected. |
 | `jitter_sigma_s` | `0.5` | Smoothing that separates intended camera motion from shake. Larger treats slower wobble as shake too. | Rarely. |
+| `min_tracking` | `0.5` | Share of a window's frames the camera-motion tracker must follow. Below it (fog, water, open sky) steadiness is unknown, so the window scores neutral (0.5) instead of "perfectly steady", and is marked `low_tracking`. | Rarely. |
 | `sharpness_rel_min` | `0.45` | A video window blurrier than this fraction of its clip's median is `blurry` (catches focus hunting, motion blur). | Labels. |
 | `video_sharpness_min` | `25.0` | Absolute sharpness floor for video (catches clips that are blurry throughout). | Labels. |
 | `dark_luma_max` | `22.0` | Frames darker than this (0–255) count as dark. | Night footage. |
