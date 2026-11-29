@@ -77,7 +77,7 @@ SSShots/
 │   │   ├── timebase.py          # rational time, frames↔seconds, proxy↔source mapping
 │   │   ├── decisions.py         # decisions.jsonl writer (asset, stage, verdict, reason, metrics)
 │   │   ├── models.py            # GPU model manager (one model at a time, VRAM logging)
-│   │   └── ffmpeg.py            # subprocess wrapper, -filter_complex_script, progress, errors
+│   │   └── ffmpeg.py            # subprocess wrapper, filter graphs from file, errors
 │   ├── ingest/                  # Phase 2
 │   ├── analyzers/               # Phases 2–5
 │   ├── streams/                 # detail_tour.py, smart_montage.py
@@ -163,7 +163,7 @@ SSShots/
 | 4.6 | Pacing | Presets `calm/medium/energetic` give a mean shot length (e.g. 3.5/2.6/1.8 s) and clip-length clamps of 1.5–4.5 s. Photos get 2.5–3.5 s with a subtle **3–6% drift** using the Phase 3 camera engine, aimed towards the most salient region. |
 | 4.7 | Framing | Portrait source into 16:9: `blurfill` (default) or `smartcrop`. Landscape into 9:16: `smartcrop`, following a saliency or face centroid smoothed with a 1 s Gaussian so the crop never jerks. Never stretch; only add bars if `framing: letterbox` is set explicitly. |
 | 4.8 | Segment renderer | `renderers/segments.py`: per clip, run ffmpeg from the **original** with accurate seek (`-ss` after `-i` for short windows, or before `-i` with keyframe snapping verified). HDR chain: `zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p` (libplacebo when available). Then `fps=30` CFR → framing → optional two-pass `vidstab` for borderline-jitter windows → **intermediate spec**: output resolution, 30 fps, yuv420p, bt709, silent, `h264_nvenc -cq 16 -g 15`. |
-| 4.9 | Assembly | `renderers/assemble.py`: build one `-filter_complex_script` with `concat` for hard cuts and `xfade` (0.3–0.5 s) where the plan asks for a dissolve (moment changes). Output a silent master video. |
+| 4.9 | Assembly | `renderers/assemble.py`: build one filter-graph file (`-/filter_complex`) with `concat` for hard cuts and `xfade` (0.3–0.5 s) where the plan asks for a dissolve (moment changes). Output a silent master video. |
 | 4.10 | Planner + CLI | `streams/smart_montage.py`; `ssshots plan --stream smart_montage`; `ssshots preview`/`render`; `render_report.txt` generated from `decisions.jsonl`, listing every selected item and why, plus the top rejected candidates and why they lost. |
 | 4.11 | Tests | Snapshot plan determinism; chronology invariant; duration within ±5% of target; no item violates the framing rules (render metadata check: output dims constant, no padding unless `letterbox`). |
 
@@ -202,7 +202,7 @@ SSShots/
 ## Cross-cutting practices
 - **Determinism:** fixed seeds; model names and versions recorded in `meta`; no wall-clock time inside plans; a plan diff is human-readable.
 - **VRAM discipline:** exactly one model resident at a time; the peak is logged per pass; the run fails fast with a clear message if the projected peak exceeds 3.5 GB.
-- **Windows:** `pathlib` everywhere; always pass `-filter_complex_script`; quote paths; UTF-8 for subprocess I/O; test Unicode and space-containing filenames.
+- **Windows:** `pathlib` everywhere; always pass filter graphs from a file (`-/filter_complex <file>`; FFmpeg 9 removed `-filter_complex_script`); set colour tags with the `setparams` filter (FFmpeg 9 ignores output `-color_*` flags); quote paths; UTF-8 for subprocess I/O; test Unicode and space-containing filenames.
 - **Performance targets (30-file sample):** ingest + CPU analysis < 3 min; GPU passes < 2 min total; 540p preview < 30 s; 1080p 90 s montage < 3 min.
 - **Definition of done per phase:** gate criteria met, `pytest` green, `decisions.jsonl` covers every new verdict, `default_style.yaml` documents new parameters.
 - **ADRs to record** (via `/new-adr`): renderer choice; cache keying; overrides layer; single-pass audio mix; Whisper and LLM deferral.

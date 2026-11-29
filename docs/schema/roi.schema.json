@@ -1,0 +1,84 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "asset_id": {
+      "title": "Asset Id",
+      "type": "string"
+    },
+    "box": {
+      "maxItems": 4,
+      "minItems": 4,
+      "prefixItems": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "integer"
+        }
+      ],
+      "title": "Box",
+      "type": "array"
+    },
+    "label": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Label"
+    },
+    "scores": {
+      "additionalProperties": {
+        "type": "number"
+      },
+      "default": {},
+      "title": "Scores",
+      "type": "object"
+    },
+    "max_safe_scale": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Max Safe Scale"
+    },
+    "verdict": {
+      "default": "keep",
+      "enum": [
+        "keep",
+        "reject"
+      ],
+      "title": "Verdict",
+      "type": "string"
+    },
+    "reasons": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Reasons",
+      "type": "array"
+    }
+  },
+  "required": [
+    "asset_id",
+    "box"
+  ],
+  "title": "ROI",
+  "type": "object"
+}

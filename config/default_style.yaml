@@ -1,0 +1,53 @@
+# Default style for all Idea Streams. Override per run with --style my_style.yaml
+# or individual keys with --set tour.n_details=4.
+
+aspect: "16:9"            # "16:9" | "9:16"
+resolution: 1080p         # 540p | 1080p | 4k
+fps: 30
+target_duration_s: 75
+pacing: medium            # calm | medium | energetic
+audio_mode: mixed         # sync | music | mixed
+framing: blurfill         # how mismatched-aspect clips fit: blurfill | smartcrop | letterbox
+music: null               # path to a music track
+trip_timezone: null       # e.g. "Asia/Kolkata"; used when photos carry no EXIF offset
+seed: 0
+
+quality:                  # Phase 2 filters; tune with `ssshots eval quality`
+  min_photo_px: 1000000
+  photo_sharpness_min: 60.0
+  dup_phash_max_distance: 6
+  dup_max_seconds: 10.0
+  jitter_max: 0.008       # residual camera jitter, fraction of frame diagonal
+  sharpness_rel_min: 0.45 # frame sharpness relative to the clip median
+  dark_luma_max: 22.0
+  trim_min_s: 0.3
+  trim_max_s: 1.2
+  window_min_s: 1.5
+  window_max_s: 5.0
+  window_step_s: 0.5
+
+tour:                     # Zoom & Pan Detail Tour
+  n_details: 3
+  min_native_ratio: 0.8   # crop must have >= 80% of output pixels (no visible upscaling)
+  max_iou: 0.25
+  dwell_s: 2.5
+  reveal_s: 3.5
+  max_pan_speed: 0.15     # screen widths per second
+  reveal_mode: crop       # crop | blurfill
+  establishing_s: 0.0
+
+montage:                  # Smart Mixed Montage
+  max_photo_ratio: 0.35
+  photo_duration_s: 3.0
+  photo_drift: 0.04
+  mmr_lambda: 0.7
+  moment_gap_min: 20
+  moment_gps_m: 500
+
+audio:
+  target_lufs: -14.0
+  true_peak_db: -1.0
+  min_fade_ms: 30
+  jl_cut_s: 0.5
+  duck_speech_db: -10.0
+  duck_ambience_db: -6.0

@@ -1,0 +1,118 @@
+"""Style configuration: `config/default_style.yaml`, merged with a user style file and CLI overrides."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field
+
+from .cache import params_hash
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_STYLE = PROJECT_ROOT / "config" / "default_style.yaml"
+
+RESOLUTIONS = {"540p": 540, "1080p": 1080, "4k": 2160}
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class QualityParams(_Strict):
+    """Thresholds for Phase 2 quality filtering (tuned at gate G1)."""
+
+    min_photo_px: int = 1_000_000
+    photo_sharpness_min: float = 60.0
+    dup_phash_max_distance: int = 6
+    dup_max_seconds: float = 10.0
+    jitter_max: float = 0.008  # residual RMS, fraction of frame diagonal
+    sharpness_rel_min: float = 0.45  # vs clip median
+    dark_luma_max: float = 22.0
+    trim_min_s: float = 0.3
+    trim_max_s: float = 1.2
+    window_min_s: float = 1.5
+    window_max_s: float = 5.0
+    window_step_s: float = 0.5
+
+
+class TourParams(_Strict):
+    n_details: int = Field(3, ge=2, le=5)
+    min_native_ratio: float = 0.8
+    max_iou: float = 0.25
+    dwell_s: float = 2.5
+    reveal_s: float = 3.5
+    max_pan_speed: float = 0.15  # screen widths per second
+    reveal_mode: Literal["crop", "blurfill"] = "crop"
+    establishing_s: float = 0.0
+
+
+class MontageParams(_Strict):
+    max_photo_ratio: float = 0.35
+    photo_duration_s: float = 3.0
+    photo_drift: float = 0.04
+    mmr_lambda: float = 0.7
+    moment_gap_min: float = 20.0
+    moment_gps_m: float = 500.0
+
+
+class AudioParams(_Strict):
+    target_lufs: float = -14.0
+    true_peak_db: float = -1.0
+    min_fade_ms: int = 30
+    jl_cut_s: float = 0.5
+    duck_speech_db: float = -10.0
+    duck_ambience_db: float = -6.0
+
+
+class StyleConfig(_Strict):
+    aspect: Literal["16:9", "9:16"] = "16:9"
+    resolution: Literal["540p", "1080p", "4k"] = "1080p"
+    fps: int = 30
+    target_duration_s: float = 75.0
+    pacing: Literal["calm", "medium", "energetic"] = "medium"
+    audio_mode: Literal["sync", "music", "mixed"] = "mixed"
+    framing: Literal["blurfill", "smartcrop", "letterbox"] = "blurfill"
+    music: Path | None = None
+    trip_timezone: str | None = None  # IANA name, used when EXIF has no offset
+    seed: int = 0
+    quality: QualityParams = QualityParams()
+    tour: TourParams = TourParams()
+    montage: MontageParams = MontageParams()
+    audio: AudioParams = AudioParams()
+
+    def output_size(self, resolution: str | None = None) -> tuple[int, int]:
+        """(width, height), both even."""
+        short = RESOLUTIONS[resolution or self.resolution]
+        long = int(round(short * 16 / 9 / 2)) * 2
+        return (long, short) if self.aspect == "16:9" else (short, long)
+
+    def hash(self) -> str:
+        return params_hash(self)
+
+
+def _deep_merge(base: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]:
+    out = dict(base)
+    for k, v in extra.items():
+        out[k] = _deep_merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def _set_dotted(d: dict[str, Any], dotted: str, value: Any) -> None:
+    keys = dotted.split(".")
+    for k in keys[:-1]:
+        d = d.setdefault(k, {})
+    d[keys[-1]] = value
+
+
+def load_style(path: Path | None = None, overrides: dict[str, Any] | None = None) -> StyleConfig:
+    """Default style <- user style file <- dotted CLI overrides such as {'tour.n_details': 4}."""
+    data: dict[str, Any] = {}
+    if DEFAULT_STYLE.exists():
+        data = yaml.safe_load(DEFAULT_STYLE.read_text(encoding="utf-8")) or {}
+    if path is not None:
+        data = _deep_merge(data, yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {})
+    for key, value in (overrides or {}).items():
+        _set_dotted(data, key, value)
+    return StyleConfig.model_validate(data)

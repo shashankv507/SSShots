@@ -19,4 +19,4 @@ uv run pytest
 ```
 
 ## Status
-Phase 0 (environment) complete. Next: Phase 1 foundations.
+Phases 0–1 complete (environment, foundations, incremental `ssshots scan`). Next: Phase 2 ingest + quality filter.

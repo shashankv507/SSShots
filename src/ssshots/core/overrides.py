@@ -1,0 +1,114 @@
+"""Human-owned edits, kept separate from the generated (disposable) plan.
+
+Example `overrides.yaml`:
+
+    ban: ["*IMG_0042*", "3fa9c1"]          # path globs or asset-id prefixes (>= 6 chars)
+    pin: ["3fa9c1@12.5-16.0", "b77e02"]     # force-include a clip window, or a whole photo
+    roi:
+      9d02ee: [[1200, 800, 2400, 1475]]     # exact detail boxes for a photo
+    duration:
+      tour-0: 4.0                           # seconds, by plan item id
+    order: ["b77e02", "3fa9c1"]            # optional explicit ordering of asset ids
+
+Planners apply overrides last and record `reason: override:<kind>`.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import re
+from pathlib import Path
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from .schema import Asset, Box, _check_box
+
+_PIN_RE = re.compile(r"^(?P<id>[0-9a-f]{6,32})(?:@(?P<t0>\d+(?:\.\d+)?)-(?P<t1>\d+(?:\.\d+)?))?$")
+_ID_RE = re.compile(r"^[0-9a-f]{6,32}$")
+
+
+class Pin(BaseModel):
+    id_prefix: str
+    t0: float | None = None
+    t1: float | None = None
+
+
+def _match_id(prefix: str, asset_id: str) -> bool:
+    return asset_id.startswith(prefix)
+
+
+class Overrides(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ban: list[str] = []
+    pin: list[str] = []
+    roi: dict[str, list[Box]] = {}
+    duration: dict[str, float] = {}
+    order: list[str] = []
+
+    @field_validator("pin")
+    @classmethod
+    def _pins_parse(cls, v: list[str]) -> list[str]:
+        for s in v:
+            m = _PIN_RE.match(s)
+            if not m:
+                raise ValueError(f"bad pin '{s}': use '<id-prefix>' or '<id-prefix>@<t0>-<t1>'")
+            if m["t0"] and float(m["t1"]) <= float(m["t0"]):
+                raise ValueError(f"bad pin '{s}': t1 must be > t0")
+        return v
+
+    @field_validator("roi")
+    @classmethod
+    def _rois_ok(cls, v: dict[str, list[Box]]) -> dict[str, list[Box]]:
+        for key, boxes in v.items():
+            if not _ID_RE.match(key):
+                raise ValueError(f"roi key '{key}' must be an asset-id prefix (>= 6 hex chars)")
+            for b in boxes:
+                _check_box(b)
+        return v
+
+    @field_validator("duration")
+    @classmethod
+    def _durations_positive(cls, v: dict[str, float]) -> dict[str, float]:
+        bad = [k for k, d in v.items() if d <= 0]
+        if bad:
+            raise ValueError(f"durations must be > 0: {bad}")
+        return v
+
+    # Queries ---------------------------------------------------------------
+    def is_banned(self, asset: Asset) -> str | None:
+        """Return the matching ban rule, or None."""
+        for rule in self.ban:
+            if _ID_RE.match(rule) and _match_id(rule, asset.id):
+                return rule
+            if fnmatch.fnmatch(asset.path.replace("\\", "/").lower(), rule.replace("\\", "/").lower()):
+                return rule
+        return None
+
+    def pins(self) -> list[Pin]:
+        out = []
+        for s in self.pin:
+            m = _PIN_RE.match(s)
+            assert m  # validated
+            out.append(Pin(id_prefix=m["id"], t0=float(m["t0"]) if m["t0"] else None,
+                           t1=float(m["t1"]) if m["t1"] else None))
+        return out
+
+    def pins_for(self, asset: Asset) -> list[Pin]:
+        return [p for p in self.pins() if _match_id(p.id_prefix, asset.id)]
+
+    def rois_for(self, asset: Asset) -> list[Box] | None:
+        for prefix, boxes in self.roi.items():
+            if _match_id(prefix, asset.id):
+                return boxes
+        return None
+
+
+def load_overrides(path: Path | None) -> Overrides:
+    """Parse with YAML's BaseLoader (every scalar stays a string) so unquoted id prefixes such as
+    `012345` or `1e5a00` are not turned into numbers; pydantic coerces box/duration values."""
+    if path is None or not Path(path).exists():
+        return Overrides()
+    data = yaml.load(Path(path).read_text(encoding="utf-8"), Loader=yaml.BaseLoader) or {}
+    return Overrides.model_validate(data)

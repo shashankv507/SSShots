@@ -1,0 +1,72 @@
+"""Where everything lives for one input folder.
+
+    <project>/.cache/                  shared across inputs (content-addressed)
+        files.json                     path -> id registry
+        capabilities.json              doctor output
+        assets/<id[:2]>/<id>/...       analyzer results, proxies, masters
+    <project>/out/<slug>/              per input folder (human-facing)
+        media_index/assets.json
+        logs/<stage>.jsonl             decisions
+        overrides.yaml                 hand edits (created on demand)
+        <stream>/edit_plan.json, preview.mp4, final.mp4, render_report.txt
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+import xxhash
+
+from .cache import AnalyzerCache
+from .decisions import DecisionLog
+from .hashing import FileRegistry
+
+
+def input_slug(input_dir: Path) -> str:
+    resolved = str(input_dir.resolve()).lower()
+    name = re.sub(r"[^A-Za-z0-9_-]+", "-", input_dir.resolve().name).strip("-") or "input"
+    return f"{name[:40]}-{xxhash.xxh3_64_hexdigest(resolved.encode("utf-8"))[:6]}"
+
+
+@dataclass
+class Workspace:
+    project_dir: Path
+    input_dir: Path
+
+    def __post_init__(self) -> None:
+        self.project_dir = self.project_dir.resolve()
+        self.input_dir = self.input_dir.resolve()
+
+    @property
+    def cache_dir(self) -> Path:
+        return self.project_dir / ".cache"
+
+    @property
+    def out_dir(self) -> Path:
+        return self.project_dir / "out" / input_slug(self.input_dir)
+
+    @property
+    def index_dir(self) -> Path:
+        return self.out_dir / "media_index"
+
+    @property
+    def assets_path(self) -> Path:
+        return self.index_dir / "assets.json"
+
+    @property
+    def overrides_path(self) -> Path:
+        return self.out_dir / "overrides.yaml"
+
+    def stream_dir(self, stream: str) -> Path:
+        return self.out_dir / stream
+
+    def registry(self) -> FileRegistry:
+        return FileRegistry(self.cache_dir / "files.json")
+
+    def cache(self) -> AnalyzerCache:
+        return AnalyzerCache(self.cache_dir)
+
+    def decision_log(self, stage: str, *, append: bool = False) -> DecisionLog:
+        return DecisionLog(self.out_dir / "logs" / f"{stage}.jsonl", append=append)

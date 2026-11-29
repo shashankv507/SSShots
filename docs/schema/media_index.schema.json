@@ -1,0 +1,337 @@
+{
+  "$defs": {
+    "Asset": {
+      "additionalProperties": false,
+      "description": "One source file. Fields after `ext` are filled by Phase 2 ingest.",
+      "properties": {
+        "id": {
+          "maxLength": 32,
+          "minLength": 32,
+          "title": "Id",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/MediaKind"
+        },
+        "size": {
+          "minimum": 0,
+          "title": "Size",
+          "type": "integer"
+        },
+        "ext": {
+          "title": "Ext",
+          "type": "string"
+        },
+        "duplicate_paths": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Duplicate Paths",
+          "type": "array"
+        },
+        "width": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Width"
+        },
+        "height": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Height"
+        },
+        "rotation": {
+          "default": 0,
+          "title": "Rotation",
+          "type": "integer"
+        },
+        "duration_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration S"
+        },
+        "fps": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fps"
+        },
+        "is_vfr": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Is Vfr"
+        },
+        "hdr": {
+          "anyOf": [
+            {
+              "enum": [
+                "sdr",
+                "hlg",
+                "pq"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hdr"
+        },
+        "bit_depth": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bit Depth"
+        },
+        "has_audio": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Has Audio"
+        },
+        "time_utc": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Time Utc"
+        },
+        "time_source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Time Source"
+        },
+        "time_confidence": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Time Confidence"
+        },
+        "device_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Device Id"
+        },
+        "gps": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GPS"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "proxy_map": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProxyMap"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "verdict": {
+          "default": "keep",
+          "enum": [
+            "keep",
+            "reject"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        },
+        "reasons": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Reasons",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "path",
+        "kind",
+        "size",
+        "ext"
+      ],
+      "title": "Asset",
+      "type": "object"
+    },
+    "GPS": {
+      "additionalProperties": false,
+      "properties": {
+        "lat": {
+          "maximum": 90,
+          "minimum": -90,
+          "title": "Lat",
+          "type": "number"
+        },
+        "lon": {
+          "maximum": 180,
+          "minimum": -180,
+          "title": "Lon",
+          "type": "number"
+        },
+        "alt": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Alt"
+        }
+      },
+      "required": [
+        "lat",
+        "lon"
+      ],
+      "title": "GPS",
+      "type": "object"
+    },
+    "MediaKind": {
+      "enum": [
+        "image",
+        "video"
+      ],
+      "title": "MediaKind",
+      "type": "string"
+    },
+    "ProxyMap": {
+      "description": "Maps between proxy-file time and source time.\n\n`source_origin_s` is the source's first video PTS in seconds (often 0, but not always for\nphone/MKV files). Proxy time 0 corresponds to source time `source_origin_s`.",
+      "properties": {
+        "source_origin_s": {
+          "default": 0.0,
+          "title": "Source Origin S",
+          "type": "number"
+        },
+        "proxy_fps": {
+          "default": "15",
+          "description": "CFR rate of the analysis proxy, as a rational string",
+          "title": "Proxy Fps",
+          "type": "string"
+        }
+      },
+      "title": "ProxyMap",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "input_dir": {
+      "title": "Input Dir",
+      "type": "string"
+    },
+    "created": {
+      "format": "date-time",
+      "title": "Created",
+      "type": "string"
+    },
+    "assets": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Asset"
+      },
+      "title": "Assets",
+      "type": "array"
+    }
+  },
+  "required": [
+    "input_dir",
+    "created"
+  ],
+  "title": "MediaIndex",
+  "type": "object"
+}

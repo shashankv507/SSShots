@@ -1,0 +1,51 @@
+{
+  "additionalProperties": false,
+  "description": "A candidate sub-segment of a video, in source seconds.",
+  "properties": {
+    "asset_id": {
+      "title": "Asset Id",
+      "type": "string"
+    },
+    "t0": {
+      "minimum": 0,
+      "title": "T0",
+      "type": "number"
+    },
+    "t1": {
+      "title": "T1",
+      "type": "number"
+    },
+    "scores": {
+      "additionalProperties": {
+        "type": "number"
+      },
+      "default": {},
+      "title": "Scores",
+      "type": "object"
+    },
+    "verdict": {
+      "default": "keep",
+      "enum": [
+        "keep",
+        "reject"
+      ],
+      "title": "Verdict",
+      "type": "string"
+    },
+    "reasons": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Reasons",
+      "type": "array"
+    }
+  },
+  "required": [
+    "asset_id",
+    "t0",
+    "t1"
+  ],
+  "title": "Window",
+  "type": "object"
+}

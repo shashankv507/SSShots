@@ -1,0 +1,345 @@
+{
+  "$defs": {
+    "AudioItem": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "sync",
+            "music",
+            "sfx",
+            "ambience"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "src": {
+          "description": "asset id or path (music)",
+          "title": "Src",
+          "type": "string"
+        },
+        "start_f": {
+          "minimum": 0,
+          "title": "Start F",
+          "type": "integer"
+        },
+        "dur_f": {
+          "exclusiveMinimum": 0,
+          "title": "Dur F",
+          "type": "integer"
+        },
+        "src_in_s": {
+          "default": 0.0,
+          "minimum": 0,
+          "title": "Src In S",
+          "type": "number"
+        },
+        "gain_db": {
+          "default": 0.0,
+          "title": "Gain Db",
+          "type": "number"
+        },
+        "fade_in_f": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Fade In F",
+          "type": "integer"
+        },
+        "fade_out_f": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Fade Out F",
+          "type": "integer"
+        },
+        "gain_env": {
+          "default": [],
+          "description": "(timeline frame, dB) points",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Gain Env",
+          "type": "array"
+        },
+        "reason": {
+          "default": "",
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "src",
+        "start_f",
+        "dur_f"
+      ],
+      "title": "AudioItem",
+      "type": "object"
+    },
+    "CameraKey": {
+      "additionalProperties": false,
+      "description": "Camera state at timeline frame `f` (relative to the item start).\n\n`cx, cy` is the view centre and `w` the view width, in source pixels. The view height follows\nfrom the output aspect. `ease` describes the interpolation *into* this key.",
+      "properties": {
+        "f": {
+          "minimum": 0,
+          "title": "F",
+          "type": "integer"
+        },
+        "cx": {
+          "title": "Cx",
+          "type": "number"
+        },
+        "cy": {
+          "title": "Cy",
+          "type": "number"
+        },
+        "w": {
+          "exclusiveMinimum": 0,
+          "title": "W",
+          "type": "number"
+        },
+        "ease": {
+          "default": "smootherstep",
+          "enum": [
+            "linear",
+            "smootherstep",
+            "ease_out_expo",
+            "hold"
+          ],
+          "title": "Ease",
+          "type": "string"
+        }
+      },
+      "required": [
+        "f",
+        "cx",
+        "cy",
+        "w"
+      ],
+      "title": "CameraKey",
+      "type": "object"
+    },
+    "PlanMeta": {
+      "additionalProperties": false,
+      "properties": {
+        "stream": {
+          "title": "Stream",
+          "type": "string"
+        },
+        "input_dir": {
+          "title": "Input Dir",
+          "type": "string"
+        },
+        "style_hash": {
+          "title": "Style Hash",
+          "type": "string"
+        },
+        "index_version": {
+          "default": 1,
+          "title": "Index Version",
+          "type": "integer"
+        },
+        "seed": {
+          "default": 0,
+          "title": "Seed",
+          "type": "integer"
+        },
+        "fps": {
+          "exclusiveMinimum": 0,
+          "title": "Fps",
+          "type": "integer"
+        },
+        "width": {
+          "exclusiveMinimum": 0,
+          "title": "Width",
+          "type": "integer"
+        },
+        "height": {
+          "exclusiveMinimum": 0,
+          "title": "Height",
+          "type": "integer"
+        },
+        "models": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "model name -> version used for analysis",
+          "title": "Models",
+          "type": "object"
+        }
+      },
+      "required": [
+        "stream",
+        "input_dir",
+        "style_hash",
+        "fps",
+        "width",
+        "height"
+      ],
+      "title": "PlanMeta",
+      "type": "object"
+    },
+    "Transition": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "default": "cut",
+          "enum": [
+            "cut",
+            "xfade"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "dur_f": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Dur F",
+          "type": "integer"
+        }
+      },
+      "title": "Transition",
+      "type": "object"
+    },
+    "VideoItem": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "src": {
+          "description": "asset id",
+          "title": "Src",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "clip",
+            "photo"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "start_f": {
+          "description": "timeline position, plan frames",
+          "minimum": 0,
+          "title": "Start F",
+          "type": "integer"
+        },
+        "dur_f": {
+          "exclusiveMinimum": 0,
+          "title": "Dur F",
+          "type": "integer"
+        },
+        "src_in_s": {
+          "default": 0.0,
+          "description": "source seconds; clips only",
+          "minimum": 0,
+          "title": "Src In S",
+          "type": "number"
+        },
+        "framing": {
+          "default": "fill",
+          "enum": [
+            "fill",
+            "blurfill",
+            "smartcrop",
+            "letterbox"
+          ],
+          "title": "Framing",
+          "type": "string"
+        },
+        "camera": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/CameraKey"
+          },
+          "title": "Camera",
+          "type": "array"
+        },
+        "stabilize": {
+          "default": false,
+          "title": "Stabilize",
+          "type": "boolean"
+        },
+        "transition_in": {
+          "$ref": "#/$defs/Transition",
+          "default": {
+            "kind": "cut",
+            "dur_f": 0
+          }
+        },
+        "reason": {
+          "default": "",
+          "title": "Reason",
+          "type": "string"
+        },
+        "scores": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "default": {},
+          "title": "Scores",
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "src",
+        "kind",
+        "start_f",
+        "dur_f"
+      ],
+      "title": "VideoItem",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "meta": {
+      "$ref": "#/$defs/PlanMeta"
+    },
+    "video_track": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/VideoItem"
+      },
+      "title": "Video Track",
+      "type": "array"
+    },
+    "audio_tracks": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/AudioItem"
+      },
+      "title": "Audio Tracks",
+      "type": "array"
+    }
+  },
+  "required": [
+    "meta"
+  ],
+  "title": "EditPlan",
+  "type": "object"
+}
