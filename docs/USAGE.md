@@ -51,25 +51,44 @@ It's an optional layer: the pipeline stays fully automatic and the CLI keeps wor
 the CLI and write the same plans, renders and run records. The UI writes only `overrides.yaml` and `labels.yaml`,
 keeping your comments. If a file changed somewhere else, it never silently overwrites your hand edits for the same photo.
 
-The menu follows the work: **Library → Detail Tour / Montage → Videos**. Tools for tuning and checking the
-pipeline are under **⚙ Settings & diagnostics**. Each screen has one highlighted (blue) button: the usual next step.
+The UI opens on **Videos**: one card per video of the trip (a montage and a detail tour), each saying whether
+it's up to date. **Edit** opens the video's editor; **Library** holds the photos and clips. Tools for tuning and
+checking the pipeline are under **⚙ Settings & diagnostics**. Each screen has one highlighted (blue) button: the
+usual next step.
+
+Both editors share one layout:
+- **Header:** the way back to Videos, what the video is, and its status. **▶ Update preview** and **Export final**
+  are on the right.
+- **Middle:** the photo or the video.
+- **Right:** details of whatever you selected.
+- **Bottom:** the sequence (the tour's frames, or the montage's timeline).
+
+**Status** on cards and in editor headers:
+- **Your latest changes aren't in the video yet:** you edited something this video uses.
+- **Not previewed since the last change.**
+- **Preview up to date · not exported yet.**
+- **Exported · up to date.**
+
+Edits only count for the videos they affect. For example, tour frames don't mark the montage as changed, but
+excluding a file marks both.
 
 | Screen | What it shows / does |
 |---|---|
-| **Library** (home) | Every photo and clip with its verdict and reasons. Filter by Kept, Rejected, Photos, Clips, a reason, or name; sort by capture time. With no files checked yet, it offers **Check photos & clips** (the analysis). **Make a montage** plans one (with the first track in `music/`) and opens it; **Make a detail tour…** lets you click photos in the order to visit them, then opens them in Detail Tour. Click a file for the inspector: preview, quality curves against the limits, sound, metadata, every decision about it, and your choices: **Always include**, **Exclude**, and **Your verdict** (a label for tuning). |
-| **Detail Tour** | Frame the details of a photo by hand, with AI help; see [Detail Tour](#detail-tour). |
-| **Montage** | The montage as picture, clip-sound and music lanes over its video: always include, exclude, reorder, **▶ Update preview**. See [Montage timeline](#montage-timeline). |
-| **Videos** | Each video (preview and final), with **Edit** and **Export final video**; warns when you've changed a video since its file was made. |
+| **Videos** (home) | A card per video: player, length, status, **Edit**, the next step (**▶ Update preview** or **Export final**; both keep the settings the video was made with), **Compare versions**, and for the tour **Change photos**. A video not made yet offers **Make a montage** / **Choose photos…**. |
+| **Library** | Every photo and clip with its verdict and reasons. Filter by Kept, Rejected, Photos, Clips, a reason, or name; sort by capture time. With no files checked yet, it offers **Check photos & clips** (the analysis). **Make a montage** plans one (with the first track in `music/`) and opens it; **Make a detail tour…** lets you click photos in the order to visit them, then opens the tour editor. Click a file for the inspector: preview, quality curves against the limits, sound, metadata, every decision about it, and your choices: **Always include**, **Exclude**, and **Your verdict** (a label for tuning). |
+| **Detail tour editor** | Frame the details of a photo by hand, with AI help; see [Detail Tour](#detail-tour). |
+| **Montage editor** | The montage as picture, clip-sound and music lanes under its video: always include, exclude, reorder. See [Montage timeline](#montage-timeline). |
 | ⚙ **Settings** | Every setting by pipeline section, with live effect and profiles; see [Settings](#settings). |
 | ⚙ **Activity log** | Every run from the CLI or the UI: per-stage timings, files recomputed vs. cached, GPU models with peak memory, settings, log and errors. Buttons run any single step (check, plan, preview, render, evaluate labels) with extra `key=value` settings. |
 | ⚙ **Decision log** | Every keep/reject/select/skip decision from `logs/*.jsonl`, filterable by stage and verdict, searchable by file, reason or metric. |
 | ⚙ **Compare videos** | Two renders side by side; see [Montage timeline](#montage-timeline). |
+| ⚙ **Files & render reports** | Every output file of each video, and the render reports. |
 | ⚙ **System check** | Machine checks (`doctor`) on demand, the encoder in use, and all known folders. |
 | **Status** (top right) | What's running ("Making preview…"); click for the queue and live logs. One job runs at a time (one model on the GPU). A failed job shows its error. |
 
 ### Montage timeline
 
-The current plan of a stream, laid out under its latest render:
+Open it with **Edit** on the montage card. The plan is laid out under the latest video:
 
 - **Lanes:**
   - **Picture:** one block per shot, coloured by moment; a white fade marks a dissolve, ≋ marks stabilisation.
@@ -78,14 +97,14 @@ The current plan of a stream, laid out under its latest render:
   - **Ruler:** music beats are marked on the ruler.
 - **Navigation:** the red playhead follows the video. Click a shot to jump there and see why it was chosen, with
   its scores. Click an empty lane to seek.
-- **Editing:**
-  - **Pin this shot:** always include it; for a clip, this part of the clip.
-  - **Ban file:** never use it.
+- **Editing** (in the panel on the right, after clicking a shot):
+  - **Always include:** for a clip, this part of the clip.
+  - **Exclude file:** never use it in any video.
   - **Drag a shot** onto another to reorder. This writes `order:` in `overrides.yaml`: the files you moved take
     each other's places and everything else stays in time order. **Reset order** goes back to chronological order.
-- **Re-plan** reuses the settings the current plan was made with (music, length, profile), so only your edits
-  change. **Re-plan + Preview 540p** also renders a preview.
-- **Compare renders:** every render keeps the previous 3 per name in `out/<input>/<stream>/history/`, each with
+- **▶ Update preview** keeps the settings the montage was made with (music, length, profile; shown under
+  **Made with**), so only your edits change. **Export final** does the same at full quality.
+- **Compare versions:** every render keeps the previous 3 per name in `out/<input>/<stream>/history/`, each with
   the plan that made it.
   - Pick any two and play them in sync, with one seek bar and sound from either side.
   - The comparison lists the shots only in A, only in B, and those that moved.
@@ -123,8 +142,12 @@ Other conveniences:
 
 ### Detail Tour
 
-Open it from the menu, with **Make a detail tour** on a photo in the Library inspector, or by selecting several
-photos in the Library.
+Open it with **Edit** on the detail tour card, **Make a detail tour** on a photo in the Library inspector, or by
+selecting several photos in the Library (**Make a detail tour…**, or **Change photos** on the card).
+
+- **Frames in play order** run along the bottom like slides: each shows what the camera sees there, its number and
+  a sharpness dot (● sharp, ⚠ soft). Click one to edit it on the right (name, seconds, sharpness fix, earlier /
+  later, delete); drag to reorder. AI frames are dashed, with **✓ keep** / **✕**. The last card draws a new frame.
 
 - **Everything saves automatically** to the photo's `tour:` entry in `overrides.yaml`; the top right shows
   *Saving…* / *✓ Saved*. **↶ Undo** (or **Ctrl+Z**) steps back through your edits. If the photo's frames were also
@@ -140,19 +163,17 @@ photos in the Library.
 - **AI suggestions** are dashed on the photo. **✓** keeps one as your frame, **✕** removes it for good, **Keep all as
   mine** keeps them all. If a photo has none yet, **Get AI suggestions** runs the analysis (about 10–60 s, GPU).
   Tick **more AI ideas** to see extra candidates.
-- **Per frame:** an optional name (shown in reports) and how many seconds the camera rests there.
 - **Watch without rendering:** the yellow line is the camera path; the slider (or ▶) shows the real video frame at
   any moment under *What the camera sees*, and the tour length updates as you edit.
 - **Tour settings** (folded at the bottom of the panel):
   - **Which frames:** **Mine + AI** (default: your frames always stay, the AI adds more), **Only mine**, or
     **AI picks all**.
-  - **Order:** **My order** (the frame list; dragging or ↑ ↓ switches to it) or **Best order** (shortest, smoothest
+  - **Order:** **My order** (the frame strip; reordering switches to it) or **Best order** (shortest, smoothest
     camera path).
   - **Video shape:** landscape 16:9 or portrait 9:16.
-  - **Join with other photos into one tour:** the strip numbers the joined photos in order; making a video from
-    any of them tours all of them, joined with crossfades.
-- **▶ Make preview** makes a quick 540p video; **Export final** the full-quality one. Both say when they're ready,
-  with a link to **Videos**.
+- **Photos in this tour** (right panel): the tour's photos in play order, joined with crossfades. Click one to edit
+  its frames, ✕ leaves it out, **Add more photos…** / **Change photos…** goes to the Library.
+- **▶ Update preview** makes a quick 540p video; **Export final** the full-quality one. Both say when they're ready.
 
 ## Where things are
 

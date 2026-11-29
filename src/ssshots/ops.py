@@ -29,6 +29,17 @@ def _settings(style: StyleConfig, sets: dict | None, style_path: Path | None) ->
     return {"style_file": str(style_path) if style_path else None, "set": sets or {}, "style_hash": style.hash()}
 
 
+def overrides_digest(ov, stream: str) -> str:
+    """Fingerprint of the parts of overrides.yaml a stream's plan reads, so the UI can tell "your edits aren't in this
+    video yet" without being fooled by edits that only concern the other stream (the file is shared)."""
+    import hashlib
+    import json
+
+    keys = ("ban", "pin", "order", "duration") if stream == "smart_montage" else ("ban", "tour", "roi")
+    data = ov.model_dump(mode="json", include=set(keys))
+    return hashlib.sha1(json.dumps(data, sort_keys=True).encode()).hexdigest()[:16]
+
+
 def runs_dir(ws: Workspace) -> Path:
     return ws.out_dir / "runs"
 
@@ -73,7 +84,8 @@ def plan(ws: Workspace, stream: str, style: StyleConfig, *, photos: list[str] | 
         summary = {"stream": stream, "items": len(p.video_track), "audio_items": len(p.audio_tracks),
                    "seconds": round(p.duration_f / p.meta.fps, 2), "size": f"{p.meta.width}x{p.meta.height}",
                    "plan": str(ws.stream_dir(stream) / "edit_plan.json"),
-                   "reasons": [i.reason for i in p.video_track][:50]}
+                   "reasons": [i.reason for i in p.video_track][:50],
+                   "overrides_digest": overrides_digest(ov, stream)}
         rec.data["summary"] = summary
     return OpResult(p, rec.path, summary)
 

@@ -55,4 +55,4 @@ Still open:
 - Gate G1 needs your labels and some real phone clips, to validate the video half of the quality filter, clip
   sound and speech handling on real footage.
 - GPU video encoding waits on an NVIDIA driver update (CPU encoding is used meanwhile).
-- PLAN_002 (local UI): The local UI is built (`uv run ssshots ui`), organised as Library → Detail Tour / Montage → Videos: a quality-checked library with an inspector, the Detail Tour for hand-picked pan & zoom frames (autosave, undo), the montage timeline with always-include/exclude/reorder, and videos with export; Settings (live effect, profiles), activity and decision logs, render comparison and system checks sit under one menu.
+- PLAN_002 (local UI): The local UI is built (`uv run ssshots ui`), opening on your Videos (a card per video with its status and next step); one editor layout for the Detail Tour (hand-picked pan & zoom frames as a slide strip, autosave, undo) and the Montage (timeline with always-include/exclude/reorder); a quality-checked Library with an inspector; Settings (live effect, profiles), activity and decision logs, render comparison and system checks sit under one menu.

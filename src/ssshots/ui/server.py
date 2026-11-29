@@ -252,6 +252,59 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None) -> FastAPI:
             }
         return out
 
+    @app.get("/api/{slug}/videos")
+    def videos(slug: str) -> list[dict]:
+        """One card per video for the home screen: what it is, how long, and whether it's up to date."""
+        from ..ops import overrides_digest
+
+        ws = reg.get(slug)
+        idx = _index(ws)
+        by = idx.by_id() if idx else {}
+        ov = load_overrides(ws.overrides_path)
+        runs = list_runs(ws.out_dir / "runs", 300)
+        out = []
+        for s in STREAMS:
+            d = ws.stream_dir(s)
+            plan_path = d / "edit_plan.json"
+            card: dict[str, Any] = {"stream": s, "exists": plan_path.exists()}
+            if not plan_path.exists():
+                out.append(card)
+                continue
+            plan = read_json(plan_path)
+            pm = plan_path.stat().st_mtime
+            srcs = list(dict.fromkeys(i["src"] for i in plan["video_track"]))
+            renders = {n: (d / f"{n}.mp4").stat().st_mtime for n in ("final", "preview") if (d / f"{n}.mp4").exists()}
+            last = next((r for r in runs if r.get("command") == f"plan-{s}" and r.get("status") == "ok"), None)
+            digest = ((last or {}).get("summary") or {}).get("overrides_digest")
+            # plans from before fingerprints can't tell; file times would raise false alarms (the file is shared)
+            edits_pending = bool(digest) and digest != overrides_digest(ov, s)
+            newest = max(renders.values(), default=0)
+            if edits_pending:
+                status, text = "edited", "Your latest changes aren't in the video yet"
+            elif not renders or newest < pm:
+                status, text = "stale", "Not previewed since the last change"
+            elif "final" in renders and renders["final"] >= pm:
+                status, text = "exported", "Exported · up to date"
+            else:
+                status, text = "previewed", "Preview up to date · not exported yet"
+            watch = "final" if "final" in renders and renders["final"] >= renders.get("preview", 0) else "preview" if renders else None
+            photos = [{"id": x, "path": by[x].path if x in by else x} for x in srcs] if s == "detail_tour" else []
+            card |= {"title": "Montage" if s == "smart_montage" else "Detail tour",
+                     "subtitle": (f"{len(srcs)} photos and clips · music" if any(t["role"] == "music" for t in plan.get("audio_tracks", []))
+                                  else f"{len(srcs)} photos and clips") if s == "smart_montage"
+                                 else ", ".join(p["path"] for p in photos[:3]) + (f" +{len(photos) - 3}" if len(photos) > 3 else ""),
+                     "seconds": round(max((i["start_f"] + i["dur_f"] for i in plan["video_track"]), default=0) / plan["meta"]["fps"], 1),
+                     "shots": len(plan["video_track"]), "size": f"{plan['meta']['width']}x{plan['meta']['height']}",
+                     "thumb": srcs[0] if srcs else None, "photos": photos,
+                     "status": status, "status_text": text, "planned": pm, "renders": renders,
+                     "plan_settings": {"set": ((last or {}).get("settings") or {}).get("set") or {},
+                                       "style": ((last or {}).get("settings") or {}).get("style_file"),
+                                       "photos": ((last or {}).get("settings") or {}).get("photos") or []},
+                     "watch": f"{s}/{watch}.mp4" if watch else None,
+                     "edit": "#/edit/montage" if s == "smart_montage" else (f"#/edit/tour/{srcs[0]}" if srcs else "#/edit/tour")}
+            out.append(card)
+        return out
+
     @app.get("/api/{slug}/file")
     def out_file(slug: str, path: str):
         ws = reg.get(slug)
@@ -493,11 +546,12 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None) -> FastAPI:
 
     @app.get("/api/{slug}/tour/{asset_id}/frame")
     def tour_frame(slug: str, asset_id: str, cx: float, cy: float, w: float, aspect: str | None = None,
-                   mode: str = "fill"):
+                   mode: str = "fill", thumb: bool = False):
         ws, a = _photo(slug, asset_id)
         if w <= 0:
             raise HTTPException(400, "w must be > 0")
-        return Response(studio.frame_jpeg(ws, a, cx, cy, w, aspect, mode), media_type="image/jpeg")
+        return Response(studio.frame_jpeg(ws, a, cx, cy, w, aspect, mode, thumb), media_type="image/jpeg",
+                        headers={"Cache-Control": "max-age=3600"})
 
     @app.put("/api/{slug}/tour/{asset_id}")
     def tour_save(slug: str, asset_id: str, body: dict = Body(...)) -> dict:

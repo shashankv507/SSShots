@@ -164,16 +164,19 @@ def path(ws: Workspace, a: Asset, spec: TourSpec, aspect: str | None) -> dict:
     }
 
 
-def frame_jpeg(ws: Workspace, a: Asset, cx: float, cy: float, w: float, aspect: str | None, mode: str) -> bytes:
+def frame_jpeg(ws: Workspace, a: Asset, cx: float, cy: float, w: float, aspect: str | None, mode: str,
+               thumb: bool = False) -> bytes:
     style = style_for(aspect)
     ow, oh = style.output_size("540p")
     master = master_of(ws, a)
     mode = "blurfill" if mode == "blurfill" else "fill"
     r = _renderers.get((str(master), ow, oh, mode),
                        lambda: PhotoFrameRenderer(master, a.width, a.height, ow, oh, mode))
-    img = r.render(cx, cy, w)
+    img = Image.fromarray(r.render(cx, cy, w)[:, :, ::-1])
+    if thumb:  # frame strip: small and quick to send
+        img.thumbnail((240, 240))
     buf = io.BytesIO()
-    Image.fromarray(img[:, :, ::-1]).save(buf, format="JPEG", quality=85)
+    img.save(buf, format="JPEG", quality=80 if thumb else 85)
     return buf.getvalue()
 
 

@@ -1,8 +1,10 @@
 // Timeline (PLAN_002 UI-4): the montage's picture and sound lanes over the render, with pin/ban/reorder,
 // and side-by-side render comparison. Edits go to overrides.yaml and take effect on the next plan.
+import { editShell, showStatus, busy } from "./edit.js";
+
 export function createTimeline(h) {
   const { api, esc, toast, guard, submitJob, waitJob, state } = h;
-  const STREAMS = { smart_montage: "Smart Montage", detail_tour: "Detail Tour" };
+  const STREAMS = { smart_montage: "Montage", detail_tour: "Detail tour" };
   let V = null;
 
   const hue = (m) => (m * 67) % 360;
@@ -15,46 +17,55 @@ export function createTimeline(h) {
     ]);
     V = { stream, t, renders, pps: +(localStorage.getItem("ssshots.pps") || 40), sel: null, pending: false };
     if (t.error) {
-      main.innerHTML = `<h1>Montage</h1><div class="next-step"><p><strong>No montage yet.</strong> Make one from the Library: SSShots picks the best moments of the trip and cuts them to music.</p><a class="button primary cta" href="#/media">Go to Library</a></div>`;
-      return bindStream(main);
+      main.innerHTML = `<a class="crumb" href="#/videos">‹ Videos</a><h1>Montage</h1><div class="next-step"><p><strong>No montage yet.</strong>
+        SSShots picks the best moments of the trip and cuts them to music.</p><button class="primary cta" id="mk">Make a montage</button></div>`;
+      main.querySelector("#mk").addEventListener("click", guard(async (e) => {
+        e.currentTarget.disabled = true; e.currentTarget.textContent = "Planning montage…";
+        const music = (await api("/api/music"))[0];
+        const j = await waitJob((await submitJob("plan", { stream: "smart_montage", set: music ? { music: music.path } : {} })).id);
+        if (j.status === "done") view(main, stream);
+      }));
+      return;
     }
     const cur = renders.filter((r) => r.where === "current").sort((a, b) => b.rendered.localeCompare(a.rendered))[0];
     const stale = cur && new Date(cur.rendered).getTime() / 1000 < t.plan_mtime;
-    main.innerHTML = `
-      <div class="page-head"><h1>${stream === "smart_montage" ? "Montage" : "Detail tour timeline"}</h1>${streamPick(stream)}<span style="flex:1"></span>
-        <a class="link" href="#/compare/${stream}">Compare with earlier versions</a>
-        <a class="button" href="#/outputs">Export…</a></div>
-      <div class="tl-top">
-        <div>${cur ? `<video class="player" id="tl-video" controls preload="metadata" src="/api/${state.slug}/file?path=${encodeURIComponent(cur.file)}#t=0.1"></video>
-          <p class="small-note muted">Playing ${esc(cur.name)}.mp4, rendered ${esc(cur.rendered.replace("T", " "))}.
-          ${stale ? `<span class="badge running">The plan changed after this render: positions may not match.</span>` : ""}</p>`
-          : `<div class="next-step"><p>No video yet. Make a preview to watch the plan below.</p></div>`}</div>
-        <aside class="panel" id="tl-detail"><p class="muted">Click a shot to see why it's there and jump to it. You can always include it, or exclude the file.
-          Drag shots to reorder them.</p></aside>
-      </div>
-      <div class="tl-bar panel">
-        <label class="row" style="gap:6px">zoom <input type="range" id="tl-zoom" min="10" max="160" value="${V.pps}"></label>
-        <span class="muted small-note">${t.items.length} shots · ${secs(t.duration_f).toFixed(1)} s · ${t.audio.length} sound items${t.beats.length ? ` · ${t.beats.length} beats` : ""}</span>
-        <span id="tl-pending" class="badge running" hidden>Changes made: update the preview to see them</span>
-        <span style="margin-left:auto" class="row">
-          ${t.order.length ? `<button id="tl-unorder" class="link" title="Back to the order things happened">Reset order</button>` : ""}
-          <span class="muted small-note" title="Re-plan uses the settings the current plan was made with">${esc(planSettingsText(t.plan_settings))}</span>
-          <button id="tl-plan" class="link" title="Rebuild the plan only (fast), without making a new video">Update plan only</button><button id="tl-prev" class="primary cta">▶ Update preview</button></span>
-      </div>
+    const music = t.audio.find((a) => a.role === "music");
+    main.innerHTML = editShell(esc, { title: "Montage", subtitle: `${t.items.length} shots · ${secs(t.duration_f).toFixed(1)} s${music ? " · with music" : ""}` });
+    document.getElementById("ed-tools").innerHTML = `<a class="link small-note" href="#/compare/${stream}">Compare versions</a>`;
+    document.getElementById("ed-main").innerHTML = cur
+      ? `<video class="player" id="tl-video" controls preload="metadata" src="/api/${state.slug}/file?path=${encodeURIComponent(cur.file)}#t=0.1"></video>
+         <p class="small-note muted">Playing the ${cur.name === "final" ? "final video" : "preview"} from ${esc(cur.rendered.replace("T", " "))}.
+         ${stale ? `<span class="soft-note">The plan below is newer than this video: update the preview to see it.</span>` : ""}</p>`
+      : `<div class="next-step"><p>No video yet. <strong>▶ Update preview</strong> makes one from the plan below (about a minute).</p></div>`;
+    document.getElementById("ed-side").innerHTML = `<div id="tl-detail"><h2 style="margin-top:0">Shots</h2>
+      <p class="hint">Click a shot in the timeline below to see why it's there and jump to it. Drag shots to reorder them.
+      You can always include a shot, or exclude a file from every video.</p></div>
+      <details class="settings"><summary>Made with</summary>
+        <p class="small-note">${esc(planSettingsText(t.plan_settings))}</p>
+        <p class="small-note muted">Updating keeps these settings and adds your changes. Other settings: ⚙ Settings.</p>
+        <button class="link small-note" id="tl-plan" title="Rebuild the plan only (fast), without making a new video">Update the plan without a new video</button>
+      </details>`;
+    document.getElementById("ed-bottom").innerHTML = `
+      <div class="strip-head"><strong>Timeline</strong>
+        <span class="muted small-note">${t.items.length} shots · ${t.audio.length} sound items${t.beats.length ? ` · ${t.beats.length} beats` : ""} · colours = moments of the trip</span>
+        <span id="tl-pending" class="soft-note" hidden>Changes saved: update the preview to see them</span>
+        <span style="flex:1"></span>
+        ${t.order.length ? `<button id="tl-unorder" class="link small-note" title="Back to the order things happened">Reset order</button>` : ""}
+        <label class="row small-note" style="gap:6px">zoom <input type="range" id="tl-zoom" min="10" max="160" value="${V.pps}"></label></div>
       <div class="timeline" id="tl"></div>`;
-    bindStream(main); draw(); bind(main);
+    draw(); bind(main);
+    showStatus(api, state.slug, stream);
   }
 
   function planSettingsText(ps) {
     const parts = Object.entries(ps.set).map(([k, v]) => `${k}=${String(v).split("/").pop()}`);
     if (ps.style) parts.unshift(`style ${ps.style.split(/[\/]/).pop()}`);
-    return parts.length ? `with ${parts.join(", ")}` : "with defaults";
+    return parts.length ? `Made with ${parts.join(", ")}` : "Made with the default settings";
   }
 
   function streamPick(stream) {
-    return `<select id="tl-stream" aria-label="Stream">${Object.entries(STREAMS).map(([k, v]) => `<option value="${k}" ${k === stream ? "selected" : ""}>${v}</option>`).join("")}</select>`;
+    return `<select id="tl-stream" aria-label="Video">${Object.entries(STREAMS).map(([k, v]) => `<option value="${k}" ${k === stream ? "selected" : ""}>${v}</option>`).join("")}</select>`;
   }
-  function bindStream(main) { main.querySelector("#tl-stream")?.addEventListener("change", (e) => (location.hash = `#/timeline/${e.target.value}`)); }
 
   // ---------- drawing ----------------------------------------------------------------------------------------------
   function draw() {
@@ -125,30 +136,27 @@ export function createTimeline(h) {
       const r = await api(`/api/${state.slug}/overrides/order`, { method: "POST", body: { order: [], mtime: V.t.overrides_mtime } });
       V.t.overrides_mtime = r.mtime; pending(); toast("Order reset: update the preview to see it");
     }));
-    const replan = async (preview) => {
-      const b = main.querySelector(preview ? "#tl-prev" : "#tl-plan");
-      main.querySelectorAll("#tl-prev, #tl-plan").forEach((x) => (x.disabled = true));
-      b.setAttribute("aria-busy", "true"); b.textContent = preview ? "Updating preview… (about a minute)" : "Updating plan…";
-      try { await replanJobs(preview); } finally {
-        if (b.isConnected) { main.querySelectorAll("#tl-prev, #tl-plan").forEach((x) => (x.disabled = false)); b.removeAttribute("aria-busy");
-          b.textContent = preview ? "▶ Update preview" : "Update plan only"; }
-      }
-    };
-    const replanJobs = async (preview) => {
+    const replan = (kind) => (e) => busy(e.currentTarget, kind === "render" ? "Exporting…" : kind === "preview" ? "Updating preview… (about a minute)" : "Updating plan…",
+      () => replanJobs(kind));
+    const replanJobs = async (kind) => {
       // re-plan with the settings this plan was made with (music, length, profile...), plus the new overrides
       const ps = V.t.plan_settings, params = { stream: V.stream, set: ps.set };
       if (ps.style) params.style = ps.style;
       if (ps.photos.length) params.photos = ps.photos;
       const j = await waitJob((await submitJob("plan", params, { profile: false })).id);
       if (j.status !== "done") return;
-      if (preview) await waitJob((await submitJob("preview", { stream: V.stream })).id);
-      view(main, V.stream);
+      if (kind) {
+        const r = await waitJob((await submitJob(kind, { stream: V.stream })).id);
+        if (r.status === "done") toast(kind === "render" ? "Final video ready: watch it in Videos" : "Preview updated");
+      }
+      if (V) view(main, V.stream);
     };
-    main.querySelector("#tl-plan").addEventListener("click", guard(() => replan(false)));
-    main.querySelector("#tl-prev").addEventListener("click", guard(() => replan(true)));
+    main.querySelector("#tl-plan").addEventListener("click", guard(replan(null)));
+    main.querySelector("#ed-preview").addEventListener("click", guard(replan("preview")));
+    main.querySelector("#ed-export").addEventListener("click", guard(replan("render")));
   }
 
-  function pending() { V.pending = true; document.getElementById("tl-pending").hidden = false; }
+  function pending() { V.pending = true; document.getElementById("tl-pending").hidden = false; showStatus(api, state.slug, V.stream); }
 
   function select(i, seek) {
     V.sel = i; draw();
@@ -167,7 +175,7 @@ export function createTimeline(h) {
         <button id="d-pin" class="toggle" aria-pressed="${it.pinned}" title="${it.kind === "clip" ? "Always include this part of the clip" : "Always include this photo"}">${it.pinned ? "✓ Always included" : "Always include"}</button>
         <button id="d-ban" class="danger" aria-pressed="${it.banned}" title="Never use this file in any video">${it.banned ? "✕ Excluded" : "Exclude file"}</button>
         <a class="link" href="#/media/${esc(it.src)}">Open in Library</a>
-        ${it.kind === "photo" ? `<a class="link" href="#/tour/${esc(it.src)}">Detail tour</a>` : ""}</div>
+        ${it.kind === "photo" ? `<a class="link" href="#/edit/tour/${esc(it.src)}">Detail tour of this photo</a>` : ""}</div>
       <p class="small-note muted">Saved to overrides.yaml; shows up when you update the preview.</p>`;
     const toggle = (key, value, on) => guard(async () => {
       // turning off removes every rule that matches this file (a pin may carry a time range, a ban may be a pattern)
@@ -190,8 +198,8 @@ export function createTimeline(h) {
   async function compare(main, stream = "smart_montage") {
     const renders = await api(`/api/${state.slug}/renders/${stream}`);
     const label = (r) => `${r.name} · ${r.rendered.replace("T", " ")}${r.where === "current" ? " (current)" : ""}`;
-    main.innerHTML = `<div class="row"><h1 style="margin:0">Compare renders</h1>${streamPick(stream).replace('id="tl-stream"', 'id="cmp-stream"')}
-        <a class="button" href="#/timeline/${stream}" style="margin-left:auto">Timeline</a></div>
+    main.innerHTML = `<a class="crumb" href="#/videos">‹ Videos</a><div class="page-head"><h1>Compare versions</h1>${streamPick(stream).replace('id="tl-stream"', 'id="cmp-stream"')}
+        <span style="flex:1"></span><a class="button" href="${stream === "smart_montage" ? "#/edit/montage" : "#/videos"}">Back to editing</a></div>
       ${renders.length < 2 ? `<div class="empty">Need at least two renders. Each new render keeps the previous ${3} per name in history/.</div>` : `
       <div class="cmp">${["a", "b"].map((s, k) => `<div class="panel"><select id="sel-${s}">${renders.map((r, i) => `<option value="${i}" ${i === k ? "selected" : ""}>${esc(label(r))}</option>`).join("")}</select>
         <video class="player" id="v-${s}" preload="metadata" muted="${s === "b"}"></video><div id="sum-${s}" class="small-note"></div></div>`).join("")}</div>

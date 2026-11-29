@@ -125,3 +125,11 @@
 - Detail Tour: autosave (700 ms) with Saving/Saved state, Undo + Ctrl+Z; 409 from an unrelated change in overrides.yaml retries silently, a real conflict on this photo asks which version to keep; settings folded; sticky Make preview (primary) / Export final with progress and Watch link; plain sharpness wording; Keep all AI frames as mine; profile now applied to tour jobs (it was skipped).
 - Montage: Update preview (primary, busy state), Update plan only, Always include / Exclude file, plain toasts. Videos: Edit + Export final per video, next-step when empty. Jobs: plain names in status pill, no drawer popping open, failures as a toast.
 - Verified in Edge on the real library (overrides.yaml backed up and restored byte-identical); 150 tests pass.
+
+<!-- 2026-11-29T21:36:31+05:30 [implementation] [ux-restructure] Videos home + shared editor layout for Detail tour and Montage -->
+- Videos is home: one card per video (montage, detail tour) with player, length, status and the next step (Update preview / Export final, re-planned with the settings the video was made with), Compare versions, Change photos. Library becomes the place for photos and clips; editors live under #/edit/tour/<id> and #/edit/montage (old links still route).
+- Status is per video: plans record a fingerprint of the overrides.yaml parts they read (montage: ban/pin/order/duration; tour: ban/tour/roi), so a tour-frame edit doesn't mark the montage as changed but an exclusion marks both. Plans made before fingerprints skip that check (file times gave false alarms).
+- Shared editor shell (edit.js): header with back link, title, status, save state/undo, Export final + Update preview; canvas middle, details right, sequence bottom.
+- Detail tour editor rewritten on the shell: frames in play order as a slide strip (rendered thumbnails via /frame?thumb=1, sharpness dot, drag to reorder, dashed AI cards with keep/dismiss, draw card); right panel edits the selected frame, AI, what the camera sees, photos in the tour (from the Library selection), folded settings.
+- Montage editor on the same shell: video middle, shot details + "Made with" right, lanes bottom.
+- Tests: test_videos.py (per-video status through tour edit, exclusion, re-plan, preview; small frame thumbnails); 152 passed. Browser walk-through on the real trip, read-only (overrides.yaml unchanged).

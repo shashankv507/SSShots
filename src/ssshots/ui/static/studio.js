@@ -1,98 +1,76 @@
-// Tour Studio (PLAN_002 UI-2): pick pan & zoom frames by hand on a deep-zoom photo, with AI assistance.
+// Detail tour editor: pick pan & zoom frames by hand on a deep-zoom photo, with AI assistance.
+// Layout (shared editor shell): photo canvas in the middle, frames in play order along the bottom (like slides),
+// the selected frame / photos / AI / settings on the right. Edits save automatically, with undo.
 // Coordinates: frames/boxes are SOURCE display pixels (what the planner uses); OpenSeadragon works in
 // MASTER pixels (the 6144 px render master the tiles are cut from). master = source / s, s = src_per_master.
 
 /* global OpenSeadragon */
+import { editShell, showStatus, busy } from "./edit.js";
+
 export function createStudio(h) {
   const { api, esc, toast, guard, submitJob, waitJob, state } = h;
-  let S = null; // studio state for the open photo
+  let S = null; // editor state for the open photo
+
+  const tourKey = () => `ssshots.tour.${state.slug}`;
+  const tourSet = () => JSON.parse(localStorage.getItem(tourKey()) || "[]");
+  const saveTourSet = (ids) => localStorage.setItem(tourKey(), JSON.stringify(ids));
+  const MODES = { assist: ["Mine + AI", "Your frames, and the AI adds more"], manual: ["Only mine", "Exactly your frames"],
+                  auto: ["AI picks all", "The AI chooses every frame"] };
 
   // ---------- entry ---------------------------------------------------------------------------------
   async function view(main, assetId) {
     if (S) leave();
-    if (!assetId) return pickPhoto(main);
+    if (!assetId) { location.hash = "#/media/select"; return; }  // a tour starts by choosing photos
     const aspect = localStorage.getItem("ssshots.aspect") || "16:9";
     const info = await api(`/api/${state.slug}/tour/${assetId}?aspect=${encodeURIComponent(aspect)}`);
     S = { id: assetId, info, aspect, spec: structuredClone(info.spec), saved: JSON.stringify(info.spec), mtime: info.overrides_mtime,
           history: [], cur: JSON.stringify(info.spec), saving: false, saveError: null, conflict: null,
           checks: null, sugg: null, path: null, showAlt: false, showPath: true, sel: null, viewer: null, els: new Map(), timers: {} };
-    main.innerHTML = layout(info);
-    bindPanel(main);
-    openViewer();
-    renderPanel();
-    refresh(true);
-  }
-
-  async function pickPhoto(main) {
-    const assets = (await api(`/api/${state.slug}/assets`)).filter((a) => a.kind === "image" && a.verdict === "keep");
-    main.innerHTML = `<h1>Detail tour</h1><p class="hint">A detail tour glides the camera across one photo (or several), stopping on the details.
-      Pick a photo to start; you can also select several in the <a href="#/media">Library</a> (<em>Make a detail tour…</em>).</p>
-      <div class="grid">${assets.map((a) => `<a class="card keep" href="#/tour/${esc(a.id)}"><img loading="lazy" alt="" src="/api/${state.slug}/thumb/${esc(a.id)}">
-        <span class="meta"><span class="name">${esc(a.path)}</span><span class="muted">${a.width}×${a.height}</span></span></a>`).join("")
-        || `<div class="empty">No kept photos yet: run Analyze first.</div>`}</div>`;
-  }
-
-  const tourSet = () => JSON.parse(localStorage.getItem(`ssshots.tour.${state.slug}`) || "[]");
-  const saveTourSet = (ids) => localStorage.setItem(`ssshots.tour.${state.slug}`, JSON.stringify(ids));
-
-  function layout(info) {
-    const modes = { assist: ["Mine + AI", "Your frames, and the AI adds more"], manual: ["Only mine", "Exactly your frames"],
-                    auto: ["AI picks all", "The AI chooses every frame"] };
-    return `
-    <div class="studio">
-      <div class="studio-main">
-        <div class="studio-bar">
-          <strong class="studio-title">${esc(info.asset.path)}</strong>
-          <button id="draw" class="primary" title="Drag on the photo to frame a detail (shortcut F)">＋ Draw frame</button>
-          <button id="fit" title="Show the whole photo">Whole photo</button>
-          <label class="row" style="gap:6px"><input type="checkbox" id="show-path" checked> camera path</label>
-          <label class="row" style="gap:6px"><input type="checkbox" id="show-alt"> more AI ideas</label>
-          <span class="row" style="margin-left:auto;gap:8px"><span class="save-state" id="dirty" aria-live="polite"></span>
-            <button id="undo" class="small" disabled title="Undo (Ctrl+Z)">↶ Undo</button></span>
-        </div>
-        <div id="osd" class="osd" aria-label="Photo: scroll to zoom, drag to pan"></div>
-        <div class="scrub panel">
-          <button id="play" class="small" aria-label="Play the camera move">▶</button>
-          <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Position in the tour">
-          <span class="mono" id="scrub-t">0.0 s</span>
-          <span class="muted" id="duration"></span>
-        </div>
-        <div class="strip" id="strip" aria-label="Other photos"></div>
+    const set = tourSet();
+    const joined = set.includes(assetId) && set.length > 1;
+    main.innerHTML = editShell(esc, { title: "Detail tour", subtitle: `${info.asset.path}${joined ? ` · photo ${set.indexOf(assetId) + 1} of ${set.length}` : ""}` });
+    document.getElementById("ed-tools").innerHTML = `<button id="undo" class="small" disabled title="Undo (Ctrl+Z)">↶ Undo</button>`;
+    document.getElementById("ed-main").innerHTML = `
+      <div class="studio-bar">
+        <button id="draw" title="Drag on the photo to frame a detail (shortcut F)">＋ Draw frame</button>
+        <button id="fit" class="small" title="Show the whole photo">Whole photo</button>
+        <label class="row" style="gap:6px"><input type="checkbox" id="show-path" checked> camera path</label>
+        <label class="row" style="gap:6px"><input type="checkbox" id="show-alt"> more AI ideas</label>
       </div>
-      <aside class="studio-side">
-        <div class="panel">
-          <div id="conflict"></div>
-          <h2 style="margin-top:0">Frames <span class="muted" id="frame-count"></span></h2>
-          <p class="hint" id="mode-note" style="margin:0 0 8px"></p>
-          <ol class="frames" id="frames"></ol>
-          <div id="overlaps"></div>
-          <h2>AI suggestions</h2>
-          <div id="sugg"></div>
-          <h2>What the camera sees</h2>
-          <img id="preview" class="preview" alt="The video frame at the current position">
-          <details class="settings">
-            <summary>Tour settings</summary>
-            <div class="field"><div class="small-note muted">Which frames</div>
-              <div class="seg" role="radiogroup" aria-label="Which frames">${Object.entries(modes).map(([m, [label, tip]]) =>
-                `<label title="${tip}"><input type="radio" name="mode" value="${m}"><span>${label}</span></label>`).join("")}</div></div>
-            <div class="field"><div class="small-note muted">Order</div>
-              <div class="seg" role="radiogroup" aria-label="Order">
-                <label title="The order of your frame list"><input type="radio" name="order" value="keep"><span>My order</span></label>
-                <label title="The shortest, smoothest camera path"><input type="radio" name="order" value="auto"><span>Best order</span></label></div></div>
-            <div class="field"><label>Video shape <select id="aspect"><option value="16:9" ${S.aspect === "16:9" ? "selected" : ""}>Landscape 16:9</option>
-              <option value="9:16" ${S.aspect === "9:16" ? "selected" : ""}>Portrait 9:16 (phone)</option></select></label></div>
-            <div class="field"><label class="row" style="gap:6px"><input type="checkbox" id="in-tour"> Join with other photos into one tour</label>
-              <p class="small-note muted" style="margin:2px 0 0">Numbered photos in the strip below play in that order.</p></div>
-            <p class="small-note muted">Ending: ${esc(info.reveal_mode)} · saved automatically to <code>overrides.yaml</code>, so the command line uses your frames too.</p>
-          </details>
-          <div class="export-bar">
-            <button id="do-preview" class="primary cta" title="Quick 540p video of the tour">▶ Make preview</button>
-            <button id="do-render" title="Full-quality video">Export final</button>
-            <span id="out-status" class="small-note"></span>
-          </div>
-        </div>
-      </aside>
-    </div>`;
+      <div id="osd" class="osd" aria-label="Photo: scroll to zoom, drag to pan"></div>
+      <div class="scrub">
+        <button id="play" class="small" aria-label="Play the camera move">▶</button>
+        <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Position in the tour">
+        <span class="mono" id="scrub-t">0.0 s</span><span class="muted" id="duration"></span>
+      </div>`;
+    document.getElementById("ed-bottom").innerHTML = `<div class="strip-head"><strong>Frames in play order</strong>
+        <span class="muted small-note">Click to edit · drag to reorder · dashed = added by the AI</span></div>
+      <div class="fstrip" id="fstrip" aria-label="Frames in play order"></div>`;
+    document.getElementById("ed-side").innerHTML = `
+      <div id="conflict"></div>
+      <section id="selected"></section>
+      <section id="sugg-box"><h2>AI suggestions</h2><div id="sugg"></div></section>
+      <section><h2>What the camera sees</h2><img id="preview" class="preview" alt="The video frame at the current position"></section>
+      <section id="photos"></section>
+      <details class="settings">
+        <summary>Tour settings</summary>
+        <div class="field"><div class="small-note muted">Which frames</div>
+          <div class="seg" role="radiogroup" aria-label="Which frames">${Object.entries(MODES).map(([m, [label, tip]]) =>
+            `<label title="${tip}"><input type="radio" name="mode" value="${m}"><span>${label}</span></label>`).join("")}</div></div>
+        <div class="field"><div class="small-note muted">Order</div>
+          <div class="seg" role="radiogroup" aria-label="Order">
+            <label title="The order of the frame strip"><input type="radio" name="order" value="keep"><span>My order</span></label>
+            <label title="The shortest, smoothest camera path"><input type="radio" name="order" value="auto"><span>Best order</span></label></div></div>
+        <div class="field"><label>Video shape <select id="aspect"><option value="16:9" ${aspect === "16:9" ? "selected" : ""}>Landscape 16:9</option>
+          <option value="9:16" ${aspect === "9:16" ? "selected" : ""}>Portrait 9:16 (phone)</option></select></label></div>
+        <p class="small-note muted">Ending: ${esc(info.reveal_mode)} · saved automatically to <code>overrides.yaml</code>, so the command line uses your frames too.</p>
+      </details>`;
+    bind(main);
+    openViewer();
+    renderAll();
+    renderPhotos();
+    refresh(true);
+    showStatus(api, state.slug, "detail_tour");
   }
 
   // ---------- geometry ------------------------------------------------------------------------------
@@ -118,6 +96,7 @@ export function createStudio(h) {
     const x0 = b.x >= a.x ? a.x : a.x - w, y0 = b.y >= a.y ? a.y : a.y - hh;
     return clampBox([x0, y0, x0 + w, y0 + hh]);
   }
+  const thumbUrl = (box) => `/api/${state.slug}/tour/${S.id}/frame?cx=${(box[0] + box[2]) / 2}&cy=${(box[1] + box[3]) / 2}&w=${box[2] - box[0]}&aspect=${encodeURIComponent(S.aspect)}&thumb=1`;
 
   // ---------- viewer & overlays ----------------------------------------------------------------------
   function openViewer() {
@@ -152,7 +131,8 @@ export function createStudio(h) {
 
   function setDraw(on) {
     S.layer.hidden = !on; S.viewer.setMouseNavEnabled(!on);
-    document.getElementById("draw").setAttribute("aria-pressed", on);
+    const b = document.getElementById("draw");
+    b.setAttribute("aria-pressed", on); b.textContent = on ? "Drag on the photo… (Esc to cancel)" : "＋ Draw frame";
   }
 
   function drawOverlays() {
@@ -176,7 +156,7 @@ export function createStudio(h) {
       const el = document.createElement("div");
       el.className = `sugg ${sg.kind}`;
       el.innerHTML = `<span class="tag">AI${sg.label ? " · " + esc(sg.label) : ""} ${sg.zoom}×
-        <button class="mini" data-act="accept" title="Use this frame">✓</button><button class="mini" data-act="dismiss" title="Never suggest this again">✕</button></span>`;
+        <button class="mini" data-act="accept" title="Keep as my frame">✓</button><button class="mini" data-act="dismiss" title="Never suggest this again">✕</button></span>`;
       S.viewer.addOverlay(el, toVp(sg.box));
       S.els.set(`s${j}`, el);
       el.addEventListener("pointerdown", (ev) => { if (ev.target.closest("button")) ev.stopPropagation(); });  // buttons, not pans
@@ -223,7 +203,7 @@ export function createStudio(h) {
     S.pathEl = svg;
   }
 
-  // ---------- frame edits ----------------------------------------------------------------------------------
+  // ---------- frame edits, undo, autosave -------------------------------------------------------------------
   function addFrame(f) {
     if (S.spec.mode === "auto") S.spec.mode = "assist";  // drawing a frame means you want it used
     S.spec.frames.push({ box: f.box, label: f.label || "", dwell_s: null, keep_soft: false });
@@ -231,12 +211,24 @@ export function createStudio(h) {
   }
   function acceptSugg(sg) { addFrame({ box: sg.box.map(Math.round), label: sg.label || "" }); }
   function dismissSugg(sg) { S.spec.dismissed.push(sg.box.map(Math.round)); changed(); }
-  function select(i) { S.sel = i; document.querySelectorAll("#frames li").forEach((li, j) => li.classList.toggle("sel", j === i)); }
+  function select(i) {
+    S.sel = i;
+    document.querySelectorAll("#fstrip .fcard[data-i]").forEach((c) => c.classList.toggle("sel", +c.dataset.i === i));
+    for (const [k, el] of S.els) if (k.startsWith("f")) el.classList.toggle("sel", +k.slice(1) === i);
+    renderSelected();
+  }
+  function move(from, to) {
+    const [f] = S.spec.frames.splice(from, 1); S.spec.frames.splice(to, 0, f);
+    if (S.spec.order !== "keep") S.spec.order = "keep";  // reordering by hand means "use my order"
+    S.sel = to; changed();
+  }
+  function remove(i) { S.spec.frames.splice(i, 1); S.sel = null; changed(); }
+
   function changed(fromUndo = false) {
     const now = JSON.stringify(S.spec);
     if (!fromUndo && now !== S.cur) { S.history.push(S.cur); if (S.history.length > 200) S.history.shift(); }
     S.cur = now;
-    renderPanel(); drawOverlays();
+    renderAll(); drawOverlays();
     clearTimeout(S.timers.r); S.timers.r = setTimeout(() => refresh(false), 350);
     clearTimeout(S.timers.s); S.timers.s = setTimeout(() => save(), 700);  // autosave
   }
@@ -249,36 +241,6 @@ export function createStudio(h) {
     frames: (sp.frames || []).map((f) => ({ box: f.box.map(Math.round), label: f.label || "", dwell_s: f.dwell_s ?? null, keep_soft: !!f.keep_soft })),
     dismissed: (sp.dismissed || []).map((b) => b.map(Math.round)) });
 
-  // ---------- server round-trips ------------------------------------------------------------------------------
-  async function refresh(first) {
-    const body = { aspect: S.aspect, spec: S.spec };
-    try {
-      const [checks, sugg, path] = await Promise.all([
-        api(`/api/${state.slug}/tour/${S.id}/check`, { method: "POST", body: { aspect: S.aspect, frames: S.spec.frames } }),
-        api(`/api/${state.slug}/tour/${S.id}/suggest`, { method: "POST", body }),
-        api(`/api/${state.slug}/tour/${S.id}/path`, { method: "POST", body }),
-      ]);
-      S.checks = checks; S.sugg = sugg; S.path = path.error ? null : path; S.pathError = path.error;
-      const sc = document.getElementById("scrub");
-      if (S.path) { sc.max = S.path.frames.length - 1; if (first || +sc.value > +sc.max) sc.value = 0; }
-      renderPanel(); drawOverlays(); showFrame();
-    } catch (e) { toast(e.message, true); }
-  }
-
-  let frameReq = 0;
-  function showFrame() {
-    const sc = document.getElementById("scrub"), img = document.getElementById("preview");
-    if (!S.path) { img.removeAttribute("src"); document.getElementById("scrub-t").textContent = "–"; return; }
-    const i = Math.min(+sc.value, S.path.frames.length - 1), [cx, cy, w] = S.path.frames[i];
-    document.getElementById("scrub-t").textContent = `${(i / S.path.fps).toFixed(1)} s`;
-    const n = ++frameReq;
-    const url = `/api/${state.slug}/tour/${S.id}/frame?cx=${cx}&cy=${cy}&w=${w}&aspect=${encodeURIComponent(S.aspect)}&mode=${S.path.reveal_mode}`;
-    const probe = new Image();
-    probe.onload = () => { if (n === frameReq) img.src = url; };
-    probe.src = url;
-    drawPath();
-  }
-
   async function save(st = S) {
     if (!st) return false;
     clearTimeout(st.timers.s);
@@ -288,6 +250,7 @@ export function createStudio(h) {
     try {
       const r = await api(`/api/${state.slug}/tour/${st.id}`, { method: "PUT", body: { spec: st.spec, mtime: st.mtime } });
       st.mtime = r.mtime; st.saved = body; st.saveError = null; st.conflict = null;
+      if (st === S) showStatus(api, state.slug, "detail_tour");
       return true;
     } catch (e) {
       if (e.status !== 409) { st.saveError = e.message; return false; }
@@ -318,36 +281,56 @@ export function createStudio(h) {
     el.querySelector("#take-theirs").addEventListener("click", () => { const id = S.id; S.conflict = null; S.saved = JSON.stringify(S.spec); view(document.getElementById("main"), id); });
   }
 
-  async function run(kinds, btn) {
-    if (!(await save())) return toast("Your frames couldn't be saved yet: see the message in the panel", true);
-    const label = btn.textContent, out = document.getElementById("out-status");
-    document.querySelectorAll(".export-bar button").forEach((b) => (b.disabled = true));
-    btn.setAttribute("aria-busy", "true"); btn.textContent = kinds[0] === "render" ? "Exporting…" : "Making preview…";
-    out.textContent = "";
-    try { await runJobs(kinds, out); } finally {
-      document.querySelectorAll(".export-bar button").forEach((b) => (b.disabled = false));
-      btn.removeAttribute("aria-busy"); btn.textContent = label;
-    }
+  // ---------- server round-trips ------------------------------------------------------------------------------
+  async function refresh(first) {
+    const body = { aspect: S.aspect, spec: S.spec };
+    try {
+      const [checks, sugg, path] = await Promise.all([
+        api(`/api/${state.slug}/tour/${S.id}/check`, { method: "POST", body: { aspect: S.aspect, frames: S.spec.frames } }),
+        api(`/api/${state.slug}/tour/${S.id}/suggest`, { method: "POST", body }),
+        api(`/api/${state.slug}/tour/${S.id}/path`, { method: "POST", body }),
+      ]);
+      if (!S) return;
+      S.checks = checks; S.sugg = sugg; S.path = path.error ? null : path; S.pathError = path.error;
+      const sc = document.getElementById("scrub");
+      if (S.path) { sc.max = S.path.frames.length - 1; if (first || +sc.value > +sc.max) sc.value = 0; }
+      renderAll(); drawOverlays(); showFrame();
+    } catch (e) { toast(e.message, true); }
   }
 
-  async function runJobs(kinds, out) {
-    const ids = tourSet();
-    const photos = (ids.length && ids.includes(S.id) ? ids : [S.id]).map((id) => id.slice(0, 12));
-    const set = { aspect: S.aspect };
-    const profile = localStorage.getItem("ssshots.profile");  // the active Settings profile, plus this tour's shape
-    const params = { stream: "detail_tour", photos, set, ...(profile ? { style: `config/styles/${profile}.yaml` } : {}) };
-    let job = await waitJob((await submitJob("plan", params)).id);
-    if (job.status !== "done") return;
-    for (const kind of kinds) {
+  let frameReq = 0;
+  function showFrame() {
+    const sc = document.getElementById("scrub"), img = document.getElementById("preview");
+    if (!S.path) { img.removeAttribute("src"); document.getElementById("scrub-t").textContent = "–"; return; }
+    const i = Math.min(+sc.value, S.path.frames.length - 1), [cx, cy, w] = S.path.frames[i];
+    document.getElementById("scrub-t").textContent = `${(i / S.path.fps).toFixed(1)} s`;
+    const n = ++frameReq;
+    const url = `/api/${state.slug}/tour/${S.id}/frame?cx=${cx}&cy=${cy}&w=${w}&aspect=${encodeURIComponent(S.aspect)}&mode=${S.path.reveal_mode}`;
+    const probe = new Image();
+    probe.onload = () => { if (n === frameReq) img.src = url; };
+    probe.src = url;
+    drawPath();
+  }
+
+  // ---------- outputs ---------------------------------------------------------------------------------------
+  async function run(kind, btn) {
+    if (!(await save())) return toast("Your frames couldn't be saved yet: see the message in the panel", true);
+    await busy(btn, kind === "render" ? "Exporting…" : "Updating preview…", async () => {
+      const ids = tourSet();
+      const photos = (ids.length && ids.includes(S.id) ? ids : [S.id]).map((id) => id.slice(0, 12));
+      const profile = localStorage.getItem("ssshots.profile");  // the active Settings profile, plus this tour's shape
+      const params = { stream: "detail_tour", photos, set: { aspect: S.aspect }, ...(profile ? { style: `config/styles/${profile}.yaml` } : {}) };
+      let job = await waitJob((await submitJob("plan", params)).id);
+      if (job.status !== "done") return;
       job = await waitJob((await submitJob(kind, { stream: "detail_tour" })).id);
       if (job.status !== "done") return;
-    }
-    if (out?.isConnected) out.innerHTML = `${kinds[0] === "render" ? "Final video" : "Preview"} ready · <a href="#/outputs">Watch ▸</a>`;
-    toast(`${kinds[0] === "render" ? "Final video" : "Preview"} ready: open Videos to watch it`);
+      toast(`${kind === "render" ? "Final video" : "Preview"} ready: watch it in Videos`);
+      if (S) showStatus(api, state.slug, "detail_tour");
+    });
   }
 
-  // ---------- side panel ------------------------------------------------------------------------------------
-  function bindPanel(main) {
+  // ---------- events ------------------------------------------------------------------------------------------
+  function bind(main) {
     const q = (sel) => main.querySelector(sel);
     q("#draw").addEventListener("click", () => setDraw(S.layer.hidden));
     q("#fit").addEventListener("click", () => S.viewer.viewport.goHome());
@@ -369,24 +352,61 @@ export function createStudio(h) {
       }, 1000 / 6);
     });
     q("#undo").addEventListener("click", undo);
-    q("#do-preview").addEventListener("click", guard((e) => run(["preview"], e.currentTarget)));
-    q("#do-render").addEventListener("click", guard((e) => run(["render"], e.currentTarget)));
-    q("#in-tour").addEventListener("change", (e) => {
-      const ids = tourSet().filter((x) => x !== S.id);
-      if (e.target.checked) ids.push(S.id);
-      saveTourSet(ids); renderStrip();
+    q("#ed-preview").addEventListener("click", guard((e) => run("preview", e.currentTarget)));
+    q("#ed-export").addEventListener("click", guard((e) => run("render", e.currentTarget)));
+
+    // frame strip: select, drag to reorder, AI cards
+    const strip = q("#fstrip");
+    strip.addEventListener("click", (e) => {
+      const c = e.target.closest(".fcard"); if (!c) return;
+      if (c.dataset.add !== undefined) return setDraw(true);
+      if (c.dataset.s !== undefined) {
+        const sg = S.sugg.picks[+c.dataset.s];
+        if (e.target.dataset.act === "dismiss") dismissSugg(sg); else acceptSugg(sg);
+        return;
+      }
+      const i = +c.dataset.i; select(i); S.viewer.viewport.fitBounds(toVp(S.spec.frames[i].box));
     });
-    q("#frames").addEventListener("click", onFrameListClick);
-    q("#frames").addEventListener("change", onFrameListChange);
     let dragFrom = null;
-    q("#frames").addEventListener("dragstart", (e) => { dragFrom = +e.target.closest("li")?.dataset.i; });
-    q("#frames").addEventListener("dragover", (e) => e.preventDefault());
-    q("#frames").addEventListener("drop", (e) => {
+    strip.addEventListener("dragstart", (e) => { dragFrom = +e.target.closest(".fcard[data-i]")?.dataset.i; });
+    strip.addEventListener("dragover", (e) => { if (e.target.closest(".fcard[data-i]")) e.preventDefault(); });
+    strip.addEventListener("drop", (e) => {
       e.preventDefault();
-      const to = +e.target.closest("li")?.dataset.i;
+      const to = +e.target.closest(".fcard[data-i]")?.dataset.i;
       if (Number.isInteger(dragFrom) && Number.isInteger(to) && dragFrom !== to) move(dragFrom, to);
     });
-    renderStrip();
+
+    // side panel: selected frame, AI, photos (delegated: these parts re-render)
+    const side = q("#ed-side");
+    side.addEventListener("click", guard(async (e) => {
+      const act = e.target.dataset.act; if (!act) return;
+      const i = S.sel, f = S.spec.frames[i];
+      if (act === "up" && i > 0) move(i, i - 1);
+      else if (act === "down" && i < S.spec.frames.length - 1) move(i, i + 1);
+      else if (act === "del") remove(i);
+      else if (act === "fix" && S.checks?.frames?.[i]?.fix_box) { f.box = S.checks.frames[i].fix_box.map(Math.round); f.keep_soft = false; changed(); }
+      else if (act === "go") S.viewer.viewport.fitBounds(toVp(f.box));
+      else if (act === "deselect") select(null);
+      else if (act === "accept-all") {
+        for (const p of S.sugg.picks) S.spec.frames.push({ box: p.box.map(Math.round), label: p.label || "", dwell_s: null, keep_soft: false });
+        if (S.spec.mode === "auto") S.spec.mode = "assist";
+        changed();
+      } else if (act === "undismiss") { S.spec.dismissed = []; changed(); }
+      else if (act === "get-ai") {
+        e.target.disabled = true; e.target.textContent = "The AI is looking… (about half a minute)";
+        const done = await waitJob((await submitJob("suggest", { photos: [S.id.slice(0, 12)], set: { aspect: S.aspect } })).id);
+        if (done.status === "done" && S) refresh(false);
+      } else if (act === "drop-photo") {
+        saveTourSet(tourSet().filter((x) => x !== e.target.dataset.id)); renderPhotos();
+      }
+    }));
+    side.addEventListener("change", (e) => {
+      const k = e.target.dataset.k, f = S.spec.frames[S.sel]; if (!k || !f) return;
+      if (k === "label") f.label = e.target.value.trim();
+      if (k === "dwell") f.dwell_s = e.target.value ? Math.max(0.3, +e.target.value) : null;
+      if (k === "keep_soft") f.keep_soft = e.target.checked;
+      changed();
+    });
   }
 
   function keys(e) {
@@ -394,99 +414,97 @@ export function createStudio(h) {
     if ((e.key === "f" || e.key === "F") && !e.ctrlKey && !e.metaKey) setDraw(S.layer.hidden);
     if (e.key === "Escape") setDraw(false);
     if ((e.ctrlKey || e.metaKey) && (e.key === "z" || e.key === "Z")) { e.preventDefault(); undo(); }
-    if ((e.key === "Delete" || e.key === "Backspace") && S.sel != null) { S.spec.frames.splice(S.sel, 1); S.sel = null; changed(); }
+    if ((e.key === "Delete" || e.key === "Backspace") && S.sel != null) remove(S.sel);
   }
 
-  function move(from, to) {
-    const [f] = S.spec.frames.splice(from, 1); S.spec.frames.splice(to, 0, f);
-    if (S.spec.order !== "keep") S.spec.order = "keep";  // reordering by hand means "use my order"
-    S.sel = to; changed();
-  }
-
-  function onFrameListClick(e) {
-    const li = e.target.closest("li[data-i]"); if (!li) return;
-    const i = +li.dataset.i, f = S.spec.frames[i], act = e.target.dataset.act;
-    if (act === "up" && i > 0) move(i, i - 1);
-    else if (act === "down" && i < S.spec.frames.length - 1) move(i, i + 1);
-    else if (act === "del") { S.spec.frames.splice(i, 1); S.sel = null; changed(); }
-    else if (act === "fix" && S.checks?.frames?.[i]?.fix_box) { f.box = S.checks.frames[i].fix_box.map(Math.round); f.keep_soft = false; changed(); }
-    else if (act === "go") { S.viewer.viewport.fitBounds(toVp(f.box)); select(i); }
-    else if (!act && e.target.tagName !== "INPUT") select(i);
-  }
-
-  function onFrameListChange(e) {
-    const li = e.target.closest("li[data-i]"); if (!li) return;
-    const f = S.spec.frames[+li.dataset.i], k = e.target.dataset.k;
-    if (k === "label") f.label = e.target.value.trim();
-    if (k === "dwell") f.dwell_s = e.target.value ? Math.max(0.3, +e.target.value) : null;
-    if (k === "keep_soft") f.keep_soft = e.target.checked;
-    changed();
-  }
-
-  async function renderStrip() {
-    const el = document.getElementById("strip"); if (!el) return;
-    const photos = (await api(`/api/${state.slug}/assets`)).filter((a) => a.kind === "image" && a.verdict === "keep");
-    const set = tourSet();
-    document.getElementById("in-tour").checked = set.includes(S.id);
-    el.innerHTML = photos.map((a) => `<a href="#/tour/${esc(a.id)}" class="${a.id === S.id ? "cur" : ""}" title="${esc(a.path)}">
-      <img loading="lazy" alt="${esc(a.path)}" src="/api/${state.slug}/thumb/${esc(a.id)}">${set.includes(a.id) ? `<span class="in">${set.indexOf(a.id) + 1}</span>` : ""}</a>`).join("");
-  }
-
-  function renderPanel() {
-    const root = document.querySelector(".studio-side"); if (!root) return;
+  // ---------- rendering ---------------------------------------------------------------------------------------
+  function renderAll() {
+    const root = document.getElementById("ed-side"); if (!root || !S) return;
     root.querySelectorAll('input[name="mode"]').forEach((r) => (r.checked = r.value === S.spec.mode));
     root.querySelectorAll('input[name="order"]').forEach((r) => (r.checked = r.value === S.spec.order));
-    document.getElementById("mode-note").innerHTML = {
-      auto: "The AI is choosing every frame. Draw a frame to choose some yourself.",
-      assist: "Your frames always stay; the AI adds more to fill the tour. Change this in <em>Tour settings</em>.",
-      manual: "Only your frames are used. Change this in <em>Tour settings</em>.",
-    }[S.spec.mode];
-    const n = S.spec.frames.length, budget = S.checks?.budget ?? S.info.tour.min_native_ratio;
-    document.getElementById("frame-count").textContent = n ? `(${n})` : "";
-    document.getElementById("frames").innerHTML = S.spec.frames.map((f, i) => {
-      const c = S.checks?.frames?.[i];
-      const badge = !c ? "" : c.below_budget
-        ? `<span class="soft-note" title="${c.r_eff} photo pixels per video pixel; sharp needs ${budget}">⚠ ${f.keep_soft ? "Kept although soft" : "Will look soft"} at ${c.zoom}× zoom: the photo has less detail here than the video needs.</span>
-           <span class="row" style="gap:8px">${c.fix_box ? `<button class="small" data-act="fix" title="Same centre, zoomed out just enough to be sharp">Widen until sharp</button>` : ""}
-           <label class="small-note"><input type="checkbox" data-k="keep_soft" ${f.keep_soft ? "checked" : ""}> Keep anyway</label></span>`
-        : `<span class="badge ok" title="${c.r_eff} photo pixels per video pixel (sharp needs ${budget})">Sharp · ${c.zoom}× zoom</span>`;
-      return `<li data-i="${i}" draggable="true" class="${i === S.sel ? "sel" : ""}">
-        <div class="row"><span class="num">${i + 1}</span>
-          <input type="text" data-k="label" value="${esc(f.label || "")}" placeholder="name (optional)" aria-label="Frame ${i + 1} name">
-          <input type="number" data-k="dwell" value="${f.dwell_s ?? ""}" placeholder="${S.info.tour.dwell_s}s" step="0.5" min="0.3" title="Seconds the camera rests here" aria-label="Frame ${i + 1} seconds">
-          <button class="mini" data-act="go" title="Zoom to frame">⌖</button><button class="mini" data-act="up" title="Move up">↑</button>
-          <button class="mini" data-act="down" title="Move down">↓</button><button class="mini" data-act="del" title="Delete">✕</button></div>
-        <div class="row">${badge}</div></li>`;
-    }).join("") || `<li class="muted">${S.spec.mode === "auto" ? "The AI picks the frames (dashed on the photo)." : "None of your own yet. Click <strong>＋ Draw frame</strong> (or press F) and drag on the photo, or keep an AI suggestion with ✓."}</li>`;
-    document.getElementById("overlaps").innerHTML = (S.checks?.overlaps || []).map((o) =>
-      `<p class="soft-note">Frames ${o.a + 1} and ${o.b + 1} mostly show the same area (${Math.round(100 * Math.max(o.iou, o.inside))}% overlap), so the camera will revisit it.</p>`).join("");
-    const sg = S.sugg;
-    document.getElementById("sugg").innerHTML = !sg ? "" : !sg.ai_ready
-      ? `<p class="muted small-note">The AI hasn't looked at this photo yet (takes about half a minute).</p><button id="get-ai">Get AI suggestions</button>`
-      : S.spec.mode === "manual" ? `<p class="muted small-note">Only your frames are used. Tick <strong>more AI ideas</strong> above the photo to see suggestions, and keep any with ✓.</p>`
-      : `<p class="muted small-note">${sg.picks.length ? `The AI will add <strong>${sg.picks.length}</strong> frame(s), dashed on the photo. ✓ keeps one as yours; ✕ removes it.` : "The AI adds nothing: your frames fill the tour."}</p>
-         <div class="row">${sg.picks.length ? `<button class="small" id="accept-all">Keep all ${sg.picks.length} as mine</button>` : ""}
-         ${S.spec.dismissed.length ? `<button class="link small-note" id="undismiss">Bring back ${S.spec.dismissed.length} removed</button>` : ""}</div>`;
-    document.getElementById("get-ai")?.addEventListener("click", guard(async () => {
-      const job = await submitJob("suggest", { photos: [S.id.slice(0, 12)], set: { aspect: S.aspect } });
-      const done = await waitJob(job.id);
-      if (done.status === "done") refresh(false); else toast(done.error, true);
-    }));
-    document.getElementById("undismiss")?.addEventListener("click", () => { S.spec.dismissed = []; changed(); });
-    document.getElementById("accept-all")?.addEventListener("click", () => {
-      for (const p of sg.picks) S.spec.frames.push({ box: p.box.map(Math.round), label: p.label || "", dwell_s: null, keep_soft: false });
-      if (S.spec.mode === "auto") S.spec.mode = "assist";
-      changed();
-    });
-    renderSaveState();
+    if (S.sel != null && S.sel >= S.spec.frames.length) S.sel = null;
+    renderStrip(); renderSelected(); renderSugg(); renderSaveState();
     document.getElementById("duration").textContent = S.path ? `tour length ${S.path.duration_s.toFixed(1)} s` : S.pathError || "";
     document.getElementById("preview").title = S.path?.reason || "";
+  }
+
+  function renderStrip() {
+    const el = document.getElementById("fstrip"); if (!el) return;
+    const user = S.spec.mode === "auto" ? [] : S.spec.frames;
+    const cards = user.map((f, i) => {
+      const c = S.checks?.frames?.[i];
+      const flag = !c ? "" : c.below_budget ? (f.keep_soft ? `<span class="dot kept" title="Soft, kept anyway">●</span>` : `<span class="dot soft" title="Will look soft">⚠</span>`) : `<span class="dot ok" title="Sharp">●</span>`;
+      return `<div class="fcard ${i === S.sel ? "sel" : ""}" data-i="${i}" draggable="true" title="Frame ${i + 1}${f.label ? ": " + esc(f.label) : ""}">
+        <img alt="" loading="lazy" draggable="false" src="${thumbUrl(f.box)}"><span class="num">${i + 1}</span>${flag}
+        <span class="cap">${esc(f.label || (c ? `${c.zoom}× zoom` : ""))}</span></div>`;
+    });
+    const ai = S.spec.mode === "manual" ? [] : (S.sugg?.picks || []).map((sg, j) => `<div class="fcard ai" data-s="${j}" title="Added by the AI: click to keep it as yours">
+        <img alt="" loading="lazy" draggable="false" src="${thumbUrl(sg.box)}"><span class="num">AI</span>
+        <span class="cap"><button class="mini" data-act="keep" title="Keep as my frame">✓ keep</button><button class="mini" data-act="dismiss" title="Never suggest this again">✕</button></span></div>`);
+    el.innerHTML = [...cards, ...ai, `<div class="fcard add" data-add title="Draw a new frame on the photo (F)"><span class="plus">＋</span><span class="cap">Draw frame</span></div>`].join("");
+  }
+
+  function renderSelected() {
+    const el = document.getElementById("selected"); if (!el) return;
+    const i = S.sel, f = S.spec.frames[i];
+    if (f == null) {
+      const n = S.spec.frames.length, soft = (S.checks?.frames || []).filter((c, k) => c.below_budget && !S.spec.frames[k]?.keep_soft).length;
+      el.innerHTML = `<h2 style="margin-top:0">Frames ${n ? `<span class="muted">(${n} yours)</span>` : ""}</h2>
+        <p class="hint" style="margin:0 0 6px">${{
+          auto: "The AI is choosing every frame. Draw a frame to choose some yourself.",
+          assist: "Your frames always stay; the AI adds more to fill the tour.",
+          manual: "Only your frames are used.",
+        }[S.spec.mode]} Click a frame in the strip below to change it.</p>
+        ${soft ? `<p class="soft-note">⚠ ${soft} frame(s) will look soft: click them to fix.</p>` : ""}
+        ${(S.checks?.overlaps || []).map((o) => `<p class="soft-note">Frames ${o.a + 1} and ${o.b + 1} mostly show the same area (${Math.round(100 * Math.max(o.iou, o.inside))}% overlap).</p>`).join("")}`;
+      return;
+    }
+    const c = S.checks?.frames?.[i], budget = S.checks?.budget ?? S.info.tour.min_native_ratio;
+    const sharp = !c ? "" : c.below_budget
+      ? `<p class="soft-note" title="${c.r_eff} photo pixels per video pixel; sharp needs ${budget}">⚠ ${f.keep_soft ? "Kept although soft" : "Will look soft"} at ${c.zoom}× zoom: the photo has less detail here than the video needs.</p>
+         <div class="row">${c.fix_box ? `<button class="small" data-act="fix" title="Same centre, zoomed out just enough to be sharp">Widen until sharp</button>` : ""}
+         <label class="small-note"><input type="checkbox" data-k="keep_soft" ${f.keep_soft ? "checked" : ""}> Keep anyway</label></div>`
+      : `<p><span class="badge ok" title="${c.r_eff} photo pixels per video pixel (sharp needs ${budget})">Sharp · ${c.zoom}× zoom</span></p>`;
+    el.innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">Frame ${i + 1} of ${S.spec.frames.length}</h2>
+        <button class="link small-note" data-act="deselect">done</button></div>
+      <img class="sel-thumb" alt="" src="${thumbUrl(f.box)}">
+      ${sharp}
+      <div class="field"><label>Name <input type="text" data-k="label" value="${esc(f.label || "")}" placeholder="optional, shown in reports"></label></div>
+      <div class="field"><label>Seconds here <input type="number" data-k="dwell" value="${f.dwell_s ?? ""}" placeholder="${S.info.tour.dwell_s}" step="0.5" min="0.3" style="width:80px"></label></div>
+      <div class="row"><button class="small" data-act="up" ${i ? "" : "disabled"}>← Earlier</button><button class="small" data-act="down" ${i < S.spec.frames.length - 1 ? "" : "disabled"}>Later →</button>
+        <button class="small" data-act="go">Zoom to it</button><span style="flex:1"></span><button class="small danger" data-act="del">Delete</button></div>`;
+  }
+
+  function renderSugg() {
+    const el = document.getElementById("sugg"); if (!el) return;
+    const sg = S.sugg;
+    el.innerHTML = !sg ? "" : !sg.ai_ready
+      ? `<p class="muted small-note">The AI hasn't looked at this photo yet.</p><button data-act="get-ai">Get AI suggestions</button>`
+      : S.spec.mode === "manual" ? `<p class="muted small-note">Only your frames are used. Tick <strong>more AI ideas</strong> above the photo to see suggestions.</p>`
+      : `<p class="muted small-note">${sg.picks.length ? `The AI adds <strong>${sg.picks.length}</strong> frame(s), dashed in the strip and on the photo. ✓ keeps one as yours; ✕ removes it.` : "The AI adds nothing: your frames fill the tour."}</p>
+         <div class="row">${sg.picks.length ? `<button class="small" data-act="accept-all">Keep all ${sg.picks.length} as mine</button>` : ""}
+         ${S.spec.dismissed.length ? `<button class="link small-note" data-act="undismiss">Bring back ${S.spec.dismissed.length} removed</button>` : ""}</div>`;
+  }
+
+  async function renderPhotos() {
+    const el = document.getElementById("photos"); if (!el) return;
+    const set = tourSet(), joined = set.includes(S.id) && set.length > 1;
+    const assets = joined ? await api(`/api/${state.slug}/assets`) : [];
+    if (!S) return;
+    const by = Object.fromEntries(assets.map((a) => [a.id, a]));
+    el.innerHTML = `<h2>Photos in this tour</h2>
+      ${joined ? `<div class="photo-list">${set.map((id, k) => `<div class="pcard ${id === S.id ? "cur" : ""}">
+          <a href="#/edit/tour/${esc(id)}" title="${esc(by[id]?.path || id)}"><img alt="" src="/api/${state.slug}/thumb/${esc(id)}"><span class="num">${k + 1}</span></a>
+          ${id === S.id ? "" : `<button class="mini" data-act="drop-photo" data-id="${esc(id)}" title="Leave this photo out of the tour">✕</button>`}</div>`).join("")}</div>
+        <p class="small-note muted">They play in this order, joined with crossfades. Click one to edit its frames.</p>`
+        : `<p class="small-note muted">Just this photo.</p>`}
+      <a class="link small-note" href="#/media/select">${joined ? "Change photos…" : "Add more photos…"}</a>`;
   }
 
   function leave() {
     if (S && (JSON.stringify(S.spec) !== S.saved) && !S.conflict) save(S);  // flush the autosave
     S?.stopPlay?.(); if (S?.viewer) S.viewer.destroy(); S = null;
   }
-  document.addEventListener("keydown", keys);  // once per page; ignored unless the studio is open
+  document.addEventListener("keydown", keys);  // once per page; ignored unless the editor is open
   return { view, leave };
 }
