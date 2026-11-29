@@ -9,7 +9,7 @@ export function createStudio(h) {
 
   // ---------- entry ---------------------------------------------------------------------------------
   async function view(main, assetId) {
-    if (S?.viewer) { S.viewer.destroy(); S = null; }
+    if (S) leave();
     if (!assetId) return pickPhoto(main);
     const aspect = localStorage.getItem("ssshots.aspect") || "16:9";
     const info = await api(`/api/${state.slug}/tour/${assetId}?aspect=${encodeURIComponent(aspect)}`);
@@ -296,6 +296,7 @@ export function createStudio(h) {
     main.querySelectorAll('input[name="order"]').forEach((r) => r.addEventListener("change", () => { S.spec.order = r.value; changed(); }));
     q("#scrub").addEventListener("input", showFrame);
     let playing = null;
+    S.stopPlay = () => { if (playing) clearInterval(playing); playing = null; };
     q("#play").addEventListener("click", (e) => {
       if (playing) { clearInterval(playing); playing = null; e.target.textContent = "▶"; return; }
       e.target.textContent = "❚❚";
@@ -419,7 +420,7 @@ export function createStudio(h) {
     document.getElementById("reason").textContent = S.path?.reason || "";
   }
 
-  function leave() { if (S?.viewer) S.viewer.destroy(); S = null; }
+  function leave() { S?.stopPlay?.(); if (S?.viewer) S.viewer.destroy(); S = null; }
   document.addEventListener("keydown", keys);  // once per page; ignored unless the studio is open
   return { view, leave };
 }

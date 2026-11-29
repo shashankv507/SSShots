@@ -93,7 +93,11 @@ async function refreshJobs() {
       <span class="badge ${esc(j.status)}">${esc(j.status)}</span> <strong>${esc(j.kind)}</strong>
       ${j.params?.stream ? `<span class="muted">${esc(j.params.stream)}</span>` : ""}<br>
       <span class="muted">${when(j.created)}</span></li>`).join("") || `<li class="muted">No jobs yet</li>`;
-  if (lastBusy && !running) { route(); loadInputs(); }  // a job just finished: refresh what's on screen
+  if (lastBusy && !running) {  // a job just finished: refresh what's on screen ...
+    loadInputs();
+    // ... except the Tour Studio, whose unsaved frames a re-render would wipe (it refreshes its own data)
+    if (!location.hash.startsWith("#/tour")) route();
+  }
   lastBusy = !!running;
 }
 $("#job-list").addEventListener("click", (e) => { const li = e.target.closest("li[data-id]"); if (li) selectJob(li.dataset.id); });
