@@ -13,8 +13,9 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Body, FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import ValidationError
 
 from ..analyzers import audio_tags, photo_quality
 from ..core.config import load_style
@@ -25,7 +26,7 @@ from ..core.runs import list_runs
 from ..core.schema import MediaIndex, MediaKind
 from ..core.workspace import Workspace
 from ..ingest import proxies
-from . import edits
+from . import edits, studio
 from .jobs import JobManager
 
 STATIC = Path(__file__).parent / "static"
@@ -289,6 +290,82 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None) -> FastAPI:
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
         return {"mtime": m}
+
+    # --- Tour Studio (UI-2) --------------------------------------------------------------------------------
+    def _photo(slug: str, asset_id: str):
+        ws = reg.get(slug)
+        idx = _index(ws)
+        a = idx.by_id().get(asset_id) if idx else None
+        if a is None or a.kind is not MediaKind.image:
+            raise HTTPException(404, "unknown photo")
+        return ws, a
+
+    @app.get("/api/{slug}/tour/{asset_id}")
+    def tour_info(slug: str, asset_id: str, aspect: str | None = None) -> dict:
+        ws, a = _photo(slug, asset_id)
+        return studio.info(ws, a, aspect) | {"overrides_mtime": edits.mtime(ws.overrides_path)}
+
+    @app.post("/api/{slug}/tour/{asset_id}/check")
+    def tour_check(slug: str, asset_id: str, body: dict = Body(...)) -> dict:
+        ws, a = _photo(slug, asset_id)
+        try:
+            return studio.check(ws, a, studio.frames_from(body.get("frames", [])), body.get("aspect"))
+        except ValidationError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.post("/api/{slug}/tour/{asset_id}/suggest")
+    def tour_suggest(slug: str, asset_id: str, body: dict = Body(...)) -> dict:
+        ws, a = _photo(slug, asset_id)
+        try:
+            return studio.suggest(ws, a, studio.validate_spec(body.get("spec", {})), body.get("aspect"))
+        except ValidationError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.post("/api/{slug}/tour/{asset_id}/path")
+    def tour_path(slug: str, asset_id: str, body: dict = Body(...)) -> dict:
+        ws, a = _photo(slug, asset_id)
+        try:
+            return studio.path(ws, a, studio.validate_spec(body.get("spec", {})), body.get("aspect"))
+        except ValidationError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.get("/api/{slug}/tour/{asset_id}/frame")
+    def tour_frame(slug: str, asset_id: str, cx: float, cy: float, w: float, aspect: str | None = None,
+                   mode: str = "fill"):
+        ws, a = _photo(slug, asset_id)
+        if w <= 0:
+            raise HTTPException(400, "w must be > 0")
+        return Response(studio.frame_jpeg(ws, a, cx, cy, w, aspect, mode), media_type="image/jpeg")
+
+    @app.put("/api/{slug}/tour/{asset_id}")
+    def tour_save(slug: str, asset_id: str, body: dict = Body(...)) -> dict:
+        ws, a = _photo(slug, asset_id)
+        spec = body.get("spec")
+        try:
+            if spec is not None:
+                spec = studio.validate_spec(spec).model_dump(mode="json")
+            m = edits.set_tour_spec(ws.overrides_path, a.id, spec, body.get("mtime"))
+        except edits.Conflict as e:
+            raise HTTPException(409, str(e)) from e
+        except ValidationError as e:
+            raise HTTPException(400, str(e)) from e
+        return {"mtime": m}
+
+    @app.get("/api/{slug}/tiles/{asset_id}.dzi")
+    def tiles_dzi(slug: str, asset_id: str):
+        ws, a = _photo(slug, asset_id)
+        w, h = studio.master_size(studio.master_of(ws, a))
+        return Response(studio.dzi_xml(w, h), media_type="application/xml")
+
+    @app.get("/api/{slug}/tiles/{asset_id}_files/{level}/{tile}")
+    def tiles_tile(slug: str, asset_id: str, level: int, tile: str):
+        ws, a = _photo(slug, asset_id)
+        try:
+            col, row = (int(v) for v in tile.removesuffix(".jpg").split("_"))
+            data = studio.tile_jpeg(ws, a, level, col, row)
+        except ValueError as e:
+            raise HTTPException(404, str(e)) from e
+        return Response(data, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
 
     # --- jobs -----------------------------------------------------------------------------------------------
     @app.post("/api/jobs")

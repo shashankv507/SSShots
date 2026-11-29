@@ -1,6 +1,8 @@
 // SSShots local UI (PLAN_002 UI-1): runs & decisions, media inspector, outputs, status, jobs.
 // Plain ES module, no build step. All dynamic text goes through esc() before innerHTML.
 
+import { createStudio } from "./studio.js";
+
 const $ = (sel, root = document) => root.querySelector(sel);
 const main = $("#main");
 const state = { slug: new URLSearchParams(location.search).get("input") || localStorage.getItem("ssshots.slug") || "", inputs: [], config: null, jobSel: null, es: null };
@@ -60,6 +62,13 @@ $("#add-input").addEventListener("click", guard(async () => {
 }));
 
 // ---------- jobs ------------------------------------------------------------------------------------
+async function waitJob(id) {
+  for (;;) {
+    const j = await api(`/api/jobs/${id}`);
+    if (j.status === "done" || j.status === "failed") return j;
+    await new Promise((r) => setTimeout(r, 700));
+  }
+}
 async function submitJob(kind, params = {}) {
   const job = await api("/api/jobs", { method: "POST", body: { kind, slug: state.slug, params } });
   toast(`${kind} queued`); openDrawer(job.id); refreshJobs();
@@ -108,10 +117,14 @@ async function selectJob(id) {
 setInterval(guard(refreshJobs), 2000);
 
 // ---------- router -----------------------------------------------------------------------------------
-const views = { runs: viewRuns, media: viewMedia, decisions: viewDecisions, outputs: viewOutputs, status: viewStatus };
+let studio;
+const views = { runs: viewRuns, media: viewMedia, decisions: viewDecisions, outputs: viewOutputs, status: viewStatus,
+                tour: (id) => studio.view(main, id) };
 async function route() {
   const [name, ...rest] = (location.hash.replace(/^#\//, "") || "runs").split("/");
   document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.view === name));
+  if (name !== "tour") studio?.leave();
+  document.querySelector(".inspector")?.remove();
   if (!state.slug && name !== "status") { main.innerHTML = `<div class="empty">No input folders yet. Use <strong>+ Folder</strong> to add one, then run Analyze.</div>`; return; }
   try { await (views[name] || viewRuns)(...rest); } catch (e) { main.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
 }
@@ -228,7 +241,7 @@ async function openInspector(id) {
         .map((v) => `<option value="${v}" ${v === (d.label || "") ? "selected" : ""}>${v || "(no label)"}</option>`).join("")}</select></label>
       <button id="ban" class="${d.banned ? "primary" : ""}" aria-pressed="${d.banned}">${d.banned ? "Banned" : "Ban"}</button>
       <button id="pin" class="${d.pinned ? "primary" : ""}" aria-pressed="${d.pinned}" title="Always include in montages">${d.pinned ? "Pinned" : "Pin"}</button>
-      <button disabled title="Arrives in UI-2">Open in Tour Studio</button>
+      ${isVideo ? "" : `<a class="button" href="#/tour/${esc(a.id)}">Open in Tour Studio</a>`}
     </div>
     <p class="muted" style="font-size:12px">Labels go to <code>labels.yaml</code> (for Evaluate labels); ban/pin go to <code>overrides.yaml</code>. Both are read by the next pipeline run.</p>
     ${isVideo ? videoCharts(d) : photoFacts(d)}
@@ -383,6 +396,7 @@ async function viewStatus() {
 
 // ---------- start ----------------------------------------------------------------------------------------------
 (async () => {
+  studio = createStudio({ api, esc, toast, guard, submitJob, waitJob, state });
   try { state.config = await api("/api/config"); await loadInputs(); await refreshJobs(); } catch (e) { toast(e.message, true); }
   route();
 })();

@@ -85,6 +85,49 @@ def set_list_member(path: Path, key: str, value: str, present: bool, expected_mt
     return _dump(path, data)
 
 
+def set_tour_spec(path: Path, asset_id: str, spec: dict | None, expected_mtime: int | None) -> int:
+    """Write (or with None, remove) one photo's Tour Studio spec under `tour:`, keyed by a 12-char id prefix.
+    Any other key for the same photo (a different prefix, or a legacy `roi:` entry) is replaced."""
+    from ruamel.yaml.comments import CommentedSeq as Seq
+
+    _check(path, expected_mtime)
+    data = _load(path, OVERRIDES_HEADER)
+    for section in ("tour", "roi"):
+        block = data.get(section)
+        if isinstance(block, dict):
+            for key in [k for k in block if asset_id.startswith(str(k))]:
+                del block[key]
+            if not block:
+                del data[section]
+    if spec is not None:
+        tour = data.get("tour")
+        if not isinstance(tour, CommentedMap):
+            tour = CommentedMap()
+            data["tour"] = tour
+
+        def flow(seq) -> Seq:
+            s = Seq(seq)
+            s.fa.set_flow_style()  # boxes on one line: [x1, y1, x2, y2]
+            return s
+
+        entry = CommentedMap()
+        entry["mode"], entry["order"] = spec.get("mode", "assist"), spec.get("order", "keep")
+        frames = Seq()
+        for f in spec.get("frames", []):
+            m = CommentedMap()
+            m["box"] = flow([int(round(float(v))) for v in f["box"]])
+            for k in ("dwell_s", "label", "keep_soft"):
+                if f.get(k) not in (None, "", False):
+                    m[k] = f[k]
+            frames.append(m)
+        entry["frames"] = frames
+        if spec.get("dismissed"):
+            entry["dismissed"] = Seq(flow([int(round(float(v))) for v in b]) for b in spec["dismissed"])
+        tour[asset_id[:12]] = entry
+    Overrides.model_validate(_plain(data))
+    return _dump(path, data)
+
+
 def set_label(path: Path, rel_path: str, label: str | None, expected_mtime: int | None) -> int:
     """Set (or with None, remove) one file's label in labels.yaml, keeping the rest of the file intact."""
     from ..eval.quality import HEADER

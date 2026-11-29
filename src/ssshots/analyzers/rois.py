@@ -162,6 +162,11 @@ def effective_factor(crop_gray: np.ndarray, retention: float) -> float:
 
 
 # --- orchestration ----------------------------------------------------------------------
+def cached_candidates(cache: AnalyzerCache, asset_id: str, aspect: float, *, use_florence: bool,
+                      retention: float) -> list[dict] | None:
+    """Candidates if already computed for this aspect and settings, else None (never runs a model)."""
+    return cache.get(asset_id, ANALYZER, VERSION, _params(aspect, use_florence, retention))
+
 def compute_candidates(photos: list[tuple[Asset, Path]], cache: AnalyzerCache, aspect: float, *,
                        use_florence: bool, retention: float, progress=lambda m: None) -> dict[str, list[dict]]:
     """Return {asset id: candidates}; computes only cache misses. Each photo is (asset, master path).

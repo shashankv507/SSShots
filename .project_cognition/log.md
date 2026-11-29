@@ -73,3 +73,8 @@
 - 124 tests. Verified in a real browser (headless Edge) against samples/ and the synthetic set
 - Bugs found and fixed while checking screenshots: [hidden] overridden by display:flex (drawer always visible, filters broken) -> global rule; ROI boxes misplaced on letterboxed portrait photos -> boxes positioned on an image-sized wrapper; Outputs showed a plan newer than its video -> stale-render warning; port 8765 held by another local Python program -> `ui` picks the next free port; deep links ?input=<slug>
 - Doc guard (tests/test_docs.py) caught the undocumented `ui` command and 4 new packages; docs updated
+
+<!-- 2026-11-29T18:04:02+05:30 [implementation] [ui-2] PLAN_002 UI-2 Tour Studio: work in progress -->
+- Built: overrides `tour:` (TourSpec/TourFrame, legacy roi -> manual); planner modes auto/assist/manual, order keep/auto, per-frame dwell, user frames never dropped (below-budget flagged with fix_box); ops.suggest + "suggest" job; ui/studio.py (DZI tiles from master, check, suggest, path, single-frame render); studio API routes; save via comment-preserving edits; studio.js frontend (OpenSeadragon 5.0.1 vendored, BSD-3) with draw/move/resize, suggestions accept/dismiss, frames list, scrub preview, photo strip
+- Verified: 124 existing tests pass; studio endpoints smoke-tested on DSC06179 (tiles, check flags a 7.8x frame soft, path 53.5 s, frame JPEG)
+- NOT yet done: browser verification of studio.js, UI-2 tests (gate U2), docs (USAGE studio section, DEPENDENCIES OpenSeadragon)

@@ -78,6 +78,30 @@ def plan(ws: Workspace, stream: str, style: StyleConfig, *, photos: list[str] | 
     return OpResult(p, rec.path, summary)
 
 
+def suggest(ws: Workspace, style: StyleConfig, photos: list[str], *, progress=lambda m: None) -> OpResult:
+    """Compute (and cache) AI detail candidates for photos, for the Tour Studio's suggestions."""
+    from .analyzers import rois as roi_an
+    from .core.io import read_json
+    from .core.schema import MediaIndex
+    from .ingest.proxies import ensure_photo_master
+    from .streams.detail_tour import _match
+
+    index = MediaIndex.model_validate(read_json(ws.assets_path))
+    chosen = _match(index, photos)
+    out_w, out_h = style.output_size()
+    with recorded(runs_dir(ws), "suggest", ws.input_dir, {"photos": photos, "aspect": style.aspect}, progress) as rec:
+        cache = ws.cache()
+        with rec.stage("masters"):
+            pairs = [(a, ensure_photo_master(cache, a, ws.input_dir / a.path)) for a in chosen]
+        with rec.stage("detail candidates") as st:
+            res = roi_an.compute_candidates(pairs, cache, out_w / out_h, use_florence=style.tour.use_florence,
+                                            retention=style.tour.effective_retention, progress=rec.log)
+            st["computed"] = len(pairs)
+        summary = {"photos": [a.path for a in chosen], "candidates": {a.path: len(res.get(a.id, [])) for a in chosen}}
+        rec.data["summary"] = summary
+    return OpResult(res, rec.path, summary)
+
+
 def render(ws: Workspace, stream: str, *, name: str = "final", height: int | None = None, quality: int = 18,
            progress=lambda m: None) -> OpResult:
     from .renderers.render_plan import load_plan, render_plan, write_render_report

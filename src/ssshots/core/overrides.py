@@ -18,6 +18,7 @@ from __future__ import annotations
 import fnmatch
 import re
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -38,14 +39,72 @@ def _match_id(prefix: str, asset_id: str) -> bool:
     return asset_id.startswith(prefix)
 
 
+class TourFrame(BaseModel):
+    """A frame the user chose for a Detail Tour (source display pixels)."""
+
+    model_config = ConfigDict(extra="forbid")
+    box: Box
+    dwell_s: float | None = Field(None, gt=0)  # None: the style's tour.dwell_s
+    label: str = ""
+    keep_soft: bool = False  # the user accepted this frame although it is below the sharpness budget
+
+    @field_validator("box")
+    @classmethod
+    def _box_ok(cls, v: Box) -> Box:
+        return _check_box(v)
+
+
+class TourSpec(BaseModel):
+    """Per-photo Tour Studio choices (PLAN_002 UI-2).
+
+    mode:  auto    the AI chooses every detail (user frames ignored)
+           assist  the user's frames, plus AI details for any free slots (default)
+           manual  exactly the user's frames
+    order: keep    the user's frame order (AI additions follow, path-ordered)
+           auto    the shortest camera path through all frames
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["auto", "assist", "manual"] = "assist"
+    order: Literal["keep", "auto"] = "keep"
+    frames: list[TourFrame] = []
+    dismissed: list[Box] = []  # AI suggestions the user rejected: never chosen again for this photo
+
+    @field_validator("dismissed")
+    @classmethod
+    def _dismissed_ok(cls, v: list[Box]) -> list[Box]:
+        for b in v:
+            _check_box(b)
+        return v
+
+
 class Overrides(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     ban: list[str] = []
     pin: list[str] = []
-    roi: dict[str, list[Box]] = {}
+    roi: dict[str, list[Box]] = {}  # legacy: read as manual tour frames
     duration: dict[str, float] = {}
     order: list[str] = []
+    tour: dict[str, TourSpec] = {}
+
+    @field_validator("tour")
+    @classmethod
+    def _tour_keys(cls, v: dict[str, TourSpec]) -> dict[str, TourSpec]:
+        for key in v:
+            if not _ID_RE.match(key):
+                raise ValueError(f"tour key '{key}' must be an asset-id prefix (>= 6 hex chars)")
+        return v
+
+    def tour_for(self, asset: Asset) -> TourSpec | None:
+        """The photo's Tour Studio spec; legacy `roi:` boxes become a manual spec."""
+        for prefix, spec in self.tour.items():
+            if _match_id(prefix, asset.id):
+                return spec
+        boxes = self.rois_for(asset)
+        if boxes:
+            return TourSpec(mode="manual", order="auto", frames=[TourFrame(box=b) for b in boxes])
+        return None
 
     @field_validator("pin")
     @classmethod
