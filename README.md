@@ -19,4 +19,4 @@ uv run pytest
 ```
 
 ## Status
-Phases 0–3 built: `ssshots analyze` (quality filter + contact sheet), `ssshots eval` (labelled tuning) and the Detail Tour (`ssshots plan | preview | render`). Gates G1/G2 wait on real samples, see [samples/README.md](samples/README.md).
+Phases 0–4 built: `ssshots analyze` (quality filter + contact sheet), `ssshots eval` (labelled tuning), Detail Tour and Smart Montage visuals (`ssshots plan --stream detail_tour|smart_montage`, `preview`, `render`). Next: montage audio (Phase 5).

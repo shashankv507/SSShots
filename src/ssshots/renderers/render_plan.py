@@ -1,4 +1,4 @@
-"""Render an EditPlan (Phase 3: photo items; video clips arrive in Phase 4).
+"""Render an EditPlan: photo items (frame renderer) and video clips (FFmpeg segments).
 
 Each item renders to a silent intermediate in the same format (resolution, fps, yuv420p, bt709);
 items are then joined in one FFmpeg graph: `xfade` where the plan asks for a dissolve, `concat`
@@ -9,6 +9,7 @@ otherwise. The camera path is resolution-independent (source pixels), so the sam
 from __future__ import annotations
 
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from ..core.workspace import Workspace
 from ..ingest.proxies import ensure_photo_master
 from .camera import RHO, camera_frames
 from .frames import PhotoFrameRenderer, RenderStats, render_photo_item
+from .segments import render_clip
 
 
 @dataclass
@@ -39,7 +41,7 @@ def _even(x: float) -> int:
 
 
 def render_plan(ws: Workspace, plan: EditPlan, out: Path, *, height: int | None = None, quality: int = 18,
-                progress=lambda m: None) -> PlanRenderResult:
+                clip_workers: int = 3, keep_parts: bool = False, progress=lambda m: None) -> PlanRenderResult:
     t0 = time.perf_counter()
     rho = float(plan.meta.params.get("rho", RHO))  # must match the planner, which speed-checked this path
     scale = (height / plan.meta.height) if height else 1.0
@@ -50,25 +52,40 @@ def render_plan(ws: Workspace, plan: EditPlan, out: Path, *, height: int | None 
     work = out.parent / f".{out.stem}_parts"
     work.mkdir(parents=True, exist_ok=True)
     result = PlanRenderResult(out, out_w, out_h, 0.0)
-    parts: list[Path] = []
-    for item in plan.video_track:
+    parts = [work / f"{item.id}.mp4" for item in plan.video_track]
+
+    # video clips: independent FFmpeg processes, run a few at a time
+    clips = [(item, part) for item, part in zip(plan.video_track, parts) if item.kind == "clip"]
+    if clips:
+        progress(f"rendering {len(clips)} clip segment(s) at {out_w}x{out_h}")
+
+        def clip_job(job: tuple) -> None:
+            item, part = job
+            asset = index[item.src]
+            render_clip(asset, ws.input_dir / asset.path, item, out_w, out_h, plan.meta.fps, part, ws.cache_dir)
+            result.items[item.id] = RenderStats(frames=item.dur_f)
+
+        with ThreadPoolExecutor(max_workers=clip_workers) as pool:
+            list(pool.map(clip_job, clips))
+
+    # photos: frame renderer (already multi-threaded per item)
+    for item, part in zip(plan.video_track, parts):
         if item.kind != "photo":
-            raise NotImplementedError("video clip items are rendered from Phase 4 on")
+            continue
         asset = index[item.src]
         master = ensure_photo_master(cache, asset, ws.input_dir / asset.path)
         renderer = PhotoFrameRenderer(master, asset.width, asset.height, out_w, out_h,
                                       "blurfill" if item.framing == "blurfill" else "fill")
         cam = camera_frames(item.camera, item.dur_f, asset.width, asset.height, aspect, renderer.mode, rho)
-        part = work / f"{item.id}.mp4"
         progress(f"rendering {item.id}: {item.dur_f} frames at {out_w}x{out_h}")
         with FrameWriter(part, out_w, out_h, plan.meta.fps, ws.cache_dir, quality=14, intermediate=True) as wr:
             result.items[item.id] = render_photo_item(renderer, cam, wr)
-        parts.append(part)
 
     _assemble(ws, plan, parts, out, quality)
-    for p in parts:
-        p.unlink(missing_ok=True)
-    work.rmdir()
+    if not keep_parts:
+        for p in parts:
+            p.unlink(missing_ok=True)
+        work.rmdir()
     result.seconds = time.perf_counter() - t0
     return result
 
@@ -79,17 +96,23 @@ def _assemble(ws: Workspace, plan: EditPlan, parts: list[Path], out: Path, quali
     for p in parts:
         inputs += ["-i", p]
     if len(parts) == 1:
-        graph = f"[0:v]{BT709_SETPARAMS}[v]"
+        graph = f"[0:v]settb=1/{fps},setpts=N,{BT709_SETPARAMS}[v]"
     else:
-        chain, prev = [], "[0:v]"
+        # Every segment and every join runs on a 1/fps timebase with pts = frame index. Two reasons:
+        # xfade needs identical timebases on both inputs (concat emits AV_TIME_BASE, encoded segments
+        # their muxer's, e.g. 1/15360); and in microseconds frame 276 of a 30 fps stream is 9199999 us,
+        # just *before* an xfade offset of 9.2 s, so xfade kept one extra frame and the timeline drifted.
+        tb = f"settb=1/{fps},setpts=N"
+        chain = [f"[{i}:v]{tb}[n{i}]" for i in range(len(parts))]
+        prev = "[n0]"
         for i, item in enumerate(plan.video_track[1:], start=1):
             tag = f"[x{i}]"
             tr = item.transition_in
             if tr.kind == "xfade" and tr.dur_f > 0:
-                chain.append(f"{prev}[{i}:v]xfade=transition=fade:duration={tr.dur_f / fps:.6f}:"
-                             f"offset={item.start_f / fps:.6f}{tag}")
+                chain.append(f"{prev}[n{i}]xfade=transition=fade:duration={tr.dur_f / fps:.6f}:"
+                             f"offset={item.start_f / fps:.6f},{tb}{tag}")
             else:
-                chain.append(f"{prev}[{i}:v]concat=n=2:v=1:a=0{tag}")
+                chain.append(f"{prev}[n{i}]concat=n=2:v=1:a=0,{tb}{tag}")
             prev = tag
         graph = ";".join(chain) + f";{prev}{BT709_SETPARAMS}[v]"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -108,7 +131,7 @@ def write_render_report(plan: EditPlan, result: PlanRenderResult, path: Path) ->
     for item in plan.video_track:
         st = result.items.get(item.id)
         lines.append(f"[{item.id}] {item.start_f / fps:6.1f}s +{item.dur_f / fps:5.1f}s  {item.reason}")
-        if st:
+        if st and st.min_ratio != float("inf"):
             verdict = f"within budget >= {budget:.2f}" if st.min_ratio >= budget - 1e-6 else \
                 f"BELOW budget {budget:.2f}: up to {budget / st.min_ratio:.2f}x softer than allowed"
             lines.append(f"    master px per output px: min {st.min_ratio:.2f}, max {st.max_ratio:.2f} ({verdict}); "

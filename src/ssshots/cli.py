@@ -164,7 +164,7 @@ def eval_quality(input_dir: Path = typer.Argument(..., exists=True, file_okay=Fa
         console.print(f"set it with: --set {key}={best[0]:g}  (or edit config/default_style.yaml)")
 
 
-STREAMS = ("detail_tour",)
+STREAMS = ("detail_tour", "smart_montage")
 StreamOpt = typer.Option("detail_tour", "--stream", help=f"Idea stream: {', '.join(STREAMS)}")
 
 
@@ -176,13 +176,19 @@ def plan(input_dir: Path = typer.Argument(..., exists=True, file_okay=False), pr
     from .core.overrides import load_overrides
     from .core.workspace import Workspace
     from .streams.detail_tour import plan_detail_tour
+    from .streams.smart_montage import plan_smart_montage
 
     if stream not in STREAMS:
-        raise typer.BadParameter(f"unknown stream '{stream}'")
+        raise typer.BadParameter(f"unknown stream '{stream}'; choose from {', '.join(STREAMS)}")
     ws = Workspace(project_dir, input_dir)
     _load_index(ws)
-    p = plan_detail_tour(ws, _style(style, set_), load_overrides(ws.overrides_path), photos=photo or None,
-                         progress=console.print)
+    st, ov = _style(style, set_), load_overrides(ws.overrides_path)
+    if stream == "detail_tour":
+        p = plan_detail_tour(ws, st, ov, photos=photo or None, progress=console.print)
+    else:
+        if photo:
+            raise typer.BadParameter("--photo applies to detail_tour; use overrides.yaml pin/ban for montages")
+        p = plan_smart_montage(ws, st, ov, progress=console.print)
     console.print(f"[bold]{stream}[/]: {len(p.video_track)} item(s), {p.duration_f / p.meta.fps:.1f} s "
                   f"at {p.meta.width}x{p.meta.height}")
     for item in p.video_track:

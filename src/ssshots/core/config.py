@@ -84,6 +84,9 @@ class MontageParams(_Strict):
     mmr_lambda: float = 0.7
     moment_gap_min: float = 20.0
     moment_gps_m: float = 500.0
+    max_windows_per_clip: int = 2
+    near_duplicate: float = 0.95  # CLIP cosine at/above which two shots count as the same picture
+    crossfade_s: float = 0.4  # dissolve at moment changes (cuts inside a moment)
 
 
 class AudioParams(_Strict):

@@ -33,7 +33,7 @@ class FFmpegError(RuntimeError):
 
 
 def ffmpeg(args: list[str | Path], *, filter_graph: str | None = None, timeout: float | None = None,
-           overwrite: bool = True) -> str:
+           overwrite: bool = True, cwd: Path | None = None) -> str:
     """Run ffmpeg. If `filter_graph` is given it is written to a temp file and passed with
     `-/filter_complex`; place outputs/maps in `args` as usual. Returns stderr (progress/log)."""
     base: list[str | Path] = [require_tool("ffmpeg"), "-hide_banner", "-nostdin", "-loglevel", "error"]
@@ -50,7 +50,7 @@ def ffmpeg(args: list[str | Path], *, filter_graph: str | None = None, timeout: 
             # insert after the last input so it applies to the whole graph
             last_input = max((i for i, a in enumerate(full) if a == "-i"), default=-2) + 2
             full[last_input:last_input] = ["-/filter_complex", script]
-        proc = run(base + full, timeout=timeout)
+        proc = run(base + full, timeout=timeout, cwd=cwd)
         if proc.returncode != 0:
             raise FFmpegError([str(a) for a in base + full], proc.returncode, proc.stderr)
         return proc.stderr

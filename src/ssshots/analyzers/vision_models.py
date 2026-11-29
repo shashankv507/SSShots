@@ -75,22 +75,31 @@ class ClipScorer:
     aesthetic: object | None  # nn.Linear(512, 1) or None
     device: str
 
-    def score(self, crops: list[Image.Image], batch: int = 32) -> list[dict[str, float]]:
+    def embed(self, images: list[Image.Image], batch: int = 32) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """(N, 512) unit-norm embeddings, (N,) interest, (N,) aesthetic."""
         import torch
 
-        out: list[dict[str, float]] = []
-        for i in range(0, len(crops), batch):
-            x = torch.stack([self.preprocess(c.convert("RGB")) for c in crops[i:i + batch]]).to(self.device)
+        embs, ints, aess = [], [], []
+        for i in range(0, len(images), batch):
+            x = torch.stack([self.preprocess(c.convert("RGB")) for c in images[i:i + batch]]).to(self.device)
             with torch.inference_mode():
                 with torch.autocast(self.device, enabled=self.device == "cuda"):
                     emb = self.model.encode_image(x).float()
                 emb = emb / emb.norm(dim=-1, keepdim=True)
-                pos = emb @ self.text_pos.T
-                neg = emb @ self.text_neg.T
-                interest = pos.topk(2, dim=-1).values.mean(-1) - neg.max(-1).values
+                interest = (emb @ self.text_pos.T).topk(2, dim=-1).values.mean(-1) - (emb @ self.text_neg.T).max(-1).values
                 aes = self.aesthetic(emb).squeeze(-1) if self.aesthetic is not None else torch.zeros(len(emb))
-            for k in range(len(emb)):
-                out.append({"interest": round(float(interest[k]) * 100, 3), "aesthetic": round(float(aes[k]), 3)})
+            embs.append(emb.cpu().numpy())
+            ints.append(interest.float().cpu().numpy() * 100)
+            aess.append(aes.float().cpu().numpy())
+        if not embs:
+            return np.zeros((0, 512), np.float32), np.zeros(0), np.zeros(0)
+        return np.concatenate(embs).astype(np.float32), np.concatenate(ints), np.concatenate(aess)
+
+    def score(self, crops: list[Image.Image], batch: int = 32) -> list[dict[str, float]]:
+        out: list[dict[str, float]] = []
+        _, interest, aes = self.embed(crops, batch)
+        for k in range(len(interest)):
+            out.append({"interest": round(float(interest[k]), 3), "aesthetic": round(float(aes[k]), 3)})
         return out
 
 

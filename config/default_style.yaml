@@ -56,8 +56,11 @@ montage:                  # Smart Mixed Montage
   photo_duration_s: 3.0
   photo_drift: 0.04
   mmr_lambda: 0.7
-  moment_gap_min: 20
-  moment_gps_m: 500
+  moment_gap_min: 20      # minutes between shots that start a new "moment"
+  moment_gps_m: 500       # metres between shots that start a new moment
+  max_windows_per_clip: 2
+  near_duplicate: 0.95    # CLIP similarity at which two shots count as the same picture
+  crossfade_s: 0.4        # dissolve at moment changes; cuts within a moment
 
 audio:
   target_lufs: -14.0

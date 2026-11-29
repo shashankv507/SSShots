@@ -1,13 +1,19 @@
 ---
 active_plan: plan_001
 updated: 2026-11-29
-state: phase-3-built-awaiting-G1-G2
+state: phase-4-built
 ---
 # Architecture: Current State
 
 **Status:** Phases 0–3 built and passing on synthetic media (2026-11-29). **Gate G1** needs ~30 real files in
 `samples/` plus labels; **gate G2** needs a visual judder check of a tour of a real high-res photo.
 Target design: `plans/plan_001.md`.
+
+## Key design points (Phase 4)
+- Assembly runs every segment and join on a 1/fps timebase with pts = frame index: frame-exact timelines
+  (required for Phase 5 audio). Clip segments are padded (`tpad`) and cut with `-frames:v` to exact length.
+- Selection value = λ·quality − (1−λ)·3·max-similarity − moment over-quota penalty; hard rules: near-duplicate,
+  photo share, ≤2 photos in a row (both relax when clips run out), ≤2 windows per clip ≥3 s apart.
 
 ## Key design points (Phase 3)
 - Camera state is (cx, cy, w) in source display px: plans are resolution-independent; preview = same plan at 540p.
@@ -48,7 +54,10 @@ Target design: `plans/plan_001.md`.
 | `renderers/frames.py` | `PhotoFrameRenderer`: trilinear pyramid, sub-pixel cubic warp, blurfill composite; threaded `render_photo_item` |
 | `renderers/render_plan.py` | Per-item intermediates → one-graph assembly (xfade/concat) → output; `render_report` |
 | `core/ffmpeg.py` `FrameWriter` | Raw BGR pipe → H.264 with explicit BT.709 RGB→YUV |
-| `cli.py` | `doctor`, `scan`, `analyze`, `report`, `eval init`, `eval quality`, `plan`, `preview`, `render`, `schema` |
+| `analyzers/embeddings.py` | CLIP embeddings: 1 per photo, 1 per second of video (window = mean of its samples); aesthetic + interest |
+| `streams/smart_montage.py` | Candidates (kept windows + photos), clock offsets, moments, joint scoring, MMR selection with quotas and rules, ordering, items (photo drift, clip framing, stabilize flag) |
+| `renderers/segments.py` | Clip → intermediate: accurate seek, HDR tonemap, CFR, two-pass vidstab, framing graph, exact frame count |
+| `cli.py` | `doctor`, `scan`, `analyze`, `report`, `eval init`, `eval quality`, `plan --stream detail_tour\|smart_montage`, `preview`, `render`, `schema` |
 | `tests/fixtures/make.py` | Synthetic media cropped from a photo-like texture with known motion: steady, smooth pan, shake, blur, pocket, portrait, VFR, HLG, two shots, rotation metadata, burst, EXIF-rotated + dated, HEIC, 12 MP, tiny |
 
 ## Key design points (Phase 2)

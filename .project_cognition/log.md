@@ -40,3 +40,10 @@
   4. the photo's real subject (person on rock) lost to foliage texture -> subject bonus 1.0 for people/animals, 0.4 other detections; and reveal_mode auto (whole photo + blurred background when a crop would hide >25%, e.g. portrait photo in 16:9)
 - Result: DSC06179 tour = village -> houses/boulders -> person -> full reveal; 44.7 s, min 0.80 px/px, 1080p render 59 s. Pacing (10-20 s moves at 0.25 view-widths/s) needs the user's judgement.
 - Also: duplicate candidates (saliency peaks clamped to one edge box) de-duplicated (rois v4).
+
+<!-- 2026-11-29T23:30:00+05:30 [implementation] [phase-4] PLAN_001 Phase 4 built (montage visuals) -->
+- User feedback on the real Detail Tour: "a good first video, captures my intended idea". More user-control + AI requirements deferred until the pipeline is complete (after Phase 5).
+- Phase 4 built: CLIP embeddings (1/s for video), per-device clock offsets, moments, joint scoring, MMR selection with moment quotas and photo/clip rules, chronological order, dissolves at moment changes, photo Ken Burns drift, clip segments (accurate seek, HDR tonemap, CFR, vidstab, fill/blurfill/smartcrop/letterbox), CLI `--stream smart_montage`
+- 98 tests pass. Real samples: 60 s montage of 19/29 photos in 3 moments (hilltop, lake/waterfall, paddies); bursts dropped by CLIP similarity (06203~06204, 06318~06548); 1770/1770 frames; 1080p render 97 s
+- Bugs found and fixed: xfade/concat timebase mismatch; microsecond rounding put frame 276 before a 9.2 s xfade offset (+1 frame drift) -> all joins on a 1/fps timebase with pts = frame index (regression test sweeps offsets); clock-offset window 2 h -> 15 h (time-zone mistakes); soft moment quota starved small moments; last photo overshot the target; photo-only folders stopped short (photo rules now relax when clips run out); stale skip reasons
+- Synthetic textures are near-duplicates to CLIP (cos 0.93-0.99): selection is unit-tested with controlled embeddings; `montage.near_duplicate` is configurable

@@ -38,7 +38,8 @@ def require_tool(name: str) -> Path:
     return path
 
 
-def run(args: list[str | Path], *, timeout: float | None = 120, check: bool = False) -> subprocess.CompletedProcess[str]:
+def run(args: list[str | Path], *, timeout: float | None = 120, check: bool = False,
+        cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
     """Run a tool, capturing UTF-8 text output. args[0] is a tool name or a path."""
     exe = args[0]
     if isinstance(exe, str) and not Path(exe).is_file():
@@ -51,4 +52,5 @@ def run(args: list[str | Path], *, timeout: float | None = 120, check: bool = Fa
         errors="replace",
         timeout=timeout,
         check=check,
+        cwd=cwd,
     )
