@@ -1,0 +1,103 @@
+"""Pipeline operations shared by the CLI and the UI job runner: one code path, one run record each.
+
+Each op loads overrides itself (so UI edits and hand edits are always honoured), records stages,
+model use and a summary to `out/<input>/runs/`, and returns its result plus the record's path.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from .core.config import StyleConfig
+from .core.overrides import load_overrides
+from .core.runs import recorded
+from .core.workspace import Workspace
+
+STREAMS = ("detail_tour", "smart_montage")
+
+
+@dataclass
+class OpResult:
+    value: Any
+    run: Path
+    summary: dict
+
+
+def _settings(style: StyleConfig, sets: dict | None, style_path: Path | None) -> dict:
+    return {"style_file": str(style_path) if style_path else None, "set": sets or {}, "style_hash": style.hash()}
+
+
+def runs_dir(ws: Workspace) -> Path:
+    return ws.out_dir / "runs"
+
+
+def analyze(ws: Workspace, style: StyleConfig, *, sets: dict | None = None, style_path: Path | None = None,
+            report: bool = True, progress=lambda m: None) -> OpResult:
+    from .ingest.analyze import analyze as run_analyze
+
+    with recorded(runs_dir(ws), "analyze", ws.input_dir, _settings(style, sets, style_path), progress) as rec:
+        r = run_analyze(ws, style, load_overrides(ws.overrides_path), progress=rec.log)
+        rec.add_stages(r.timings, r.computed)
+        report_path = None
+        if report:
+            from .report.contact_sheet import write_contact_sheet
+
+            with rec.stage("report"):
+                report_path = write_contact_sheet(ws)
+        summary = {"assets": len(r.index.assets), "kept": r.kept, "rejected": dict(r.reasons.most_common()),
+                   "computed": r.computed, "report": str(report_path) if report_path else None}
+        rec.data["summary"] = summary
+    return OpResult(r, rec.path, summary)
+
+
+def plan(ws: Workspace, stream: str, style: StyleConfig, *, photos: list[str] | None = None, sets: dict | None = None,
+         style_path: Path | None = None, progress=lambda m: None) -> OpResult:
+    if stream not in STREAMS:
+        raise ValueError(f"unknown stream '{stream}'; choose from {', '.join(STREAMS)}")
+    settings = _settings(style, sets, style_path) | {"stream": stream, "photos": photos or []}
+    with recorded(runs_dir(ws), f"plan-{stream}", ws.input_dir, settings, progress) as rec:
+        ov = load_overrides(ws.overrides_path)
+        with rec.stage(f"plan {stream}"):
+            if stream == "detail_tour":
+                from .streams.detail_tour import plan_detail_tour
+
+                p = plan_detail_tour(ws, style, ov, photos=photos or None, progress=rec.log)
+            else:
+                if photos:
+                    raise ValueError("photos apply to detail_tour; use overrides.yaml pin/ban for montages")
+                from .streams.smart_montage import plan_smart_montage
+
+                p = plan_smart_montage(ws, style, ov, progress=rec.log)
+        summary = {"stream": stream, "items": len(p.video_track), "audio_items": len(p.audio_tracks),
+                   "seconds": round(p.duration_f / p.meta.fps, 2), "size": f"{p.meta.width}x{p.meta.height}",
+                   "plan": str(ws.stream_dir(stream) / "edit_plan.json"),
+                   "reasons": [i.reason for i in p.video_track][:50]}
+        rec.data["summary"] = summary
+    return OpResult(p, rec.path, summary)
+
+
+def render(ws: Workspace, stream: str, *, name: str = "final", height: int | None = None, quality: int = 18,
+           progress=lambda m: None) -> OpResult:
+    from .renderers.render_plan import load_plan, render_plan, write_render_report
+
+    plan_path = ws.stream_dir(stream) / "edit_plan.json"
+    if not plan_path.exists():
+        raise FileNotFoundError(f"no plan yet for {stream}: plan it first")
+    settings = {"stream": stream, "name": name, "height": height, "quality": quality}
+    with recorded(runs_dir(ws), f"render-{stream}", ws.input_dir, settings, progress) as rec:
+        p = load_plan(plan_path)
+        out = ws.stream_dir(stream) / f"{name}.mp4"
+        with rec.stage(f"render {name}"):
+            r = render_plan(ws, p, out, height=height, quality=quality, progress=rec.log)
+        report = write_render_report(p, r, ws.stream_dir(stream) / f"{name}_report.txt")
+        worst = min((s.min_ratio for s in r.items.values()), default=float("inf"))
+        budget = float(p.meta.params.get("min_native_ratio", 1.0)) * p.meta.height / r.height
+        summary = {"stream": stream, "output": str(out), "report": str(report), "size": f"{r.width}x{r.height}",
+                   "render_seconds": round(r.seconds, 1), "video_seconds": round(p.duration_f / p.meta.fps, 2),
+                   "min_px_per_px": None if worst == float("inf") else round(worst, 3),
+                   "within_budget": worst >= budget - 1e-6,
+                   "loudness_measured": (r.loudness or {}).get("input_i")}
+        rec.data["summary"] = summary
+    return OpResult(r, rec.path, summary)

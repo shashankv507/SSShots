@@ -66,3 +66,10 @@
 - Superseded PLAN_001 (MVP Phases 0-5 built; G1 + real clips, NVENC driver, downbeat lookahead and Phase 6 carried over)
 - Problem statement -> v2 (user control alongside automation)
 - Corrected earlier log entries whose times had been invented: now marked "(time not recorded)"; only the 14:37:05 and 17:26:54 entries come from the system clock
+
+<!-- 2026-11-29T17:45:07+05:30 [implementation] [ui-1] PLAN_002 UI-1 built (foundation) -->
+- Built: ops.py (shared CLI/UI operations), core/runs.py (run records), ui/ (FastAPI server, single-worker job queue with SSE logs, comment-preserving mtime-guarded edits of overrides.yaml/labels.yaml, no-build frontend with Runs, Media + inspector, Decisions, Outputs, Status, Jobs); CLI `ssshots ui`; CLI analyze/plan/render now write run records via ops
+- Gate U1 met: a plan made through the UI job queue is byte-identical to the CLI's (test); decisions browsable; UI writes only overrides/labels (plus pipeline outputs via jobs)
+- 124 tests. Verified in a real browser (headless Edge) against samples/ and the synthetic set
+- Bugs found and fixed while checking screenshots: [hidden] overridden by display:flex (drawer always visible, filters broken) -> global rule; ROI boxes misplaced on letterboxed portrait photos -> boxes positioned on an image-sized wrapper; Outputs showed a plan newer than its video -> stale-render warning; port 8765 held by another local Python program -> `ui` picks the next free port; deep links ?input=<slug>
+- Doc guard (tests/test_docs.py) caught the undocumented `ui` command and 4 new packages; docs updated

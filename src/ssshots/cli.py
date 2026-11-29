@@ -49,16 +49,20 @@ StyleOpt = typer.Option(None, "--style", help="Style YAML merged over config/def
 SetOpt = typer.Option([], "--set", help="Override one style key, e.g. --set quality.jitter_max=0.01")
 
 
-def _style(style: Path | None, sets: list[str]):
+def parse_sets(sets: list[str]) -> dict:
     import yaml
 
-    from .core.config import load_style
-
-    overrides = {}
+    out = {}
     for s in sets:
         key, _, value = s.partition("=")
-        overrides[key.strip()] = yaml.safe_load(value)
-    return load_style(style, overrides)
+        out[key.strip()] = yaml.safe_load(value)
+    return out
+
+
+def _style(style: Path | None, sets: list[str]):
+    from .core.config import load_style
+
+    return load_style(style, parse_sets(sets))
 
 
 @app.command()
@@ -66,22 +70,21 @@ def analyze(input_dir: Path = typer.Argument(..., exists=True, file_okay=False),
             project_dir: Path = ProjectDir, style: Path | None = StyleOpt, set_: list[str] = SetOpt,
             report: bool = typer.Option(True, help="Write the HTML contact sheet afterwards.")) -> None:
     """Scan, extract metadata, build proxies, score quality and write the media index."""
-    from .core.overrides import load_overrides
+    from . import ops
     from .core.workspace import Workspace
-    from .ingest.analyze import analyze as run_analyze
 
     ws = Workspace(project_dir, input_dir)
-    r = run_analyze(ws, _style(style, set_), load_overrides(ws.overrides_path), progress=console.print)
-    total = len(r.index.assets)
-    console.print(f"[bold]{r.kept}/{total} assets kept[/]; rejected: "
+    res = ops.analyze(ws, _style(style, set_), sets=parse_sets(set_), style_path=style, report=report,
+                      progress=console.print)
+    r = res.value
+    console.print(f"[bold]{r.kept}/{len(r.index.assets)} assets kept[/]; rejected: "
                   + (", ".join(f"{k} {v}" for k, v in r.reasons.most_common()) or "none"))
     console.print("  computed: " + ", ".join(f"{k} {v}" for k, v in r.computed.items()))
     console.print("  seconds:  " + ", ".join(f"{k} {v}" for k, v in r.timings.items()))
     console.print(f"  index: {ws.assets_path}")
-    if report:
-        from .report.contact_sheet import write_contact_sheet
-
-        console.print(f"  report: {write_contact_sheet(ws)}")
+    if res.summary.get("report"):
+        console.print(f"  report: {res.summary['report']}")
+    console.print(f"  run record: {res.run}")
 
 
 @app.command()
@@ -173,48 +176,41 @@ def plan(input_dir: Path = typer.Argument(..., exists=True, file_okay=False), pr
          stream: str = StreamOpt, style: Path | None = StyleOpt, set_: list[str] = SetOpt,
          photo: list[str] = typer.Option([], "--photo", help="Photo(s) to tour (file name, path or id prefix).")) -> None:
     """Build edit_plan.json for a stream from the media index (no rendering)."""
-    from .core.overrides import load_overrides
+    from . import ops
     from .core.workspace import Workspace
-    from .streams.detail_tour import plan_detail_tour
-    from .streams.smart_montage import plan_smart_montage
 
     if stream not in STREAMS:
         raise typer.BadParameter(f"unknown stream '{stream}'; choose from {', '.join(STREAMS)}")
+    if photo and stream != "detail_tour":
+        raise typer.BadParameter("--photo applies to detail_tour; use overrides.yaml pin/ban for montages")
     ws = Workspace(project_dir, input_dir)
     _load_index(ws)
-    st, ov = _style(style, set_), load_overrides(ws.overrides_path)
-    if stream == "detail_tour":
-        p = plan_detail_tour(ws, st, ov, photos=photo or None, progress=console.print)
-    else:
-        if photo:
-            raise typer.BadParameter("--photo applies to detail_tour; use overrides.yaml pin/ban for montages")
-        p = plan_smart_montage(ws, st, ov, progress=console.print)
+    res = ops.plan(ws, stream, _style(style, set_), photos=photo or None, sets=parse_sets(set_), style_path=style,
+                   progress=console.print)
+    p = res.value
     console.print(f"[bold]{stream}[/]: {len(p.video_track)} item(s), {p.duration_f / p.meta.fps:.1f} s "
                   f"at {p.meta.width}x{p.meta.height}")
     for item in p.video_track:
         console.print(f"  {item.id}: {item.reason}")
-    console.print(f"  plan: {ws.stream_dir(stream) / 'edit_plan.json'}")
+    console.print(f"  plan: {res.summary['plan']}")
+    console.print(f"  run record: {res.run}")
 
 
 def _render(input_dir: Path, project_dir: Path, stream: str, name: str, height: int | None, quality: int) -> None:
+    from . import ops
     from .core.workspace import Workspace
-    from .renderers.render_plan import load_plan, render_plan, write_render_report
 
     ws = Workspace(project_dir, input_dir)
-    plan_path = ws.stream_dir(stream) / "edit_plan.json"
-    if not plan_path.exists():
+    if not (ws.stream_dir(stream) / "edit_plan.json").exists():
         console.print(f"[red]no plan yet: run `ssshots plan {input_dir} --stream {stream}` first[/]")
         raise typer.Exit(1)
-    p = load_plan(plan_path)
-    out = ws.stream_dir(stream) / f"{name}.mp4"
-    r = render_plan(ws, p, out, height=height, quality=quality, progress=console.print)
-    report = write_render_report(p, r, ws.stream_dir(stream) / f"{name}_report.txt")
-    worst = min((s.min_ratio for s in r.items.values()), default=1.0)
-    budget = float(p.meta.params.get("min_native_ratio", 1.0)) * p.meta.height / r.height
-    flag = "within budget" if worst >= budget - 1e-6 else "[yellow]below budget: rendering larger than planned[/]"
-    console.print(f"[bold]{out}[/] ({r.width}x{r.height}) in {r.seconds:.1f}s; "
-                  f"min master px per output px {worst:.2f} ({flag})")
-    console.print(f"  report: {report}")
+    res = ops.render(ws, stream, name=name, height=height, quality=quality, progress=console.print)
+    s = res.summary
+    flag = "within budget" if s["within_budget"] else "[yellow]below budget: rendering larger than planned[/]"
+    ratio = f"min master px per output px {s['min_px_per_px']:.2f} ({flag})" if s["min_px_per_px"] else ""
+    console.print(f"[bold]{s['output']}[/] ({s['size']}) in {s['render_seconds']:.1f}s; {ratio}")
+    console.print(f"  report: {s['report']}")
+    console.print(f"  run record: {res.run}")
 
 
 @app.command()
@@ -229,6 +225,38 @@ def render(input_dir: Path = typer.Argument(..., exists=True, file_okay=False), 
            stream: str = StreamOpt, quality: int = typer.Option(18, help="CRF/CQ: lower is better quality.")) -> None:
     """Full-resolution render of the current plan."""
     _render(input_dir, project_dir, stream, "final", None, quality)
+
+
+@app.command()
+def ui(project_dir: Path = ProjectDir,
+       input_dir: list[Path] = typer.Option([], "--input", help="Input folder(s) to show (others already analysed "
+                                                                 "in this project appear automatically)."),
+       port: int = typer.Option(8765, help="Port on 127.0.0.1."),
+       browser: bool = typer.Option(True, help="Open the browser.")) -> None:
+    """Local web UI: runs and decisions, media inspector, jobs (localhost only)."""
+    import socket
+    import threading
+    import webbrowser
+
+    import uvicorn
+
+    from .ui.server import create_app
+
+    def free(p: int) -> bool:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            return s.connect_ex(("127.0.0.1", p)) != 0
+
+    wanted = port
+    while not free(port) and port < wanted + 20:
+        port += 1
+    if port != wanted:
+        console.print(f"[yellow]port {wanted} is in use by another program; using {port}[/]")
+    app_ = create_app(project_dir, input_dir)
+    url = f"http://127.0.0.1:{port}/"
+    console.print(f"SSShots UI at [bold]{url}[/] (Ctrl+C to stop)")
+    if browser:
+        threading.Timer(1.0, webbrowser.open, args=[url]).start()
+    uvicorn.run(app_, host="127.0.0.1", port=port, log_level="warning")
 
 
 @app.command()

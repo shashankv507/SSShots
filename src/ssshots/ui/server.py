@@ -1,0 +1,340 @@
+"""FastAPI app for the local UI (PLAN_002 UI-1). Listens on 127.0.0.1 only (see `ssshots ui`).
+
+Read side: the pipeline's own files (media index, windows/audio/rois, decision logs, run records,
+plans, renders, cache entries). Write side: only overrides.yaml and labels.yaml (via `edits`), and
+pipeline runs via the job queue (which go through `ssshots.ops`, like the CLI).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+from typing import Any
+
+from fastapi import Body, FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+
+from ..analyzers import audio_tags, photo_quality
+from ..core.config import load_style
+from ..core.decisions import read_decisions
+from ..core.io import read_json
+from ..core.overrides import load_overrides
+from ..core.runs import list_runs
+from ..core.schema import MediaIndex, MediaKind
+from ..core.workspace import Workspace
+from ..ingest import proxies
+from . import edits
+from .jobs import JobManager
+
+STATIC = Path(__file__).parent / "static"
+STREAMS = ("detail_tour", "smart_montage")
+
+
+class Registry:
+    """Input folders known to the UI: given on the command line, added in the UI, or found under out/."""
+
+    def __init__(self, project_dir: Path, inputs: list[Path]):
+        self.project_dir = project_dir.resolve()
+        self._explicit = [p.resolve() for p in inputs]
+
+    def all(self) -> dict[str, Workspace]:
+        found: dict[str, Workspace] = {}
+        for p in self._explicit:
+            ws = Workspace(self.project_dir, p)
+            found[ws.out_dir.name] = ws
+        for assets in sorted((self.project_dir / "out").glob("*/media_index/assets.json")):
+            try:
+                input_dir = Path(read_json(assets)["input_dir"])
+            except Exception:  # noqa: BLE001 - skip unreadable/legacy indexes
+                continue
+            ws = Workspace(self.project_dir, input_dir)
+            if ws.out_dir == assets.parent.parent:
+                found.setdefault(ws.out_dir.name, ws)
+        return found
+
+    def add(self, path: Path) -> Workspace:
+        path = path.resolve()
+        if not path.is_dir():
+            raise ValueError(f"not a folder: {path}")
+        if path not in self._explicit:
+            self._explicit.append(path)
+        return Workspace(self.project_dir, path)
+
+    def get(self, slug: str) -> Workspace:
+        ws = self.all().get(slug)
+        if ws is None:
+            raise HTTPException(404, f"unknown input '{slug}'")
+        return ws
+
+
+def _index(ws: Workspace) -> MediaIndex | None:
+    return MediaIndex.model_validate(read_json(ws.assets_path)) if ws.assets_path.exists() else None
+
+
+def _json_or_none(p: Path):
+    return read_json(p) if p.exists() else None
+
+
+def _inside(base: Path, rel: str) -> Path:
+    p = (base / rel).resolve()
+    if base.resolve() not in p.parents and p != base.resolve():
+        raise HTTPException(400, "path outside the output folder")
+    if not p.is_file():
+        raise HTTPException(404, "no such file")
+    return p
+
+
+def create_app(project_dir: Path, inputs: list[Path] | None = None) -> FastAPI:
+    reg = Registry(project_dir, inputs or [])
+    jobs = JobManager(reg.project_dir, reg.get)
+    app = FastAPI(title="SSShots", docs_url="/api/docs", redoc_url=None)
+    app.state.registry, app.state.jobs = reg, jobs
+
+    # --- inputs, config, status -------------------------------------------------------------
+    @app.get("/api/inputs")
+    def inputs_list() -> list[dict]:
+        out = []
+        for slug, ws in reg.all().items():
+            idx = _index(ws)
+            runs = list_runs(ws.out_dir / "runs", limit=1)
+            out.append({"slug": slug, "input_dir": str(ws.input_dir), "analyzed": idx is not None,
+                        "assets": len(idx.assets) if idx else 0,
+                        "kept": sum(a.verdict == "keep" for a in idx.assets) if idx else 0,
+                        "last_run": runs[0] if runs else None,
+                        "streams": [s for s in STREAMS if (ws.stream_dir(s) / "edit_plan.json").exists()]})
+        return out
+
+    @app.post("/api/inputs")
+    def inputs_add(path: str = Body(..., embed=True)) -> dict:
+        try:
+            ws = reg.add(Path(path))
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return {"slug": ws.out_dir.name, "input_dir": str(ws.input_dir)}
+
+    @app.get("/api/config")
+    def config() -> dict:
+        return load_style().model_dump(mode="json")
+
+    @app.get("/api/capabilities")
+    def capabilities() -> dict:
+        return _json_or_none(reg.project_dir / ".cache" / "capabilities.json") or {}
+
+    # --- media ----------------------------------------------------------------------------------
+    @app.get("/api/{slug}/assets")
+    def assets(slug: str) -> list[dict]:
+        ws = reg.get(slug)
+        idx = _index(ws)
+        if idx is None:
+            return []
+        ov = load_overrides(ws.overrides_path)
+        pins = {p.id_prefix for p in ov.pins()}
+        out = []
+        for a in sorted(idx.assets, key=lambda a: a.path.lower()):
+            d = a.model_dump(mode="json", include={"id", "path", "kind", "verdict", "reasons", "width", "height",
+                                                    "duration_s", "time_utc", "hdr", "is_vfr", "rotation"})
+            d["banned"] = ov.is_banned(a) is not None
+            d["pinned"] = any(a.id.startswith(p) for p in pins)
+            out.append(d)
+        return out
+
+    @app.get("/api/{slug}/assets/{asset_id}")
+    def asset_detail(slug: str, asset_id: str) -> dict:
+        ws = reg.get(slug)
+        idx = _index(ws)
+        a = idx.by_id().get(asset_id) if idx else None
+        if a is None:
+            raise HTTPException(404, "unknown asset")
+        cache = ws.cache()
+        ov = load_overrides(ws.overrides_path)
+        labels_path = ws.input_dir / "labels.yaml"
+        label = None
+        if labels_path.exists():
+            from ..eval.quality import load_labels
+
+            label = load_labels(labels_path).get(a.path.replace("\\", "/"))
+        decisions = [d.model_dump() for p in sorted((ws.out_dir / "logs").glob("*.jsonl"))
+                     for d in read_decisions(p) if d.subject.startswith(a.id)]
+        return {
+            "asset": a.model_dump(mode="json"),
+            "photo_metrics": cache.get(a.id, photo_quality.ANALYZER, photo_quality.VERSION),
+            "windows": _json_or_none(ws.index_dir / "windows" / f"{a.id}.json"),
+            "audio": _json_or_none(ws.index_dir / "audio" / f"{a.id}.json"),
+            "audio_tags": cache.get(a.id, audio_tags.ANALYZER, audio_tags.VERSION),
+            "rois": _json_or_none(ws.index_dir / "rois" / f"{a.id}.json"),
+            "decisions": decisions[:200],
+            "label": label,
+            "banned": ov.is_banned(a) is not None,
+            "pinned": any(a.id.startswith(p.id_prefix) for p in ov.pins()),
+        }
+
+    @app.get("/api/{slug}/thumb/{asset_id}")
+    def thumb(slug: str, asset_id: str):
+        ws = reg.get(slug)
+        idx = _index(ws)
+        a = idx.by_id().get(asset_id) if idx else None
+        if a is None:
+            raise HTTPException(404, "unknown asset")
+        if a.kind is MediaKind.image:
+            p = proxies.thumb_path(ws.cache(), a.id)
+        else:
+            from ..report.contact_sheet import ensure_video_strip
+
+            p = ensure_video_strip(ws.cache(), a)
+        if p is None or not p.exists():
+            raise HTTPException(404, "no preview yet: analyze first")
+        return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": "max-age=3600"})
+
+    @app.get("/api/{slug}/proxy/{asset_id}")
+    def proxy(slug: str, asset_id: str):
+        """1024 px photo or 960 px / 15 fps video preview copy (seekable)."""
+        ws = reg.get(slug)
+        idx = _index(ws)
+        a = idx.by_id().get(asset_id) if idx else None
+        if a is None:
+            raise HTTPException(404, "unknown asset")
+        cache = ws.cache()
+        p = proxies.photo_proxy_path(cache, a.id) if a.kind is MediaKind.image else proxies.video_proxy_path(cache, a.id)
+        if not p.exists():
+            raise HTTPException(404, "no preview yet: analyze first")
+        return FileResponse(p, media_type="image/jpeg" if a.kind is MediaKind.image else "video/mp4")
+
+    # --- decisions, runs, outputs -------------------------------------------------------------------
+    @app.get("/api/{slug}/decisions")
+    def decisions(slug: str, stage: str | None = None, verdict: str | None = None, q: str | None = None,
+                  offset: int = 0, limit: int = Query(200, le=2000)) -> dict:
+        ws = reg.get(slug)
+        idx = _index(ws)
+        names = {a.id: a.path for a in idx.assets} if idx else {}
+        rows = []
+        for p in sorted((ws.out_dir / "logs").glob("*.jsonl")):
+            for d in read_decisions(p):
+                if stage and d.stage != stage or verdict and d.verdict != verdict:
+                    continue
+                row = d.model_dump() | {"log": p.stem, "path": names.get(d.subject.split("@")[0], "")}
+                if q and q.lower() not in json.dumps(row).lower():
+                    continue
+                rows.append(row)
+        stages = sorted({r["stage"] for r in rows}) if not stage else [stage]
+        return {"total": len(rows), "rows": rows[offset:offset + limit], "stages": stages}
+
+    @app.get("/api/{slug}/runs")
+    def runs(slug: str) -> list[dict]:
+        return list_runs(reg.get(slug).out_dir / "runs")
+
+    @app.get("/api/{slug}/runs/{run_id}")
+    def run_detail(slug: str, run_id: str) -> dict:
+        p = _inside(reg.get(slug).out_dir / "runs", f"{run_id}.json")
+        return read_json(p)
+
+    @app.get("/api/{slug}/outputs")
+    def outputs(slug: str) -> dict:
+        ws = reg.get(slug)
+        out: dict[str, Any] = {}
+        for s in STREAMS:
+            d = ws.stream_dir(s)
+            if not d.exists():
+                continue
+            plan = _json_or_none(d / "edit_plan.json")
+            out[s] = {
+                "files": sorted(f.name for f in d.iterdir() if f.is_file() and not f.name.startswith(".")),
+                "mtimes": {f.name: f.stat().st_mtime for f in d.iterdir() if f.is_file() and not f.name.startswith(".")},
+                "plan": None if plan is None else {
+                    "items": len(plan["video_track"]), "audio_items": len(plan.get("audio_tracks", [])),
+                    "fps": plan["meta"]["fps"], "size": f"{plan['meta']['width']}x{plan['meta']['height']}",
+                    "seconds": round(max((i["start_f"] + i["dur_f"] for i in plan["video_track"]), default=0)
+                                     / plan["meta"]["fps"], 2),
+                    "reasons": [{"id": i["id"], "reason": i["reason"]} for i in plan["video_track"]]},
+            }
+        return out
+
+    @app.get("/api/{slug}/file")
+    def out_file(slug: str, path: str):
+        ws = reg.get(slug)
+        p = _inside(ws.out_dir, path)
+        types = {".mp4": "video/mp4", ".txt": "text/plain; charset=utf-8", ".json": "application/json",
+                 ".html": "text/html; charset=utf-8", ".jsonl": "text/plain; charset=utf-8"}
+        return FileResponse(p, media_type=types.get(p.suffix, "application/octet-stream"))
+
+    # --- edits (overrides / labels) -------------------------------------------------------------------
+    @app.get("/api/{slug}/overrides")
+    def overrides_get(slug: str) -> dict:
+        return edits.read_text(reg.get(slug).overrides_path)
+
+    @app.post("/api/{slug}/overrides/{key}")
+    def overrides_set(slug: str, key: str, body: dict = Body(...)) -> dict:
+        if key not in ("ban", "pin"):
+            raise HTTPException(400, "only ban and pin can be toggled here")
+        ws = reg.get(slug)
+        try:
+            m = edits.set_list_member(ws.overrides_path, key, str(body["value"]), bool(body["present"]),
+                                      body.get("mtime"))
+        except edits.Conflict as e:
+            raise HTTPException(409, str(e)) from e
+        return {"mtime": m}
+
+    @app.get("/api/{slug}/labels")
+    def labels_get(slug: str) -> dict:
+        return edits.read_text(reg.get(slug).input_dir / "labels.yaml")
+
+    @app.post("/api/{slug}/labels")
+    def labels_set(slug: str, body: dict = Body(...)) -> dict:
+        ws = reg.get(slug)
+        try:
+            m = edits.set_label(ws.input_dir / "labels.yaml", body["path"], body.get("label"), body.get("mtime"))
+        except edits.Conflict as e:
+            raise HTTPException(409, str(e)) from e
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return {"mtime": m}
+
+    # --- jobs -----------------------------------------------------------------------------------------------
+    @app.post("/api/jobs")
+    def job_submit(body: dict = Body(...)) -> dict:
+        kind, slug = body.get("kind"), body.get("slug", "")
+        if kind != "doctor":
+            reg.get(slug)
+        try:
+            return jobs.submit(kind, slug, body.get("params") or {}).public()
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.get("/api/jobs")
+    def job_list() -> list[dict]:
+        return jobs.list()
+
+    @app.get("/api/jobs/{job_id}")
+    def job_get(job_id: str) -> dict:
+        j = jobs.get(job_id)
+        if j is None:
+            raise HTTPException(404, "unknown job")
+        return j.public(with_log=True)
+
+    @app.get("/api/jobs/{job_id}/events")
+    async def job_events(job_id: str):
+        """Server-sent events: new log lines as they arrive, then a final status event."""
+        j = jobs.get(job_id)
+        if j is None:
+            raise HTTPException(404, "unknown job")
+
+        async def stream():
+            sent = 0
+            while True:
+                while sent < len(j.log):
+                    yield f"data: {json.dumps({'line': j.log[sent]})}\n\n"
+                    sent += 1
+                if j.status in ("done", "failed"):
+                    yield f"event: end\ndata: {json.dumps(j.public())}\n\n"
+                    return
+                await asyncio.sleep(0.3)
+
+        return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+    @app.exception_handler(FileNotFoundError)
+    async def not_found(_, exc: FileNotFoundError):
+        return JSONResponse(status_code=404, content={"detail": str(exc)})
+
+    app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")
+    return app

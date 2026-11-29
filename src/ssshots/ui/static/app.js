@@ -1,0 +1,388 @@
+// SSShots local UI (PLAN_002 UI-1): runs & decisions, media inspector, outputs, status, jobs.
+// Plain ES module, no build step. All dynamic text goes through esc() before innerHTML.
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const main = $("#main");
+const state = { slug: new URLSearchParams(location.search).get("input") || localStorage.getItem("ssshots.slug") || "", inputs: [], config: null, jobSel: null, es: null };
+
+// ---------- helpers ----------------------------------------------------------------------------
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmtS = (s) => (s == null ? "–" : s < 60 ? `${(+s).toFixed(1)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`);
+const when = (iso) => (iso ? new Date(iso).toLocaleString([], { dateStyle: "short", timeStyle: "medium" }) : "–");
+
+async function api(path, opts = {}) {
+  const init = { ...opts, headers: { "Content-Type": "application/json", ...(opts.headers || {}) } };
+  if (init.body && typeof init.body !== "string") init.body = JSON.stringify(init.body);
+  const res = await fetch(path, init);
+  if (!res.ok) {
+    let detail = res.statusText;
+    try { detail = (await res.json()).detail || detail; } catch { /* not json */ }
+    const err = new Error(detail); err.status = res.status; throw err;
+  }
+  return res.headers.get("content-type")?.includes("json") ? res.json() : res.text();
+}
+
+let toastTimer;
+function toast(msg, isError = false) {
+  const t = $("#toast");
+  t.textContent = msg; t.className = "toast" + (isError ? " error" : ""); t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), isError ? 6000 : 2500);
+}
+const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message, true); } };
+
+function parseSets(text) {
+  const out = {};
+  for (const part of text.split(/[;\n]/).map((s) => s.trim()).filter(Boolean)) {
+    const i = part.indexOf("=");
+    if (i < 1) throw new Error(`setting "${part}" must look like key=value`);
+    const raw = part.slice(i + 1).trim();
+    out[part.slice(0, i).trim()] = raw === "true" ? true : raw === "false" ? false : raw !== "" && !isNaN(raw) ? Number(raw) : raw;
+  }
+  return out;
+}
+
+// ---------- inputs ---------------------------------------------------------------------------------
+async function loadInputs() {
+  state.inputs = await api("/api/inputs");
+  if (!state.inputs.find((i) => i.slug === state.slug)) state.slug = state.inputs[0]?.slug || "";
+  const sel = $("#input-select");
+  sel.innerHTML = state.inputs.map((i) =>
+    `<option value="${esc(i.slug)}" ${i.slug === state.slug ? "selected" : ""}>${esc(i.input_dir)} (${i.assets})</option>`).join("")
+    || `<option value="">no inputs yet: add a folder</option>`;
+}
+$("#input-select").addEventListener("change", (e) => { state.slug = e.target.value; localStorage.setItem("ssshots.slug", state.slug); route(); });
+$("#add-input").addEventListener("click", guard(async () => {
+  const path = prompt("Folder with photos/videos (full path):");
+  if (!path) return;
+  const r = await api("/api/inputs", { method: "POST", body: { path } });
+  state.slug = r.slug; localStorage.setItem("ssshots.slug", r.slug);
+  await loadInputs(); toast("Added. Run Analyze from the Runs page."); location.hash = "#/runs";
+}));
+
+// ---------- jobs ------------------------------------------------------------------------------------
+async function submitJob(kind, params = {}) {
+  const job = await api("/api/jobs", { method: "POST", body: { kind, slug: state.slug, params } });
+  toast(`${kind} queued`); openDrawer(job.id); refreshJobs();
+  return job;
+}
+function openDrawer(jobId) {
+  $("#drawer").hidden = false; $("#job-pill").setAttribute("aria-expanded", "true");
+  if (jobId) selectJob(jobId);
+}
+$("#job-pill").addEventListener("click", () => ($("#drawer").hidden ? openDrawer() : closeDrawer()));
+$("#drawer-close").addEventListener("click", () => closeDrawer());
+function closeDrawer() { $("#drawer").hidden = true; $("#job-pill").setAttribute("aria-expanded", "false"); }
+
+let lastBusy = false;
+async function refreshJobs() {
+  const jobs = await api("/api/jobs");
+  const running = jobs.find((j) => j.status === "running") || jobs.find((j) => j.status === "queued");
+  const pill = $("#job-pill");
+  pill.className = "job-pill" + (running ? " running" : jobs[0]?.status === "failed" ? " failed" : "");
+  $("#job-pill-text").textContent = running ? `${running.kind}: ${running.status}` : jobs.length ? `Last: ${jobs[0].kind} ${jobs[0].status}` : "No jobs";
+  $("#job-list").innerHTML = jobs.map((j) => `<li data-id="${esc(j.id)}" class="${j.id === state.jobSel ? "sel" : ""}">
+      <span class="badge ${esc(j.status)}">${esc(j.status)}</span> <strong>${esc(j.kind)}</strong>
+      ${j.params?.stream ? `<span class="muted">${esc(j.params.stream)}</span>` : ""}<br>
+      <span class="muted">${when(j.created)}</span></li>`).join("") || `<li class="muted">No jobs yet</li>`;
+  if (lastBusy && !running) { route(); loadInputs(); }  // a job just finished: refresh what's on screen
+  lastBusy = !!running;
+}
+$("#job-list").addEventListener("click", (e) => { const li = e.target.closest("li[data-id]"); if (li) selectJob(li.dataset.id); });
+async function selectJob(id) {
+  state.jobSel = id; state.es?.close();
+  const log = $("#job-log");
+  const job = await api(`/api/jobs/${id}`);
+  log.textContent = job.log.join("\n");
+  if (job.status === "queued" || job.status === "running") {
+    let n = job.log.length;
+    state.es = new EventSource(`/api/jobs/${id}/events`);
+    state.es.onmessage = (ev) => {
+      if (n-- > 0) return;  // skip lines already shown
+      log.textContent += (log.textContent ? "\n" : "") + JSON.parse(ev.data).line; log.scrollTop = log.scrollHeight;
+    };
+    state.es.addEventListener("end", () => { state.es.close(); refreshJobs(); });
+  }
+  if (job.error) log.textContent += `\n\nERROR: ${job.error}`;
+  log.scrollTop = log.scrollHeight; refreshJobs();
+}
+setInterval(guard(refreshJobs), 2000);
+
+// ---------- router -----------------------------------------------------------------------------------
+const views = { runs: viewRuns, media: viewMedia, decisions: viewDecisions, outputs: viewOutputs, status: viewStatus };
+async function route() {
+  const [name, ...rest] = (location.hash.replace(/^#\//, "") || "runs").split("/");
+  document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.view === name));
+  if (!state.slug && name !== "status") { main.innerHTML = `<div class="empty">No input folders yet. Use <strong>+ Folder</strong> to add one, then run Analyze.</div>`; return; }
+  try { await (views[name] || viewRuns)(...rest); } catch (e) { main.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+window.addEventListener("hashchange", route);
+
+// ---------- Runs -------------------------------------------------------------------------------------------
+async function viewRuns(runId) {
+  const runs = await api(`/api/${state.slug}/runs`);
+  const sel = runId || runs[0]?.id;
+  main.innerHTML = `
+    <h1>Runs</h1>
+    <div class="actions panel">
+      <button class="primary" data-job="analyze">Analyze</button>
+      <select id="stream" aria-label="Stream"><option value="detail_tour">Detail Tour</option><option value="smart_montage">Smart Montage</option></select>
+      <button data-job="plan">Plan</button><button data-job="preview">Preview 540p</button><button data-job="render">Render</button>
+      <button data-job="eval" title="Agreement with samples/labels.yaml">Evaluate labels</button>
+      <input type="text" id="sets" placeholder="settings, e.g. target_duration_s=60; music=music/carefree_kevin_macleod.mp3" aria-label="Settings">
+    </div>
+    <div class="split">
+      <div class="panel" style="padding:0"><ul class="list" id="run-list">${runs.map((r) => `
+        <li data-id="${esc(r.id)}" class="${r.id === sel ? "sel" : ""}">
+          <div class="row"><span class="badge ${esc(r.status)}">${esc(r.status)}</span><strong>${esc(r.command)}</strong>
+          <span class="muted" style="margin-left:auto">${fmtS(r.seconds)}</span></div>
+          <span class="muted">${when(r.started)}</span></li>`).join("") || `<li class="muted">No runs recorded yet. Runs from the CLI and from here both appear.</li>`}
+      </ul></div>
+      <div id="run-detail"></div>
+    </div>`;
+  main.querySelectorAll("[data-job]").forEach((b) => b.addEventListener("click", guard(async () => {
+    const kind = b.dataset.job, params = { set: parseSets($("#sets").value) };
+    if (["plan", "preview", "render"].includes(kind)) params.stream = $("#stream").value;
+    await submitJob(kind, params);
+  })));
+  $("#run-list").addEventListener("click", (e) => { const li = e.target.closest("li[data-id]"); if (li) location.hash = `#/runs/${li.dataset.id}`; });
+  if (sel) await showRun(sel);
+}
+async function showRun(id) {
+  const r = await api(`/api/${state.slug}/runs/${id}`);
+  const max = Math.max(0.01, ...r.stages.map((s) => s.seconds || 0));
+  const s = r.summary || {};
+  $("#run-detail").innerHTML = `
+    <div class="panel">
+      <div class="row"><h1 style="margin:0">${esc(r.command)}</h1><span class="badge ${esc(r.status)}">${esc(r.status)}</span>
+        <span class="muted">${when(r.started)} · ${fmtS(r.seconds)}</span></div>
+      ${r.error ? `<pre class="report" style="color:var(--reject)">${esc(r.error)}</pre>` : ""}
+      <h2>Stages</h2>
+      <div class="bars"><span class="muted">stage</span><span></span><span class="muted">time</span><span class="muted">computed</span>
+        ${r.stages.map((st) => `<span>${esc(st.name)}</span><div class="bar" style="width:${(100 * (st.seconds || 0)) / max}%"></div>
+          <span class="num mono">${fmtS(st.seconds)}</span><span class="num mono">${st.computed ?? ""}</span>`).join("")}</div>
+      ${r.models.length ? `<h2>GPU models</h2><table><tr><th>model</th><th>device</th><th class="num">peak memory</th><th class="num">time</th></tr>
+        ${r.models.map((m) => `<tr><td>${esc(m.name)}</td><td>${esc(m.device)}</td><td class="num">${m.peak_gb.toFixed(2)} GB</td><td class="num">${fmtS(m.seconds)}</td></tr>`).join("")}</table>` : ""}
+      <h2>Result</h2><dl class="kv">${Object.entries(s).filter(([k]) => k !== "reasons").map(([k, v]) =>
+        `<dt>${esc(k)}</dt><dd class="mono">${esc(typeof v === "object" ? JSON.stringify(v) : v)}</dd>`).join("")}</dl>
+      ${s.reasons ? `<h2>Plan items</h2><ol class="mono" style="font-size:12px">${s.reasons.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}
+      <h2>Settings</h2><pre class="report">${esc(JSON.stringify(r.settings, null, 2))}</pre>
+      <h2>Log</h2><pre class="report">${esc((r.log || []).join("\n") || "(no messages: everything came from cache)")}</pre>
+    </div>`;
+}
+
+// ---------- Media -------------------------------------------------------------------------------------------
+async function viewMedia(assetId) {
+  const assets = await api(`/api/${state.slug}/assets`);
+  const reasons = [...new Set(assets.flatMap((a) => a.reasons.map((r) => r.split(":")[0])))];
+  main.innerHTML = `
+    <h1>Media <span class="muted">${assets.filter((a) => a.verdict === "keep").length} kept of ${assets.length}</span></h1>
+    <div class="chips" role="toolbar" aria-label="Filter">
+      ${["all", "keep", "reject", "image", "video", "banned", "pinned", ...reasons].map((f, i) =>
+        `<button class="chip" data-f="${esc(f)}" aria-pressed="${i === 0}">${esc(f)}</button>`).join("")}
+      <input type="search" id="q" placeholder="filter by name" aria-label="Filter by name">
+    </div>
+    <div class="grid" id="grid">${assets.map((a) => `
+      <button class="card ${esc(a.verdict)}" data-id="${esc(a.id)}" data-tags="${esc([a.verdict, a.kind, a.banned ? "banned" : "", a.pinned ? "pinned" : "", ...a.reasons.map((r) => r.split(":")[0])].join(" "))}" data-name="${esc(a.path.toLowerCase())}">
+        <img loading="lazy" alt="" src="/api/${state.slug}/thumb/${esc(a.id)}">
+        <span class="meta"><span class="name">${esc(a.path)}</span>
+          <span class="flags"><span class="badge ${esc(a.verdict)}">${esc(a.verdict)}</span>${a.reasons.map((r) => `<span class="badge">${esc(r.split(":")[0])}</span>`).join("")}
+          ${a.banned ? `<span class="badge failed">banned</span>` : ""}${a.pinned ? `<span class="badge ok">pinned</span>` : ""}</span>
+          <span class="muted">${a.width ?? "?"}×${a.height ?? "?"}${a.duration_s ? ` · ${a.duration_s.toFixed(1)} s` : ""}${a.hdr && a.hdr !== "sdr" ? ` · ${esc(a.hdr.toUpperCase())}` : ""}</span>
+        </span></button>`).join("") || `<div class="empty">Nothing analysed yet: run Analyze on the Runs page.</div>`}</div>`;
+  let filter = "all";
+  const apply = () => {
+    const q = $("#q").value.toLowerCase();
+    main.querySelectorAll(".card").forEach((c) => {
+      c.hidden = !((filter === "all" || c.dataset.tags.split(" ").includes(filter)) && (!q || c.dataset.name.includes(q)));
+    });
+  };
+  main.querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => {
+    filter = b.dataset.f; main.querySelectorAll(".chip").forEach((x) => x.setAttribute("aria-pressed", x === b)); apply();
+  }));
+  $("#q").addEventListener("input", apply);
+  $("#grid").addEventListener("click", (e) => { const c = e.target.closest(".card"); if (c) location.hash = `#/media/${c.dataset.id}`; });
+  if (assetId) await openInspector(assetId);
+}
+
+async function openInspector(id) {
+  const d = await api(`/api/${state.slug}/assets/${id}`);
+  const a = d.asset, isVideo = a.kind === "video";
+  document.querySelector(".inspector")?.remove();
+  const el = document.createElement("aside");
+  el.className = "inspector"; el.setAttribute("aria-label", `Inspector for ${a.path}`);
+  const rois = (d.rois || []).slice(0, 12).map((r) => {
+    const [x0, y0, x1, y1] = r.box;
+    return `<div class="roi ${esc(r.verdict)}" style="left:${(100 * x0) / a.width}%;top:${(100 * y0) / a.height}%;width:${(100 * (x1 - x0)) / a.width}%;height:${(100 * (y1 - y0)) / a.height}%">
+      ${r.verdict === "keep" ? `<span>${esc(r.label || "")} ${r.scores?.zoom ? r.scores.zoom + "×" : ""}</span>` : ""}</div>`;
+  }).join("");
+  el.innerHTML = `
+    <button class="close ghost" aria-label="Close inspector">✕</button>
+    <h1 style="word-break:break-all">${esc(a.path)}</h1>
+    <div class="row" style="margin-bottom:10px"><span class="badge ${esc(a.verdict)}">${esc(a.verdict)}</span>
+      ${a.reasons.map((r) => `<span class="badge">${esc(r)}</span>`).join("")}</div>
+    <div class="stage">${isVideo ? `<video controls preload="metadata" src="/api/${state.slug}/proxy/${esc(a.id)}#t=0.5"></video>`
+      : `<span class="pic"><img alt="${esc(a.path)}" src="/api/${state.slug}/proxy/${esc(a.id)}">${rois}</span>`}</div>
+    <h2>Your decisions</h2>
+    <div class="row">
+      <label>Label <select id="label">${["", "keep", "reject", "reject:blurry", "reject:too_shaky", "reject:pocket", "reject:duplicate_of", "reject:low_resolution", "reject:overexposed", "reject:underexposed"]
+        .map((v) => `<option value="${v}" ${v === (d.label || "") ? "selected" : ""}>${v || "(no label)"}</option>`).join("")}</select></label>
+      <button id="ban" class="${d.banned ? "primary" : ""}" aria-pressed="${d.banned}">${d.banned ? "Banned" : "Ban"}</button>
+      <button id="pin" class="${d.pinned ? "primary" : ""}" aria-pressed="${d.pinned}" title="Always include in montages">${d.pinned ? "Pinned" : "Pin"}</button>
+      <button disabled title="Arrives in UI-2">Open in Tour Studio</button>
+    </div>
+    <p class="muted" style="font-size:12px">Labels go to <code>labels.yaml</code> (for Evaluate labels); ban/pin go to <code>overrides.yaml</code>. Both are read by the next pipeline run.</p>
+    ${isVideo ? videoCharts(d) : photoFacts(d)}
+    <h2>Metadata</h2>
+    <dl class="kv">${[["id", a.id], ["size", `${a.width}×${a.height}`], ["rotation", a.rotation], ["duration", a.duration_s && fmtS(a.duration_s)],
+      ["fps", a.fps], ["VFR", a.is_vfr], ["HDR", a.hdr], ["bit depth", a.bit_depth], ["audio", a.has_audio],
+      ["captured (UTC)", a.time_utc], ["time source", `${a.time_source ?? ""} (confidence ${a.time_confidence ?? "?"})`],
+      ["device", a.device_id], ["GPS", a.gps ? `${a.gps.lat.toFixed(5)}, ${a.gps.lon.toFixed(5)}` : null]]
+      .filter(([, v]) => v !== null && v !== undefined && v !== "").map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
+    <h2>Decisions about this file (${d.decisions.length})</h2>
+    <table><tr><th>stage</th><th>subject</th><th>verdict</th><th>reason</th></tr>
+      ${d.decisions.slice(0, 60).map((x) => `<tr><td>${esc(x.stage)}</td><td class="mono">${esc(x.subject.includes("@") ? "@" + x.subject.split("@")[1] : "file")}</td>
+        <td><span class="badge ${esc(x.verdict)}">${esc(x.verdict)}</span></td><td>${esc(x.reason)}</td></tr>`).join("")}</table>`;
+  document.body.appendChild(el);
+  const close = () => { el.remove(); if (location.hash.split("/").length > 2) history.replaceState(null, "", "#/media"); };
+  el.querySelector(".close").addEventListener("click", close);
+  el.addEventListener("keydown", (e) => e.key === "Escape" && close());
+  el.querySelector(".close").focus();
+
+  $("#label", el).addEventListener("change", guard(async (e) => {
+    const cur = await api(`/api/${state.slug}/labels`);
+    await api(`/api/${state.slug}/labels`, { method: "POST", body: { path: a.path, label: e.target.value || null, mtime: cur.mtime } });
+    toast(e.target.value ? `Labelled ${e.target.value}` : "Label removed");
+  }));
+  for (const key of ["ban", "pin"]) {
+    $(`#${key}`, el).addEventListener("click", guard(async (e) => {
+      const on = e.target.getAttribute("aria-pressed") !== "true";
+      const cur = await api(`/api/${state.slug}/overrides`);
+      await api(`/api/${state.slug}/overrides/${key}`, { method: "POST", body: { value: a.id.slice(0, 12), present: on, mtime: cur.mtime } });
+      toast(on ? `${key === "ban" ? "Banned" : "Pinned"}: applies on the next ${key === "ban" ? "analyze/plan" : "montage plan"}` : "Removed");
+      openInspector(id);
+    }));
+  }
+}
+
+function photoFacts(d) {
+  const m = d.photo_metrics;
+  return m ? `<h2>Quality</h2><dl class="kv"><dt>sharpness (p90 tile)</dt><dd>${m.sharp_p90.toFixed(1)} <span class="muted">(limit ${state.config.quality.photo_sharpness_min})</span></dd>
+    <dt>clipped highlights / shadows</dt><dd>${(100 * m.clip_high).toFixed(2)}% / ${(100 * m.clip_low).toFixed(2)}%</dd>
+    <dt>perceptual hash</dt><dd class="mono">${esc(m.phash)}</dd></dl>
+    ${d.rois ? `<p class="muted" style="font-size:12px">Boxes on the photo: detail regions from the last tour plan (green = chosen).</p>` : ""}` : "";
+}
+
+// SVG line chart: series [{ys, color, label}], xs shared; bands [{x0,x1,color}]; hline {y,color,label}
+function lineChart({ xs, series, bands = [], hlines = [], height = 90, ymax, unit = "" }) {
+  const W = 700, H = height, pad = 26;
+  const x0 = xs[0] ?? 0, x1 = xs[xs.length - 1] ?? 1;
+  const top = ymax ?? Math.max(1e-9, ...series.flatMap((s) => s.ys), ...hlines.map((h) => h.y)) * 1.1;
+  const X = (x) => pad + ((x - x0) / Math.max(1e-9, x1 - x0)) * (W - pad - 6);
+  const Y = (y) => H - 14 - (Math.min(y, top) / top) * (H - 22);
+  const path = (ys) => ys.map((y, i) => `${i ? "L" : "M"}${X(xs[i]).toFixed(1)},${Y(y).toFixed(1)}`).join("");
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img">
+    ${bands.map((b) => `<rect x="${X(b.x0)}" y="4" width="${Math.max(1, X(b.x1) - X(b.x0))}" height="${H - 18}" fill="${b.color}" opacity=".18"/>`).join("")}
+    ${hlines.map((h) => `<line x1="${pad}" x2="${W - 6}" y1="${Y(h.y)}" y2="${Y(h.y)}" stroke="${h.color}" stroke-dasharray="4 3"/><text x="${W - 8}" y="${Y(h.y) - 3}" text-anchor="end">${esc(h.label)}</text>`).join("")}
+    ${series.map((s) => `<path d="${path(s.ys)}" fill="none" stroke="${s.color}" stroke-width="1.6"/>`).join("")}
+    <text x="2" y="12">${esc(series.map((s) => s.label).join(" · "))}${unit ? ` (${esc(unit)})` : ""}</text>
+    <text x="${pad}" y="${H - 2}">${x0.toFixed(1)} s</text><text x="${W - 6}" y="${H - 2}" text-anchor="end">${x1.toFixed(1)} s</text>
+  </svg>`;
+}
+
+function videoCharts(d) {
+  const w = d.windows, q = state.config.quality;
+  let html = "";
+  if (w && w.cells?.length) {
+    const xs = w.cells.map((c) => (c.t0 + c.t1) / 2);
+    const colour = { trimmed: "var(--trim)", blurry: "var(--r-blurry)", too_shaky: "var(--r-shaky)", pocket: "var(--r-pocket)" };
+    const bands = w.cells.filter((c) => c.reason).map((c) => ({ x0: c.t0, x1: c.t1, color: colour[c.reason] || "var(--warn)" }));
+    const kept = w.windows.filter((x) => x.verdict === "keep").map((x) => ({ x0: x.t0, x1: x.t1, color: "var(--keep)" }));
+    html += `<h2>Quality over time</h2>
+      <p class="muted" style="font-size:12px">Shaded: problem cells (grey trimmed, orange blurry, red shaky, dark pocket). Dashed: current limits. ${w.shots.length} shot(s); trims ${w.trim[0]} s / ${w.trim[1]} s.</p>
+      ${lineChart({ xs, series: [{ ys: w.cells.map((c) => c.jitter), color: "var(--r-shaky)", label: "shake" }], bands, hlines: [{ y: q.jitter_max, color: "var(--r-shaky)", label: "limit" }] })}
+      ${lineChart({ xs, series: [{ ys: w.cells.map((c) => c.sharp), color: "var(--accent)", label: "sharpness" }], bands, hlines: [{ y: q.video_sharpness_min, color: "var(--r-blurry)", label: "floor" }] })}
+      ${lineChart({ xs, series: [{ ys: w.cells.map(() => 0), color: "transparent", label: `kept windows (${kept.length})` }], bands: kept, height: 40, ymax: 1 })}`;
+  }
+  const au = d.audio;
+  if (au && au.rms_db?.length) {
+    const xs = au.rms_db.map((_, i) => au.origin_s + i / au.env_hz);
+    const speech = (au.speech || []).map(([s0, s1]) => ({ x0: s0, x1: s1, color: "var(--accent)" }));
+    const tags = (d.audio_tags?.per_second || []);
+    const top = {};
+    tags.forEach((s) => s.top.forEach(([n, p]) => (top[n] = Math.max(top[n] || 0, p))));
+    html += `<h2>Sound</h2>
+      ${lineChart({ xs, series: [{ ys: au.rms_db.map((v) => Math.max(0, v + 60)), color: "var(--keep)", label: "loudness (dB above -60)" }], bands: speech, height: 80, ymax: 60 })}
+      <p class="muted" style="font-size:12px">Blue: speech (${(au.speech || []).length} segment(s)). Tags: ${Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([n, p]) => `${esc(n)} ${(100 * p).toFixed(0)}%`).join(", ") || "none"}
+      ${tags.length ? `· ambient interest ${(tags.reduce((s, t) => s + t.interest, 0) / tags.length).toFixed(2)}` : ""}</p>`;
+  }
+  return html;
+}
+
+// ---------- Decisions ----------------------------------------------------------------------------------------
+async function viewDecisions() {
+  main.innerHTML = `<h1>Decisions</h1>
+    <div class="actions panel"><select id="stage" aria-label="Stage"><option value="">all stages</option></select>
+      <select id="verdict" aria-label="Verdict"><option value="">all verdicts</option>${["keep", "reject", "select", "skip", "trim", "adjust"].map((v) => `<option>${v}</option>`).join("")}</select>
+      <input type="search" id="dq" placeholder="search reason, file, metric…" aria-label="Search decisions"><span class="muted" id="dcount"></span></div>
+    <div class="panel" style="padding:0;overflow:auto"><table id="dtable"></table></div>`;
+  const load = guard(async () => {
+    const params = new URLSearchParams({ stage: $("#stage").value, verdict: $("#verdict").value, q: $("#dq").value, limit: 500 });
+    [...params.keys()].forEach((k) => !params.get(k) && params.delete(k));
+    const r = await api(`/api/${state.slug}/decisions?${params}`);
+    const stageSel = $("#stage");
+    if (stageSel.options.length === 1) r.stages.forEach((s) => stageSel.add(new Option(s, s)));
+    $("#dcount").textContent = `${r.total} decision(s)${r.total > r.rows.length ? `, showing ${r.rows.length}` : ""}`;
+    $("#dtable").innerHTML = `<tr><th>stage</th><th>file</th><th>part</th><th>verdict</th><th>reason</th><th>metrics</th></tr>` +
+      r.rows.map((x) => `<tr><td>${esc(x.stage)}</td><td>${x.path ? `<a href="#/media/${esc(x.subject.split("@")[0])}">${esc(x.path)}</a>` : esc(x.subject)}</td>
+        <td class="mono">${esc(x.subject.includes("@") ? x.subject.split("@")[1] : "")}</td><td><span class="badge ${esc(x.verdict)}">${esc(x.verdict)}</span></td>
+        <td>${esc(x.reason)}</td><td class="mono" style="font-size:11.5px">${esc(Object.entries(x.metrics).map(([k, v]) => `${k}=${typeof v === "number" ? +v.toFixed(4) : JSON.stringify(v)}`).join(" "))}</td></tr>`).join("");
+  });
+  ["stage", "verdict"].forEach((id) => $("#" + id).addEventListener("change", load));
+  let t; $("#dq").addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 250); });
+  await load();
+}
+
+// ---------- Outputs ------------------------------------------------------------------------------------------
+async function viewOutputs() {
+  const out = await api(`/api/${state.slug}/outputs`);
+  const blocks = await Promise.all(Object.entries(out).map(async ([stream, o]) => {
+    const vid = ["final.mp4", "preview.mp4"].find((f) => o.files.includes(f));
+    const rep = vid && o.files.includes(vid.replace(".mp4", "_report.txt")) ? await api(`/api/${state.slug}/file?path=${encodeURIComponent(`${stream}/${vid.replace(".mp4", "_report.txt")}`)}`) : "";
+    return `<div class="panel" style="margin-bottom:16px"><h1>${esc(stream.replace("_", " "))}</h1>
+      ${o.plan ? `<p class="muted">${o.plan.items} shots · ${o.plan.audio_items} sound item(s) · ${o.plan.seconds} s · ${esc(o.plan.size)}</p>` : ""}
+      ${vid && o.mtimes[vid] < (o.mtimes["edit_plan.json"] || 0) ? `<p class="badge running" role="alert">The plan changed after this video was rendered: render again to see the current plan.</p>` : ""}
+      ${vid ? `<video class="player" controls preload="metadata" src="/api/${state.slug}/file?path=${encodeURIComponent(`${stream}/${vid}`)}#t=0.5"></video>` : `<p class="muted">Not rendered yet.</p>`}
+      <div class="row" style="margin:8px 0">${o.files.map((f) => `<a href="/api/${state.slug}/file?path=${encodeURIComponent(`${stream}/${f}`)}" target="_blank" rel="noopener">${esc(f)}</a>`).join(" · ")}</div>
+      ${rep ? `<h2>Render report</h2><pre class="report">${esc(rep)}</pre>` : ""}</div>`;
+  }));
+  main.innerHTML = `<h1>Outputs</h1>${blocks.join("") || `<div class="empty">No plans or renders yet.</div>`}`;
+}
+
+// ---------- Status -------------------------------------------------------------------------------------------
+async function viewStatus() {
+  const caps = await api("/api/capabilities");
+  main.innerHTML = `<h1>Status</h1>
+    <div class="panel"><div class="row"><strong>Machine checks</strong><button id="run-doctor">Run checks</button>
+      <span class="muted">Encoder in use: <strong>${esc(caps.video_encoder || "unknown (run checks)")}</strong></span></div>
+      <div id="checks" style="margin-top:10px"></div></div>
+    <h2>Inputs</h2><div class="panel" style="padding:0"><table><tr><th>folder</th><th class="num">files</th><th class="num">kept</th><th>plans</th><th>last run</th></tr>
+      ${state.inputs.map((i) => `<tr><td>${esc(i.input_dir)}</td><td class="num">${i.assets}</td><td class="num">${i.kept}</td><td>${esc(i.streams.join(", ") || "–")}</td>
+        <td>${i.last_run ? `${esc(i.last_run.command)} · <span class="badge ${esc(i.last_run.status)}">${esc(i.last_run.status)}</span> · ${when(i.last_run.started)}` : "–"}</td></tr>`).join("")}</table></div>`;
+  $("#run-doctor").addEventListener("click", guard(async () => {
+    const job = await submitJob("doctor");
+    const poll = setInterval(guard(async () => {
+      const j = await api(`/api/jobs/${job.id}`);
+      if (j.status === "done" || j.status === "failed") {
+        clearInterval(poll);
+        $("#checks").innerHTML = j.summary?.checks ? `<table><tr><th>check</th><th>status</th><th>detail</th><th>fix</th></tr>${j.summary.checks.map((c) =>
+          `<tr><td>${esc(c.name)}</td><td><span class="badge ${esc(c.status)}">${esc(c.status)}</span></td><td>${esc(c.detail)}</td><td class="muted">${esc(c.fix)}</td></tr>`).join("")}</table>` : esc(j.error);
+      }
+    }), 1000);
+  }));
+}
+
+// ---------- start ----------------------------------------------------------------------------------------------
+(async () => {
+  try { state.config = await api("/api/config"); await loadInputs(); await refreshJobs(); } catch (e) { toast(e.message, true); }
+  route();
+})();

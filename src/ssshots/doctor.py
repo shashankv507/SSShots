@@ -143,11 +143,15 @@ def _system_checks(project_dir: Path) -> list[Check]:
     return checks
 
 
+def collect_checks(project_dir: Path) -> list[Check]:
+    """All checks (also used by the UI's status panel). Saves .cache/capabilities.json as a side effect."""
+    return (_tool_checks() + _python_checks() + _gpu_checks()
+            + _ffmpeg_checks(project_dir / ".cache") + _system_checks(project_dir))
+
+
 def run_doctor(project_dir: Path, console: Console | None = None) -> int:
     console = console or Console()
-    cache_dir = project_dir / ".cache"
-    checks = (_tool_checks() + _python_checks() + _gpu_checks()
-              + _ffmpeg_checks(cache_dir) + _system_checks(project_dir))
+    checks = collect_checks(project_dir)
 
     table = Table(title="ssshots doctor")
     for col in ("check", "status", "detail"):

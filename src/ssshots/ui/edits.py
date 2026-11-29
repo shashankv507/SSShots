@@ -1,0 +1,116 @@
+"""The only files the UI writes: overrides.yaml and labels.yaml (style profiles arrive in UI-3).
+
+Edits are round-trip (ruamel.yaml), so comments and layout a person wrote by hand survive. Every
+write is guarded by the file's modification time as the browser last saw it: if the file changed in
+between (a hand edit, another tab), the write is refused with `Conflict` instead of overwriting.
+"""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+
+from ruamel.yaml import YAML
+from ruamel.yaml.comments import CommentedMap, CommentedSeq
+
+from ..core.io import atomic_write_text
+from ..core.overrides import Overrides
+
+OVERRIDES_HEADER = """\
+# Hand edits for this input folder: honoured by `ssshots analyze` (ban) and `ssshots plan`.
+# Written by you or by the SSShots UI (comments are preserved). Reference: docs/USAGE.md#overridesyaml
+"""
+
+
+class Conflict(Exception):
+    """The file changed since the caller last read it."""
+
+
+def _yaml() -> YAML:
+    y = YAML(typ="rt")
+    y.preserve_quotes = True
+    y.width = 120
+    y.indent(mapping=2, sequence=4, offset=2)
+    return y
+
+
+def mtime(path: Path) -> int:
+    return path.stat().st_mtime_ns if path.exists() else 0
+
+
+def _check(path: Path, expected_mtime: int | None) -> None:
+    if expected_mtime is not None and mtime(path) != expected_mtime:
+        raise Conflict(f"{path.name} changed since it was loaded; reload and try again")
+
+
+def _load(path: Path, header: str) -> CommentedMap:
+    y = _yaml()
+    if path.exists() and path.read_text(encoding="utf-8").strip():
+        data = y.load(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, CommentedMap) else CommentedMap()
+    data = y.load(header + "{}\n") if header else CommentedMap()
+    return data if isinstance(data, CommentedMap) else CommentedMap()
+
+
+def _dump(path: Path, data: CommentedMap) -> int:
+    buf = io.StringIO()
+    _yaml().dump(data, buf)
+    atomic_write_text(path, buf.getvalue())
+    return mtime(path)
+
+
+def read_text(path: Path) -> dict:
+    return {"exists": path.exists(), "text": path.read_text(encoding="utf-8") if path.exists() else "",
+            "mtime": mtime(path)}
+
+
+def set_list_member(path: Path, key: str, value: str, present: bool, expected_mtime: int | None) -> int:
+    """Add or remove `value` in the top-level list `key` (e.g. ban / pin). Returns the new mtime."""
+    _check(path, expected_mtime)
+    data = _load(path, OVERRIDES_HEADER)
+    seq = data.get(key)
+    if not isinstance(seq, CommentedSeq):
+        seq = CommentedSeq(list(seq or []))
+        data[key] = seq
+    items = [str(v) for v in seq]
+    if present and value not in items:
+        seq.append(value)
+    if not present:
+        for i in reversed(range(len(seq))):
+            if str(seq[i]) == value:
+                del seq[i]
+    if not seq:
+        del data[key]
+    Overrides.model_validate(_plain(data))  # never write something the pipeline would reject
+    return _dump(path, data)
+
+
+def set_label(path: Path, rel_path: str, label: str | None, expected_mtime: int | None) -> int:
+    """Set (or with None, remove) one file's label in labels.yaml, keeping the rest of the file intact."""
+    from ..eval.quality import HEADER
+
+    if label is not None and label.split(":")[0] not in ("keep", "reject"):
+        raise ValueError("label must be keep | reject | reject:<reason>")
+    _check(path, expected_mtime)
+    data = _load(path, HEADER)
+    assets = data.get("assets")
+    if not isinstance(assets, CommentedMap):
+        assets = CommentedMap(assets or {})
+        data["assets"] = assets
+    key = rel_path.replace("\\", "/")
+    if label is None:
+        assets.pop(key, None)
+    else:
+        assets[key] = label
+        assets.ca.items.pop(key, None)  # drop a stale "# predicted" comment: this is now a human label
+    return _dump(path, data)
+
+
+def _plain(obj):
+    """Plain data with every scalar as text: the pipeline reads overrides with YAML's BaseLoader (all strings,
+    so id prefixes like 012345 stay intact) and lets pydantic coerce numbers, so validate the same way."""
+    if isinstance(obj, dict):
+        return {str(k): _plain(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_plain(v) for v in obj]
+    return str(obj)

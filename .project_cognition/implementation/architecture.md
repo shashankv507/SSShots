@@ -1,11 +1,11 @@
 ---
 active_plan: plan_002
 updated: 2026-11-29
-state: plan-002-ui-planned
+state: plan-002-ui-1-built
 ---
 # Architecture: Current State
 
-**Status:** Phases 0–3 built and passing on synthetic media (2026-11-29). **Gate G1** needs ~30 real files in
+**Status:** PLAN_001 (MVP) built; PLAN_002 UI-1 (foundation: `ssshots ui`, jobs, run records, Runs/Media/Decisions/Outputs/Status) built. Next: UI-2 Tour Studio.
 `samples/` plus labels; **gate G2** needs a visual judder check of a tour of a real high-res photo.
 Target design: `plans/plan_001.md`.
 
@@ -67,6 +67,12 @@ Target design: `plans/plan_001.md`.
 | `analyzers/audio_tags.py` | PANNs CNN14 per-second AudioSet tags → ambient `interest` (featured minus nuisance classes) |
 | `streams/montage_audio.py` | `safe_span` (speech-safe cuts), `snap_to_beats`, `sync_items` (J/L-cuts, fades, dull-sound gain), `music_envelope` (ducking), `music_item` |
 | `renderers/audio_mix.py` | Decode → gain/fades/envelope in numpy → sum → two-pass loudnorm + limiter → mux (video copied) |
+| `ops.py` | Shared analyze / plan / render operations used by the CLI **and** UI jobs (one code path, one run record each) |
+| `core/runs.py` | Run records `out/<input>/runs/<ts>-<command>.json`: stages, recompute counts, GPU models + peaks, summary, log, errors |
+| `ui/server.py` | FastAPI app (127.0.0.1): inputs registry, assets/inspector, thumbs and seekable proxies, decisions, runs, outputs (stale-render check), guarded edits, jobs + SSE; path-traversal guard |
+| `ui/jobs.py` | Single-worker job queue (keeps one GPU model at a time) over `ops`, live logs incl. pipeline warnings |
+| `ui/edits.py` | Round-trip (comment-preserving) edits of `overrides.yaml` (ban/pin) and `labels.yaml`, mtime-guarded (409 on conflict), validated before write |
+| `ui/static/` | No-build frontend (index.html, app.js, style.css): Runs, Media + inspector (SVG charts, ROI overlay), Decisions, Outputs, Status, Jobs drawer |
 | `cli.py` | `doctor`, `scan`, `analyze`, `report`, `eval init`, `eval quality`, `plan --stream detail_tour\|smart_montage`, `preview`, `render`, `schema` |
 | `tests/fixtures/make.py` | Synthetic media cropped from a photo-like texture with known motion: steady, smooth pan, shake, blur, pocket, portrait, VFR, HLG, two shots, rotation metadata, burst, EXIF-rotated + dated, HEIC, 12 MP, tiny |
 

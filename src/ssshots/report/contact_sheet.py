@@ -55,7 +55,16 @@ def _photo_thumb(cache: AnalyzerCache, a: Asset) -> str | None:
 
 
 def _video_strip(cache: AnalyzerCache, a: Asset) -> str | None:
-    """4 evenly spaced frames from the analysis proxy, cached as a single JPEG strip."""
+    """4 evenly spaced frames from the analysis proxy as an embedded JPEG strip."""
+    out = ensure_video_strip(cache, a)
+    if out is None:
+        return None
+    with Image.open(out) as im:
+        return _b64_jpeg(im)
+
+
+def ensure_video_strip(cache: AnalyzerCache, a: Asset):
+    """Path of the cached 4-frame strip JPEG (created on first use), or None without a proxy."""
     out = cache.media_path(a.id, f"strip_v1_{STRIP_FRAMES}x{STRIP_H}.jpg")
     if not out.exists():
         proxy = proxies.video_proxy_path(cache, a.id)
@@ -76,8 +85,7 @@ def _video_strip(cache: AnalyzerCache, a: Asset) -> str | None:
         gap = np.full((STRIP_H, 3, 3), 255, np.uint8)
         strip = np.hstack([t for tile in tiles for t in (tile, gap)][:-1])
         cv2.imwrite(str(out), strip, [cv2.IMWRITE_JPEG_QUALITY, 75])
-    with Image.open(out) as im:
-        return _b64_jpeg(im)
+    return out
 
 
 def _reason_key(reason: str) -> str:

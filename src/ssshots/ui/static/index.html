@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SSShots</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">SSShots</div>
+  <label class="input-pick">
+    <span>Input</span>
+    <select id="input-select" aria-label="Input folder"></select>
+  </label>
+  <button class="ghost small" id="add-input" title="Add an input folder">+ Folder</button>
+  <nav id="nav">
+    <a href="#/runs" data-view="runs">Runs</a>
+    <a href="#/media" data-view="media">Media</a>
+    <a href="#/decisions" data-view="decisions">Decisions</a>
+    <a href="#/outputs" data-view="outputs">Outputs</a>
+    <a href="#/status" data-view="status">Status</a>
+  </nav>
+  <button class="job-pill" id="job-pill" aria-expanded="false" title="Jobs">
+    <span class="dot"></span><span id="job-pill-text">No jobs</span>
+  </button>
+</header>
+
+<main id="main" tabindex="-1"></main>
+
+<aside class="drawer" id="drawer" hidden>
+  <div class="drawer-head">
+    <strong>Jobs</strong>
+    <button class="ghost small" id="drawer-close" aria-label="Close jobs">✕</button>
+  </div>
+  <div class="drawer-body">
+    <ol id="job-list" class="job-list"></ol>
+    <pre id="job-log" class="log" aria-live="polite"></pre>
+  </div>
+</aside>
+
+<div class="toast" id="toast" role="status" hidden></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

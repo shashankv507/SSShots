@@ -7,6 +7,14 @@ supersedes: PLAN_001
 ---
 # Plan 002: Local UI for observability, section tuning and a Tour Studio for user-chosen frames
 
+## Status (2026-11-29)
+| Phase | State |
+|---|---|
+| UI-1 Foundation | **Built**: gate U1 met (UI plan byte-identical to CLI plan) |
+| UI-2 Tour Studio | Next |
+| UI-3 Tune | Planned |
+| UI-4 Montage + Renders | Planned |
+
 ## Objective
 Add an optional local UI on top of the fully automatic pipeline (problem statement v2):
 1. **Observe:** runs, stages, timings, cache use, GPU memory, every decision and its reason, renders and reports.

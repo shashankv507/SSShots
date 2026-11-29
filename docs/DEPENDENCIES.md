@@ -39,6 +39,9 @@ Python **3.12** (via `uv python install 3.12`). Install: `uv sync --extra ml`.
 | typer | 0.29.3 | Command-line interface |
 | rich | 15.0.0 | Terminal tables and output |
 | jinja2 | 3.1.6 | HTML contact sheet |
+| fastapi | 0.165.0 | Local UI: web API (`ssshots ui`) |
+| uvicorn | 0.55.0 | Local UI: web server (127.0.0.1 only) |
+| ruamel-yaml | 0.19.1 | Local UI: edits `overrides.yaml` / `labels.yaml` without losing your comments |
 
 ### AI/audio (`ml` extra)
 
@@ -56,6 +59,10 @@ Python **3.12** (via `uv python install 3.12`). Install: `uv sync --extra ml`.
 | Package | Version | Used for |
 |---|---|---|
 | pytest | 9.2.0 | Test suite (`uv run pytest`) |
+| httpx | 0.29.0 | Test client for the UI's API |
+
+The UI's browser code is plain JavaScript shipped in `src/ssshots/ui/static/`, with no Node.js build step and no
+downloads at run time.
 
 Installed transitively and worth knowing: torchvision 0.29.2 (with torch), torchlibrosa 0.1.0 (with panns_inference).
 

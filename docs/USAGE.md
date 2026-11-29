@@ -34,9 +34,33 @@ Planning never re-runs AI models whose results are cached, and rendering never r
 | `preview <folder>` | Renders the current plan at 540p. | `--stream` |
 | `render <folder>` | Renders the current plan at full resolution and writes the render report. | `--stream`, `--quality` (CRF/CQ, lower = better, default 18) |
 | `schema` | Exports JSON Schemas of the media index and edit plan to `docs/schema/`. | `--out-dir` |
+| `ui` | Starts the local web UI (see [The UI](#the-ui)) and opens the browser. | `--input <folder>` (repeatable), `--port` (default 8765; the next free port is used if busy), `--no-browser` |
 
 Global option on most commands: `--project-dir` (where `.cache/` and `out/` live; default: current folder).
 Settings: `--style my_style.yaml` and `--set key=value`; see [CONFIGURATION.md](CONFIGURATION.md).
+
+## The UI
+
+```powershell
+uv run ssshots ui                      # http://127.0.0.1:8765 (localhost only); Ctrl+C to stop
+uv run ssshots ui --input D:\Trips\Goa  # also show a folder that hasn't been analysed yet
+```
+
+It's an optional layer: the pipeline stays fully automatic and the CLI keeps working. UI jobs run the same code as
+the CLI and write the same plans, renders and run records. The UI writes only `overrides.yaml` and `labels.yaml`,
+keeping your comments, and refuses to save over a file that changed since it was loaded.
+
+| Screen | What it shows / does |
+|---|---|
+| **Runs** | Buttons for Analyze, Plan, Preview, Render and Evaluate labels, with a settings field (`key=value; key=value`, same keys as `--set`). Every run from the CLI or the UI is listed, with per-stage timings, files recomputed vs. cached, GPU models with peak memory, result summary, exact settings, log and errors. |
+| **Media** | Every file with verdict and reasons; filter by verdict, kind, reason, banned/pinned, name. Click a file to open the inspector: preview (seekable video), metadata and capture-time source, quality numbers, shake/sharpness curves over time against the current limits, kept windows, loudness, speech and sound tags, the tour's detail boxes on photos, and every decision about the file. **Label** it (for Evaluate labels), **Ban** it or **Pin** it to montages. |
+| **Decisions** | Every keep/reject/select/skip decision from `logs/*.jsonl`, filterable by stage and verdict, searchable by file, reason or metric. |
+| **Outputs** | Per stream: the latest render (player), files, plan summary and render report. Warns when the plan changed after the video was rendered. |
+| **Status** | Machine checks (`doctor`) on demand, the encoder in use, and all known input folders. |
+| **Jobs** (top right) | Queue and live log of running jobs; one job runs at a time (one model on the GPU). |
+
+Deep links pick the folder: `http://127.0.0.1:8765/?input=<folder-slug>#/media/<file-id>`.
+Run records are stored in `out/<folder>/runs/`. The API is browsable at `/api/docs`.
 
 ## Where things are
 
