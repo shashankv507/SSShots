@@ -10,3 +10,4 @@ samples/*
 .pytest_cache/
 music/*
 !music/README.md
+review-report.md
