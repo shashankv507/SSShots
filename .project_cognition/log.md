@@ -174,3 +174,6 @@
 
 <!-- 2026-11-30T19:18:43+05:30 [implementation] [default-brief] The director brief is prefilled for every trip -->
 - config/my_brief.txt (gitignored) holds the user brief for every trip; "Only for this trip" saves it to that trip instead. Details per version and keep-my-frames are remembered. Browser check without GPU; director and docs tests pass.
+
+<!-- 2026-11-30T19:21:26+05:30 [implementation] [brief-guidance] Brief split into parts, each sent only to the director step that can use it -->
+- GOAL, LOOK FOR, SKIP, REWARD, CHOOSE, MY WORDS (parse_brief). REWARD replaces a fixed rating rule; search cache keyed on search parts only. User brief rewritten in config/my_brief.txt (local). Director/docs/UI tests pass without GPU; effect on real results NOT yet compared (user app held the GPU).

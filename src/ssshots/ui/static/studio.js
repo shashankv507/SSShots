@@ -95,7 +95,7 @@ export function createStudio(h) {
           <summary><strong>From my brief</strong><span>The AI searches for overlooked details and builds versions</span></summary>
           <div class="tool-body">
             <label for="brief-trip" class="field-label">Your brief</label>
-            <textarea id="brief-trip" rows="4" placeholder="What should this video do to the viewer? What matters, what to avoid, how should it end?"></textarea>
+            <textarea id="brief-trip" rows="7" title="GOAL and CHOOSE guide the final selection; LOOK FOR, SKIP and REWARD guide the search. MY WORDS is only for you." placeholder="GOAL: what the video should do&#10;LOOK FOR: what to search for&#10;SKIP: what to ignore&#10;REWARD: what makes a great find&#10;CHOOSE: how to pick among the finds"></textarea>
             <label class="check" title="Off: this brief is used for every trip"><input type="checkbox" id="brief-own"> Only for this trip</label>
             <button class="primary wide" id="dir-treat">Make versions</button>
             <p class="small-note muted center">About 6 minutes the first time, then cached</p>
@@ -811,7 +811,7 @@ export function createStudio(h) {
       if (!params.query) return toast("Type what to find, e.g. the boat", true);
     }
     if (action === "treatment") {
-      params.brief = [document.getElementById("brief-trip").value, st.spec.brief || ""].map((x) => x.trim()).filter(Boolean).join("\n");
+      params.brief = [st.spec.brief || "", document.getElementById("brief-trip").value].map((x) => x.trim()).filter(Boolean).join("\n");
       params.n = +document.getElementById("treat-n").value;
       params.aspect = st.aspect;
       params.again = document.getElementById("treat-again").checked;

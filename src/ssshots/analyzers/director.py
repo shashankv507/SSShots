@@ -253,11 +253,38 @@ def _same_place(a, b) -> bool:
     return _iou(a, b) > 0.3 or inside(a, b) or inside(b, a)
 
 
+BRIEF_PARTS = ("GOAL", "LOOK FOR", "SKIP", "REWARD", "CHOOSE", "MY WORDS")
+LOOK_FOR = "an object, a living thing, a trace of people, an abstract pattern, something out of place"
+SKIP = "plain vegetation, ground, sky, water, bare poles and wires, and blurry or dark smudges"
+REWARD = "people, a story, something surprising or beautiful"
+
+
+def parse_brief(text: str) -> dict[str, str]:
+    """A brief's parts, so each step of the director gets only what it can act on (a small model ignores, or is thrown
+    by, a page of reasons). Lines before any heading, or a brief with none, go to both the search and the choice
+    ("ANY"). MY WORDS is the user's own statement, never sent to the model."""
+    parts: dict[str, list[str]] = {}
+    at = "ANY"
+    for line in text.splitlines():
+        m = re.match(rf"\s*({'|'.join(BRIEF_PARTS)})\s*:\s*(.*)$", line, re.I)
+        if m:
+            at, line = m.group(1).upper(), m.group(2)
+        if line.strip():
+            parts.setdefault(at, []).append(line.strip())
+    return {k: " ".join(v).rstrip(" .") for k, v in parts.items()}
+
+
+def search_key(text: str) -> dict[str, str]:
+    """The parts that shape the search: changing the others doesn't need a new one."""
+    return {k: v for k, v in parse_brief(text).items() if k in ("ANY", "LOOK FOR", "SKIP", "REWARD")}
+
+
 def explore(d: Director, a: Asset, master: Path, brief: str, progress=lambda m: None) -> list[dict]:
     """Go over the photo tile by tile at full resolution and list small details a viewer would overlook."""
     img = Image.open(master).convert("RGB")
     k = img.width / a.width
-    idea = f"The video maker's idea: {brief.strip()}\n" if brief.strip() else ""
+    b = parse_brief(brief)
+    idea = f"The video maker's idea: {b['ANY']}\n" if b.get("ANY") else ""
     found: list[dict] = []
     tiles = _grid(*img.size)
     for n, t in enumerate(tiles):
@@ -265,8 +292,8 @@ def explore(d: Director, a: Asset, master: Path, brief: str, progress=lambda m: 
         tile.thumbnail((LONG_SIDE, LONG_SIDE))
         ans = parse_json(d.ask(tile, (
             f"{idea}This is one part of a larger photo. List up to 2 small, distinct things in it that most people would "
-            "overlook: an object, a living thing, a trace of people, an abstract pattern, something out of place. Skip "
-            "plain vegetation, ground, sky, water, bare poles and wires, and blurry or dark smudges. Answer only JSON: [{\"bbox_2d\": [x1, y1, x2, y2], \"label\": "
+            f"overlook: {b.get('LOOK FOR', LOOK_FOR)}. Skip {b.get('SKIP', SKIP)}. "
+            "Answer only JSON: [{\"bbox_2d\": [x1, y1, x2, y2], \"label\": "
             "\"2-4 words\"}], or [] if there is nothing."), max_new=150))
         tw, th = t[2] - t[0], t[3] - t[1]
         for it in ans if isinstance(ans, list) else []:
@@ -287,11 +314,12 @@ def explore(d: Director, a: Asset, master: Path, brief: str, progress=lambda m: 
     return found  # at most 2 per part, so every part of the photo gets its turn
 
 
-def verify(d: Director, a: Asset, master: Path, items: list[dict], progress=lambda m: None) -> list[dict]:
+def verify(d: Director, a: Asset, master: Path, items: list[dict], progress=lambda m: None, brief: str = "") -> list[dict]:
     """Look at each detail again, up close and without being told its name; then test what it gives away: shown only
     that piece, what does the model think the whole photo is, and how right is that?"""
     img = Image.open(master).convert("RGB")
     whole = _image(master)
+    reward = parse_brief(brief).get("REWARD", REWARD)
     out = []
     for n, it in enumerate(items):
         crop, area = _crop(img, a, it["box"])
@@ -299,7 +327,8 @@ def verify(d: Director, a: Asset, master: Path, items: list[dict], progress=lamb
             "What is the main thing in the centre of this picture? Answer only JSON: {\"thing\": \"2-5 words\", "
             "\"certainty\": \"sure\" or \"likely\" or \"guess\", \"kind\": \"object\" or \"living\" or \"pattern\" or "
             "\"building\" or \"nothing\", \"discovery\": 1 to 5}. discovery: how rewarding is it to discover in a wide landscape (1 = dull, like bare ground, a plain pole or "
-            "leaves; 3 = a small everyday thing; 5 = people, a story, something surprising or beautiful)?"), 80))
+            "leaves; 3 = a small everyday thing; 5 = "
+            f"{reward})?"), 80))
         try:
             worth = min(5, max(1, int(see.get("discovery", 2))))
         except (TypeError, ValueError):
@@ -383,12 +412,15 @@ def treatments(d: Director, a: Asset, master: Path, items: list[dict], brief: st
     hidden = sorted(ai, key=lambda x: -(x["hides"] + x["worth"] / 4))
     out = [version("Hardest to guess", "Rewarding details that gave the model the least idea of the whole photo, most misleading first.",
                    hidden[:room])]
-    if brief.strip() and ai and room:
+    b = parse_brief(brief)
+    goal = ". ".join(b[k] for k in ("ANY", "GOAL") if b.get(k))
+    rule = f" {b['CHOOSE']}." if b.get("CHOOSE") else ""
+    if (goal or rule) and ai and room:
         listing = "\n".join(f"{i + 1}. {x['name']} ({x['kind']}); alone it suggests: {x['guess']}" for i, x in enumerate(ai))
         ans = parse_json(d.ask(_image(master), (
-            f"The video maker's idea: {brief.strip()}\nThe video shows small details of this photo one by one, then zooms out to the "
-            f"whole photo. Details available:\n{listing}\nChoose the {min(room, len(ai))} that best serve the idea. Answer only JSON: "
-            "[{\"detail\": number, \"why\": \"how it serves the idea, max 12 words\"}]."), 50 * room + 40))
+            f"The video maker's goal: {goal}.\nThe video shows small details of this photo one by one, then zooms out to the "
+            f"whole photo. Details available:\n{listing}\nChoose the {min(room, len(ai))} that best serve the goal.{rule} Answer only JSON: "
+            "[{\"detail\": number, \"why\": \"what makes this detail worth noticing, max 12 words\"}]."), 50 * room + 40))
         chosen, notes = [], {}
         for o in ans if isinstance(ans, list) else []:
             try:
@@ -458,12 +490,12 @@ def run(key: str, action: str, a: Asset, master: Path, cache: AnalyzerCache, *, 
         elif action == "find":
             res = {"found": find(d, a, master, query, progress), "query": query}
         elif action == "treatment":
-            params = {"model": key, "brief": " ".join(brief.split())}
+            params = {"model": key, "search": search_key(brief)}
             seen = None if again else cache.get(a.id, EXPLORED, EXPLORED_VERSION, params)
             if seen is None:
-                seen = verify(d, a, master, explore(d, a, master, brief, progress), progress)
+                seen = verify(d, a, master, explore(d, a, master, brief, progress), progress, brief)
                 cache.put(a.id, EXPLORED, EXPLORED_VERSION, params, seen)
-            mine = verify(d, a, master, [{**f, "mine": True} for f in frames or []], progress) if frames else []
+            mine = verify(d, a, master, [{**f, "mine": True} for f in frames or []], progress, brief) if frames else []
             for m, f in zip(mine, frames or []):  # the user's own names win
                 m["name"] = f.get("name") or m["name"]
             pool = mine + [x for x in seen if not any(_same_place(x["box"], m["box"]) for m in mine)]

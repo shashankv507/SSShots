@@ -81,6 +81,40 @@ def test_versions_hide_the_picture_longest_and_keep_the_users_frames(tmp_path):
     assert all(v["title"] != "From your brief" for v in no_brief)
 
 
+BRIEF = """Extra for this photo.
+GOAL: Surprise with the whole.
+LOOK FOR: people doing something; a lone object
+  far from others
+skip: plain ground
+REWARD: a story
+CHOOSE: All different.
+MY WORDS: In this age of fast media: a long personal essay."""
+
+
+def test_each_step_gets_only_its_part_of_the_brief(tmp_path):
+    from PIL import Image
+
+    master = tmp_path / "m.jpg"
+    Image.new("RGB", (800, 600)).save(master)
+    b = D.parse_brief(BRIEF)
+    assert b["LOOK FOR"] == "people doing something; a lone object far from others" and b["SKIP"] == "plain ground"
+    assert D.parse_brief("just a free text") == {"ANY": "just a free text"}
+
+    d = FakeDirector("[]")
+    D.explore(d, _A(), master, BRIEF)
+    assert all("a lone object far" in p and "plain ground" in p and "Extra for this photo" in p for p in d.prompts)
+    assert not any("Surprise" in p or "essay" in p or "All different" in p for p in d.prompts)
+    d = FakeDirector('{"thing": "boat", "discovery": 4}')
+    D.verify(d, _A(), master, [{"box": [1000, 1000, 1100, 1100], "name": "x"}], brief=BRIEF)
+    assert "5 = a story)" in d.prompts[0]
+    d = FakeDirector("[]")
+    D.treatments(d, _A(), master, [_d("boat", 1.0, 100), _d("temple", 0.5, 900)], BRIEF, 2)
+    assert "Surprise with the whole" in d.prompts[0] and "All different" in d.prompts[0] and "essay" not in d.prompts[0]
+    # only the search parts need a new search
+    assert D.search_key(BRIEF) == D.search_key(BRIEF.replace("Surprise", "Delight").replace("All different", "Any"))
+    assert D.search_key(BRIEF) != D.search_key(BRIEF.replace("plain ground", "sky"))
+
+
 def test_tiles_cover_the_photo_and_frames_isolate_the_detail():
     tiles = D._grid(6144, 4096)
     assert len(tiles) == 12 and min(t[0] for t in tiles) == 0 and max(t[2] for t in tiles) == 6144 and max(t[3] for t in tiles) == 4096

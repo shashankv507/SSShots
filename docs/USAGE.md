@@ -222,7 +222,12 @@ The panel on the right has three tabs:
     typed. Small things need a search of the full-resolution parts (15–30 s once loaded). It looks again up close and says so when the match looks like something else.
   - **Make versions from my brief:** write what the video should do (*Your brief*: used for every trip and kept in
     `config/my_brief.txt`, outside Git; tick *Only for this trip* to save it as that trip's `brief:` in `overrides.yaml`;
-    *Options* has an optional extra per photo). The director then:
+    *Options* has an optional extra per photo).
+    The brief works best in short parts, each starting a line: `GOAL:`, `LOOK FOR:`, `SKIP:`, `REWARD:`, `CHOOSE:` and
+    `MY WORDS:`. LOOK FOR and SKIP guide the search, REWARD the rating of each find, GOAL and CHOOSE the selection;
+    MY WORDS is only for you. Changing GOAL or CHOOSE doesn't need a new search. Plain text works too.
+
+    It then:
     1. searches the photo in 12 full-resolution parts for things people would overlook;
     2. looks at each one again up close, without being told its first name, and drops smudges and dull things;
     3. tests what each gives away: shown only that piece, what does it think the whole photo is?
