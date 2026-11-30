@@ -56,15 +56,62 @@ def test_proposals_become_photo_pixels_without_repeats(tmp_path):
     assert "5 most interesting" in fake.prompts[0]
 
 
-def test_story_orders_every_frame_and_keeps_the_notes(tmp_path):
+def _d(name, hides, x, kind="object", worth=3, **kw):
+    return {"name": name, "hides": hides, "kind": kind, "worth": worth, "certainty": "likely", "guess": "g",
+            "box": [x, 100, x + 100, 200], **kw}
+
+
+def test_versions_hide_the_picture_longest_and_keep_the_users_frames(tmp_path):
     from PIL import Image
 
     master = tmp_path / "m.jpg"
     Image.new("RGB", (800, 600)).save(master)
-    frames = [{"box": [0, 0, 1000, 1000], "name": n} for n in ("a", "b", "c")]
-    fake = FakeDirector('{"order": [{"box": 3, "note": "opens"}, {"box": 1, "note": "then"}], "story": "A tale."}')
-    s = D.story(fake, _A(), master, frames)
-    assert s["order"] == [2, 0, 1] and s["notes"] == ["opens", "then", ""] and s["text"] == "A tale."  # 2 was forgotten: kept, last
+    items = [_d("village houses", 0.0, 100), _d("motorcycle on dirt", 1.0, 900), _d("person walking", 0.5, 1700, "living", 4),
+             _d("telephone pole", 0.5, 2500), _d("telephone poles", 0.5, 3300), _d("my frame", 0.5, 3700, mine=True, mine_index=0)]
+    fake = FakeDirector('[{"detail": 2, "why": "unexpected"}, {"detail": 99, "why": "no such"}, {"detail": 3, "why": "a life"}]')
+    vs = D.treatments(fake, _A(), master, items, "hide the whole", 4)
+    assert [v["title"] for v in vs][:2] == ["From your brief", "Hardest to guess"]
+    for v in vs:
+        names = [f["name"] for f in v["frames"]]
+        assert "my frame" in names and len([n for n in names if "pole" in n]) <= 1 and len(names) <= 4
+    hardest = [f["name"] for f in vs[1]["frames"]]
+    assert hardest[0] == "motorcycle on dirt"  # the least telling first
+    assert "hide the whole" in fake.prompts[0]
+    no_brief = D.treatments(fake, _A(), master, items, "", 4)
+    assert all(v["title"] != "From your brief" for v in no_brief)
+
+
+def test_tiles_cover_the_photo_and_frames_isolate_the_detail():
+    tiles = D._grid(6144, 4096)
+    assert len(tiles) == 12 and min(t[0] for t in tiles) == 0 and max(t[2] for t in tiles) == 6144 and max(t[3] for t in tiles) == 4096
+    assert len(D._grid(4096, 6144)) == 12
+    f = D.frame_for([2000, 1500, 2060, 1540], _A(), 16 / 9)
+    assert f[2] - f[0] == pytest.approx(480, abs=2) and f[0] <= 2000 and f[2] >= 2060  # small things: no tighter than 480 px
+    assert D._from_crop([{"bbox_2d": [0, 0, 500, 500]}], (100, 100, 300, 300)) == [100, 100, 200, 200]
+    assert D._from_crop([], (0, 0, 10, 10)) is None
+
+
+def test_a_wrong_first_name_is_corrected_up_close_and_smudges_are_dropped(tmp_path):
+    from PIL import Image
+
+    master = tmp_path / "m.jpg"
+    Image.new("RGB", (800, 600)).save(master)
+
+    class Scripted(FakeDirector):
+        def ask(self, img, prompt, max_new=400):
+            self.prompts.append(prompt)
+            if "main thing" in prompt:
+                return self.answer
+            if "Locate" in prompt:
+                return "[]"
+            return '{"guess": "wrong"}' if "How close" in prompt else "A desert road."
+
+    item = [{"box": [1000, 1000, 1100, 1100], "name": "black animal"}]
+    d = Scripted('{"thing": "motorcycle", "certainty": "likely", "kind": "object", "discovery": 4}')
+    (v,) = D.verify(d, _A(), master, item)
+    assert v["name"] == "motorcycle" and v["first_name"] == "black animal" and v["hides"] == 1.0
+    assert all("animal" not in p for p in d.prompts)  # never led by the first name
+    assert D.verify(Scripted('{"thing": "dark spot", "certainty": "likely", "kind": "object", "discovery": 4}'), _A(), master, item) == []
 
 
 def test_warm_model_is_reused_and_released_for_another():
@@ -139,3 +186,69 @@ def test_model_list_and_other_formats_in_the_editor(dapi):
         w, h = Image.open(io.BytesIO(img.content)).size
         ratio = {"4:5": 4 / 5, "1:1": 1.0, "21:9": 21 / 9}[aspect]
         assert abs(w / h - ratio) < 0.02
+
+
+def test_the_brief_is_saved_and_cut_moves_never_travel(dapi):
+    client, ws, a, slug = dapi
+    b = client.get(f"/api/{slug}/brief").json()
+    r = client.put(f"/api/{slug}/brief", json={"brief": "Show what goes unnoticed: first pieces, then all.", "mtime": b["mtime"]})
+    assert r.status_code == 200 and client.get(f"/api/{slug}/brief").json()["brief"].startswith("Show what")
+    assert client.put(f"/api/{slug}/brief", json={"brief": "x", "mtime": "1"}).status_code == 409
+
+    frames = [{"box": [100, 100, 1300, 775]}, {"box": [2600, 2200, 3800, 2875]}]
+    spec = {"mode": "manual", "frames": frames, "moves": "cut", "reveal_s": 8}
+    p = client.post(f"/api/{slug}/tour/{a.id}/path", json={"aspect": "16:9", "spec": spec}).json()
+    cam = np.array(p["frames"])
+    between = [c for c in cam[:, 0] if 1000 < c < 2900]
+    jump = int(np.argmax(np.abs(np.diff(cam[:, 0]))))
+    assert abs(cam[jump + 1, 0] - cam[jump, 0]) > 2000  # straight from one frame to the other, in one step
+    first_half = cam[: jump + 2, 0]
+    assert not any(1000 < c < 2900 for c in first_half) and between  # only the reveal crosses the photo
+    swoop = client.post(f"/api/{slug}/tour/{a.id}/path", json={"aspect": "16:9", "spec": {**spec, "moves": "swoop"}}).json()
+    assert p["duration_s"] < swoop["duration_s"]
+    longer = client.post(f"/api/{slug}/tour/{a.id}/path", json={"aspect": "16:9", "spec": {**spec, "reveal_s": 13}}).json()
+    assert longer["duration_s"] - p["duration_s"] == pytest.approx(5 + 0.4 * 5, abs=0.15)  # exact, plus a longer rest on the whole
+
+
+def test_a_cut_renders_as_a_dissolve(dapi, tmp_path):
+    import cv2
+
+    from ssshots import ops
+    from ssshots.renderers.render_plan import render_plan
+
+    client, ws, a, slug = dapi
+    spec = {"mode": "manual", "moves": "cut", "frames": [{"box": [100, 100, 1300, 775]}, {"box": [2600, 2200, 3800, 2875]}]}
+    m = client.get(f"/api/{slug}/overrides").json()["mtime"]
+    assert client.put(f"/api/{slug}/tour/{a.id}", json={"spec": spec, "mtime": m}).status_code == 200
+    plan = ops.plan(ws, "detail_tour", load_style(None), photos=[a.id[:12]]).value
+    (item,) = plan.video_track
+    (x,) = item.dissolves
+    out = tmp_path / "cut.mp4"
+    render_plan(ws, plan, out, height=180)
+    cap = cv2.VideoCapture(str(out))
+
+    def at(f):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, f)
+        return cap.read()[1].astype(float)
+    before, mid, after = at(x.f - 1), at(x.f + x.fade_f // 2), at(x.f + x.fade_f)
+    cap.release()
+    blend = np.abs(mid - (before + after) / 2).mean()
+    assert blend < min(np.abs(mid - before).mean(), np.abs(mid - after).mean())  # half of each
+
+
+def test_find_does_not_believe_a_wrong_match(tmp_path):
+    from PIL import Image
+
+    master = tmp_path / "m.jpg"
+    Image.new("RGB", (1600, 1200)).save(master)
+
+    class Finder(FakeDirector):
+        def ask(self, img, prompt, max_new=400):
+            if "Locate" in prompt:
+                return '[{"bbox_2d": [400, 400, 600, 600], "label": "x"}]' if img.size == (1024, 768) else "[]"
+            return '{"there": true}' if "in this picture" in prompt and "Is " in prompt else self.answer  # agrees with anything
+
+    (f,) = D.find(Finder("motorcycle on dirt road"), _A(), master, "the black animal")  # plain words, not JSON
+    assert f["seen"] == "motorcycle on dirt road" and f["agrees"] is False
+    (f,) = D.find(Finder('{"thing": "parked motorcycle"}'), _A(), master, "the motorcycle")
+    assert f["agrees"] is True

@@ -24,7 +24,7 @@ from ..analyzers.photo_quality import ANALYZER as PHOTO_METRICS, VERSION as PHOT
 from ..core.config import StyleConfig, TourParams
 from ..core.io import read_json, write_json
 from ..core.overrides import Overrides, TourFrame, TourSpec
-from ..core.schema import ROI, Asset, CameraKey, EditPlan, Matte, MediaIndex, MediaKind, PlanMeta, Transition, VideoItem
+from ..core.schema import ROI, Asset, CameraKey, Dissolve, EditPlan, Matte, MediaIndex, MediaKind, PlanMeta, Transition, VideoItem
 from ..core.workspace import Workspace
 from ..ingest.proxies import ensure_photo_master
 from ..renderers.camera import camera_frames, motion_stats, vwn_length
@@ -130,12 +130,14 @@ def director_candidates(asset: Asset, proposals: list[dict], master_w: int, aspe
 def spec_params(tp: TourParams, spec: TourSpec | None) -> TourParams:
     """The tour params for one photo under its Tour Studio spec: speed scales every move limit, and the
     spec's seconds-per-frame replace the style's."""
-    if spec is None or (spec.speed == 1.0 and spec.dwell_s is None):
+    if spec is None or (spec.speed == 1.0 and spec.dwell_s is None and spec.reveal_s is None):
         return tp
     k = spec.speed
     return tp.model_copy(update={"move_rate": tp.move_rate * k, "max_pan_speed": tp.max_pan_speed * k,
                                  "max_zoom_rate": tp.max_zoom_rate * k, "dwell_s": spec.dwell_s or tp.dwell_s,
-                                 "reveal_s": tp.reveal_s / k, "end_hold_s": tp.end_hold_s})
+                                 "reveal_s": spec.reveal_s or tp.reveal_s / k,
+                                 # a long reveal also rests longer on the whole photo
+                                 "end_hold_s": max(tp.end_hold_s, 0.4 * spec.reveal_s) if spec.reveal_s else tp.end_hold_s})
 
 
 def select_details(asset: Asset, cands: list[dict], master_w: int, out_w: int, aspect: float, tp: TourParams,
@@ -303,7 +305,8 @@ def _fit_duration(start: View, end: View, ease: str, dur_s: float, asset: Asset,
 
 def build_camera(asset: Asset, details: list[dict], full: View, aspect: float, mode: str, tp: TourParams,
                  fps: int, duration_override: float | None = None, *, arrive: str = "push",
-                 moves: str = "swoop", speed: float = 1.0, rests: list | None = None) -> tuple[list[CameraKey], int]:
+                 moves: str = "swoop", speed: float = 1.0, rests: list | None = None,
+                 exact_reveal: bool = False) -> tuple[list[CameraKey], int]:
     """Camera keys through the details. At each frame the camera pushes in (arrives slightly wide and creeps in),
     holds still, or pulls back slightly (`arrive`, per frame or for the tour); between frames it swoops (van
     Wijk-Nuij: zooms out while travelling) or glides (straight, smooth)."""
@@ -315,7 +318,7 @@ def build_camera(asset: Asset, details: list[dict], full: View, aspect: float, m
         v = d["view"]
         return (v, v) if how == "hold" else (v, wide(v)) if how == "pull" else (wide(v), v)
 
-    move_ease = "smootherstep" if moves == "glide" else "vwn"
+    move_ease = "smootherstep" if moves in ("glide", "cut") else "vwn"
     segments: list[tuple[View, str, float]] = []  # (target, ease, seconds)
     rest_of: dict[int, int] = {}  # segment index -> detail index, for the dwell segments
     start = ends(details[0])[0]
@@ -326,25 +329,28 @@ def build_camera(asset: Asset, details: list[dict], full: View, aspect: float, m
     prev = start
     for i, d in enumerate(details):
         arrive_at, dwell_end = ends(d)
-        if i > 0:
+        if i > 0 and moves == "cut":  # jump (the renderer dissolves): no travel to show where the frames are
+            segments.append((arrive_at, "hold", 1 / fps))
+        elif i > 0:
             segments.append((arrive_at, move_ease, max(1.2 / speed, vwn_length(prev, arrive_at, tp.rho) / tp.move_rate)))
         rest_of[len(segments)] = i
         segments.append((dwell_end, "linear", d.get("dwell_s") or tp.dwell_s))  # a user frame may set its own
         prev = dwell_end
-    segments.append((full, move_ease, max(tp.reveal_s, vwn_length(prev, full, tp.rho) / tp.move_rate)))
+    reveal_at = len(segments)  # a reveal length the user set is exact: the speed limits don't stretch it
+    segments.append((full, move_ease, tp.reveal_s if exact_reveal else max(tp.reveal_s, vwn_length(prev, full, tp.rho) / tp.move_rate)))
     segments.append(((full[0], full[1], full[2] * 0.985), "linear", tp.end_hold_s))
 
     fitted = []
     cur = start
-    for target, ease, dur in segments:
-        fitted.append((target, ease, _fit_duration(cur, target, ease, dur, asset, aspect, mode, tp, fps)))
+    for si, (target, ease, dur) in enumerate(segments):
+        fitted.append((target, ease, dur if ease == "hold" or (exact_reveal and si == reveal_at) else _fit_duration(cur, target, ease, dur, asset, aspect, mode, tp, fps)))
         cur = target
     if duration_override:
         total = sum(d for _, _, d in fitted)
         scale = duration_override / total
         if scale < 1:  # never speed past the limits: only allow slowing down
             scale = 1.0
-        fitted = [(t, e, d * scale) for t, e, d in fitted]
+        fitted = [(t, e, d if e == "hold" else d * scale) for t, e, d in fitted]
 
     keys = [CameraKey(f=0, cx=start[0], cy=start[1], w=start[2], ease="linear")]
     f = 0
@@ -480,7 +486,7 @@ def tour_item(t: PhotoTour, item_id: str, start: int, xfade: int, aspect: float,
     rests: list = []
     keys, n = build_camera(t.asset, ordered, full, aspect, t.mode, tp, fps, duration_override, rests=rests,
                            arrive=t.spec.arrive if t.spec else "push", moves=t.spec.moves if t.spec else "swoop",
-                           speed=t.spec.speed if t.spec else 1.0)
+                           speed=t.spec.speed if t.spec else 1.0, exact_reveal=bool(t.spec and t.spec.reveal_s))
     mine = sum(d["source"] == "user" for d in ordered)
     soft = [i + 1 for i, d in enumerate(ordered) if d.get("below_budget")]
     labels = ", ".join(d.get("label") or (f"frame {i + 1}" if d["source"] == "user" else d["source"].split("@")[0])
@@ -491,16 +497,21 @@ def tour_item(t: PhotoTour, item_id: str, start: int, xfade: int, aspect: float,
               f"max zoom {max(d['zoom'] for d in ordered):.1f}x; min source px per output px "
               f"{min(d['r_eff'] for d in ordered):.2f}"
               + (f"; frame(s) {', '.join(map(str, soft))} below the sharpness budget, kept as drawn" if soft else ""))
+    dissolves = []
+    if t.spec and t.spec.moves == "cut":
+        dissolves = [Dissolve(f=f0, fade_f=max(1, min(round(0.5 * fps), (f1 - f0) // 2))) for i, f0, f1 in rests if i > 0]
     surround = t.spec.surround if t.spec else "photo"
     mattes = []
     if surround != "photo":  # cover what's outside each free-shape frame while the camera rests on it
         for i, f0, f1 in rests:
             if ordered[i].get("frame_box"):
                 fade = max(1, min(round(0.4 * fps), (f1 - f0) // 3))
+                if dissolves:  # covered from its first frame, so the dissolve never shows what's around it
+                    f0, fade = max(0, f0 - 1), 1
                 mattes.append(Matte(f0=f0, f1=f1, fade_f=fade, box=tuple(round(v, 1) for v in ordered[i]["frame_box"]),
                                     style=surround, colour=t.spec.surround_colour))
     item = VideoItem(id=item_id, src=t.asset.id, kind="photo", start_f=start, dur_f=n, framing=t.mode, camera=keys,
-                     mattes=mattes, fill_colour=t.spec.surround_colour if t.spec and surround == "colour" else None,
+                     mattes=mattes, dissolves=dissolves, fill_colour=t.spec.surround_colour if t.spec and surround == "colour" else None,
                      transition_in=Transition(kind="xfade", dur_f=xfade) if xfade else Transition(), reason=reason,
                      scores={"rank": round(t.rank, 3), "min_r_eff": min(d["r_eff"] for d in ordered),
                              "user_frames": mine, "below_budget": len(soft)})

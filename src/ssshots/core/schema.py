@@ -172,6 +172,13 @@ class Matte(_Model):
     colour: str = "#000000"
 
 
+class Dissolve(_Model):
+    """A short dissolve inside a photo item, where the camera jumps to another view."""
+
+    f: int = Field(ge=1, description="first item frame of the new view")
+    fade_f: int = Field(ge=1)
+
+
 class VideoItem(_Model):
     id: str
     src: str = Field(description="asset id")
@@ -182,6 +189,7 @@ class VideoItem(_Model):
     framing: Literal["fill", "blurfill", "smartcrop", "letterbox"] = "fill"
     camera: list[CameraKey] = []
     mattes: list[Matte] = []  # photos: free-shape frames (see Matte)
+    dissolves: list[Dissolve] = []  # photos: cut moves (see Dissolve)
     fill_colour: str | None = None  # photos: colour (not blurred photo) wherever the view goes past the photo
     stabilize: bool = False
     transition_in: Transition = Transition()

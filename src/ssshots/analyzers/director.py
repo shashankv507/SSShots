@@ -1,7 +1,9 @@
 """AI director for the Detail Tour: a small vision-language model (Qwen3-VL, 4-bit on the GPU) that
   - proposes the photo's most interesting details, each with a name and a reason (cached per photo + model),
   - finds things you name ("the black animal on the road"),
-  - orders frames into a small story, saying why (set-of-marks: the frames are drawn as numbered boxes).
+  - makes a treatment from the user's brief: explores the photo in full-resolution tiles for overlooked details, checks
+    each one up close without a hint (names given from the shrunken photo were wrong for half of them: a motorbike was
+    "a black animal"), tests how much each gives away about the whole picture, and orders them so the reveal comes last.
 
 Trial on the RTX 3050 Ti (4 GB), 2026-11-30: the 4B model needs ~3.2 GB and ~15 s to propose 5 details, the
 2B ~1.8 GB in about the same time but repeats itself more and picks generic regions. Larger = slower, better.
@@ -148,47 +150,266 @@ def propose(d: Director, a: Asset, master: Path, n: int) -> list[dict]:
     return _boxes(parse_json(text), a)
 
 
-def find(d: Director, a: Asset, master: Path, query: str) -> list[dict]:
-    text = d.ask(_image(master), (
-        f"Locate {query} in the image. Answer only JSON: [{{\"bbox_2d\": [x1, y1, x2, y2], \"label\": \"short name\"}}], "
-        "best match first, or [] if it is not in the image."), max_new=200)
-    return _boxes(parse_json(text), a)
-
-
-def story(d: Director, a: Asset, master: Path, frames: list[dict]) -> dict:
-    """Order `frames` ({box (source px), name}) into a small story. Returns {order: [indices], text, notes}."""
-    img = _image(master)
-    k = img.width / a.width
-    draw = ImageDraw.Draw(img)
-    try:
-        font = ImageFont.truetype("arialbd.ttf", 26)
-    except OSError:
-        font = ImageFont.load_default()
-    for i, f in enumerate(frames):
-        b = [v * k for v in f["box"]]
-        draw.rectangle(b, outline=(255, 60, 60), width=3)
-        draw.rectangle([b[0], b[1], b[0] + 34, b[1] + 30], fill=(255, 60, 60))
-        draw.text((b[0] + 5, b[1] + 1), str(i + 1), fill=(255, 255, 255), font=font)
-    listing = "\n".join(f"{i + 1}. {f.get('name') or 'unnamed'}" for i, f in enumerate(frames))
-    text = d.ask(img, (
-        f"The red numbered boxes are the stops of a slow camera move over this travel photo; afterwards the video ends "
-        f"on the whole photo.\n{listing}\nPut ALL {len(frames)} stops in an order that tells a small story: context "
-        "first, related things together, little back-and-forth across the photo, the strongest one last. Answer only "
-        "JSON: {\"order\": [{\"box\": number, \"note\": \"why it comes here, a few words\"}], \"story\": \"one or two "
-        "sentences\"}."), max_new=40 * len(frames) + 120)
+def _seen(text: str) -> dict:
+    """The close look's answer: JSON, or (it sometimes just says it) a few plain words."""
     ans = parse_json(text)
-    order, notes = [], {}
-    for o in (ans or {}).get("order", []) if isinstance(ans, dict) else []:
+    if isinstance(ans, dict):
+        return ans
+    plain = " ".join(text.split()).strip(" .\"'")
+    return {"thing": plain} if plain and len(plain) <= 60 and "{" not in plain else {}
+
+
+def find(d: Director, a: Asset, master: Path, query: str, progress=lambda m: None) -> list[dict]:
+    """Find something by name: on the whole photo first, then part by part at full resolution (small things are lost in
+    the shrunken photo). Every match is looked at up close; asked for "the black animal" it pointed at a motorbike."""
+    img = Image.open(master).convert("RGB")
+    k = img.width / a.width
+    ask = (f"Locate {query} in the image. Answer only JSON: [{{\"bbox_2d\": [x1, y1, x2, y2], \"label\": \"short name\"}}], "
+           "best match first, or [] if it is not in the image.")
+
+    def check(f: dict) -> dict:
+        crop, _ = _crop(img, a, f["box"])
+        f["seen"] = str(_seen(d.ask(crop, "What is the main thing in the centre of this picture? Answer only JSON: "
+                                          "{\"thing\": \"2-5 words\"}.", 40)).get("thing", "")).strip()[:60]
+        same = parse_json(d.ask(crop, f"Is {query} in this picture? Answer only JSON: {{\"there\": true or false}}.", 20))
+        yes = isinstance(same, dict) and bool(same.get("there"))
+        named = bool(_nouns(f["seen"]) & _nouns(query))
+        f["agrees"] = yes and named  # its yes/no alone is too agreeable: what it names unprompted must match too
+        f["score"] = yes + named
+        return f
+
+    doubtful = []
+    for f in _boxes(parse_json(d.ask(_image(master), ask, max_new=200)), a)[:2]:
+        if check(f)["agrees"]:
+            return [f]
+        doubtful.append(f)
+    tiles = _grid(*img.size)
+    for n, t in enumerate(tiles):
+        progress(f"not obvious at first glance: looking closely, part {n + 1} of {len(tiles)}")
+        tile = img.crop(t)
+        tile.thumbnail((LONG_SIDE, LONG_SIDE))
+        box = _from_crop(parse_json(d.ask(tile, ask, max_new=60)), [v / k for v in t])
+        if box:
+            f = check({"box": box, "name": query, "why": ""})
+            if f["agrees"]:
+                return [f]
+            doubtful.append(f)
+    return sorted(doubtful, key=lambda f: -f["score"])[:1]
+
+
+# --- the treatment: overlooked details first, the whole picture last ------------------------------------
+EXPLORED = "director_explored"
+EXPLORED_VERSION = 4
+GUESS_HIDES = {"wrong": 1.0, "partly": 0.5, "right": 0.0}  # how well a detail hides the whole picture
+
+
+def _grid(w: int, h: int, overlap: float = 0.08) -> list[tuple[int, int, int, int]]:
+    """Overlapping tiles over the full-resolution photo (4x3 landscape, 3x4 portrait)."""
+    cols, rows = (4, 3) if w >= h else (3, 4)
+    tw, th = w / cols, h / rows
+    return [(max(0, int((c - overlap) * tw)), max(0, int((r - overlap) * th)),
+             min(w, int((c + 1 + overlap) * tw)), min(h, int((r + 1 + overlap) * th)))
+            for r in range(rows) for c in range(cols)]
+
+
+def _crop(img: Image.Image, a: Asset, box, pad: float = 1.3, min_src: float = 340.0) -> tuple[Image.Image, tuple]:
+    """A full-resolution piece around `box` (source px) with a little surroundings, sized for the model; and its area."""
+    k = img.width / a.width
+    cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    hw, hh = max((box[2] - box[0]) * pad, min_src) / 2, max((box[3] - box[1]) * pad, min_src) / 2
+    area = (max(0, cx - hw), max(0, cy - hh), min(a.width, cx + hw), min(a.height, cy + hh))
+    c = img.crop(tuple(int(v * k) for v in area))
+    f = 672 / max(c.size)
+    return c.resize((max(1, int(c.width * f)), max(1, int(c.height * f))), Image.LANCZOS), area
+
+
+def _from_crop(ans, area) -> list[float] | None:
+    """A box the model gave inside a crop (0-1000 grid), in source px; None if there is none or it's a speck."""
+    try:
+        x0, y0, x1, y1 = (min(1000.0, max(0.0, float(v))) / 1000 for v in ans[0]["bbox_2d"])
+    except (TypeError, ValueError, KeyError, IndexError):
+        return None
+    w, h = area[2] - area[0], area[3] - area[1]
+    box = [area[0] + x0 * w, area[1] + y0 * h, area[0] + x1 * w, area[1] + y1 * h]
+    return [round(v, 1) for v in box] if box[2] - box[0] >= 16 and box[3] - box[1] >= 16 else None
+
+
+def frame_for(box, a: Asset, aspect: float, min_w: float = 480.0) -> list[int]:
+    """A video-shaped frame isolating a detail: close enough to hide its surroundings, never narrower than `min_w`
+    source px (a quarter of 1080p's pixels, so soft: at 900 px the surroundings gave the whole picture away)."""
+    from .rois import shape_box
+
+    bw, bh = box[2] - box[0], box[3] - box[1]
+    w = min(max(bw * 2.0, bh * 2.0 * aspect, min_w), float(a.width), a.height * aspect)
+    view = shape_box((box[0] + box[2]) / 2, (box[1] + box[3]) / 2, w, aspect, float(a.width), float(a.height))
+    return [round(v) for v in view] if view else [round(v) for v in box]
+
+
+def _same_place(a, b) -> bool:
+    """Two boxes on the same thing: they overlap a lot, or one's centre sits inside the other."""
+    def inside(p, q):
+        cx, cy = (p[0] + p[2]) / 2, (p[1] + p[3]) / 2
+        return q[0] <= cx <= q[2] and q[1] <= cy <= q[3]
+    return _iou(a, b) > 0.3 or inside(a, b) or inside(b, a)
+
+
+def explore(d: Director, a: Asset, master: Path, brief: str, progress=lambda m: None) -> list[dict]:
+    """Go over the photo tile by tile at full resolution and list small details a viewer would overlook."""
+    img = Image.open(master).convert("RGB")
+    k = img.width / a.width
+    idea = f"The video maker's idea: {brief.strip()}\n" if brief.strip() else ""
+    found: list[dict] = []
+    tiles = _grid(*img.size)
+    for n, t in enumerate(tiles):
+        tile = img.crop(t)
+        tile.thumbnail((LONG_SIDE, LONG_SIDE))
+        ans = parse_json(d.ask(tile, (
+            f"{idea}This is one part of a larger photo. List up to 2 small, distinct things in it that most people would "
+            "overlook: an object, a living thing, a trace of people, an abstract pattern, something out of place. Skip "
+            "plain vegetation, ground, sky, water, bare poles and wires, and blurry or dark smudges. Answer only JSON: [{\"bbox_2d\": [x1, y1, x2, y2], \"label\": "
+            "\"2-4 words\"}], or [] if there is nothing."), max_new=150))
+        tw, th = t[2] - t[0], t[3] - t[1]
+        for it in ans if isinstance(ans, list) else []:
+            if not isinstance(it, dict) or len(it.get("bbox_2d") or []) != 4:
+                continue
+            try:
+                x0, y0, x1, y1 = (float(v) / 1000 for v in it["bbox_2d"])
+            except (TypeError, ValueError):
+                continue
+            box = [(t[0] + x0 * tw) / k, (t[1] + y0 * th) / k, (t[0] + x1 * tw) / k, (t[1] + y1 * th) / k]
+            bw, bh = box[2] - box[0], box[3] - box[1]
+            if bw < 24 or bh < 24 or bw * bh > 0.04 * a.width * a.height:  # specks, or most of a tile
+                continue
+            if any(_same_place(box, o["box"]) for o in found):
+                continue
+            found.append({"box": [round(v, 1) for v in box], "name": str(it.get("label", "")).strip()[:60]})
+        progress(f"looked at part {n + 1} of {len(tiles)}: {len(found)} details so far")
+    return found  # at most 2 per part, so every part of the photo gets its turn
+
+
+def verify(d: Director, a: Asset, master: Path, items: list[dict], progress=lambda m: None) -> list[dict]:
+    """Look at each detail again, up close and without being told its name; then test what it gives away: shown only
+    that piece, what does the model think the whole photo is, and how right is that?"""
+    img = Image.open(master).convert("RGB")
+    whole = _image(master)
+    out = []
+    for n, it in enumerate(items):
+        crop, area = _crop(img, a, it["box"])
+        see = _seen(d.ask(crop, (
+            "What is the main thing in the centre of this picture? Answer only JSON: {\"thing\": \"2-5 words\", "
+            "\"certainty\": \"sure\" or \"likely\" or \"guess\", \"kind\": \"object\" or \"living\" or \"pattern\" or "
+            "\"building\" or \"nothing\", \"discovery\": 1 to 5}. discovery: how rewarding is it to discover in a wide landscape (1 = dull, like bare ground, a plain pole or "
+            "leaves; 3 = a small everyday thing; 5 = people, a story, something surprising or beautiful)?"), 80))
         try:
-            i = int(o["box"] if isinstance(o, dict) else o) - 1
-        except (KeyError, TypeError, ValueError):
+            worth = min(5, max(1, int(see.get("discovery", 2))))
+        except (TypeError, ValueError):
+            worth = 2
+        # asked to rate clarity, the model called every one of 22 crops unclear; its choice of words is the better sign
+        clear = not re.search(r"blur|smudge|spot|shape|dark hole", str(see.get("thing", "")).lower())
+        if not it.get("mine") and (not clear or worth < 2 or str(see.get("kind")) == "nothing"):
+            progress(f"checked {n + 1} of {len(items)}: {see.get('thing')} (dropped: {'unclear' if not clear else 'dull'})")
             continue
-        if 0 <= i < len(frames) and i not in order:
-            order.append(i)
-            notes[i] = str(o.get("note", "")).strip()[:120] if isinstance(o, dict) else ""
-    order += [i for i in range(len(frames)) if i not in order]  # anything it forgot keeps its place at the end
-    return {"order": order, "text": str((ans or {}).get("story", "") if isinstance(ans, dict) else "").strip()[:400],
-            "notes": [notes.get(i, "") for i in order], "raw": None if ans else text[:400]}
+        if not it.get("mine"):  # the box was drawn before the close look: point at the thing that was actually named
+            at = parse_json(d.ask(crop, f"Locate the {see.get('thing')} in the image. Answer only JSON: [{{\"bbox_2d\": "
+                                        "[x1, y1, x2, y2]}] or [].", 40))
+            it = {**it, "box": _from_crop(at, area) or it["box"]}
+            if any(_same_place(it["box"], o["box"]) for o in out):
+                progress(f"checked {n + 1} of {len(items)}: {see.get('thing')} (already found)")
+                continue
+        guess = " ".join(d.ask(crop, "This is a small piece cut out of a much larger photo. In one short sentence, what do you "
+                                     "think the whole photo shows?", 60).split())
+        judged = parse_json(d.ask(whole, (
+            f"Someone who saw only a tiny piece of this photo guessed: \"{guess}\" How close is the guess to what the whole "
+            "photo shows? Answer only JSON: {\"guess\": \"right\" or \"partly\" or \"wrong\"}."), 25)) or {}
+        g = str(judged.get("guess", "partly") if isinstance(judged, dict) else "partly").lower()
+        out.append({**it, "first_name": it.get("name", ""), "name": str(see.get("thing") or it.get("name", "")).strip()[:60],
+                    "certainty": str(see.get("certainty", "guess")).lower(), "kind": str(see.get("kind", "object")).lower(),
+                    "guess": guess[:200], "hides": GUESS_HIDES.get(g, 0.5),
+                    "worth": worth})
+        progress(f"checked {n + 1} of {len(items)}: {out[-1]['name']} ({out[-1]['certainty']}), guess {g}")
+    return out
+
+
+def _spread_order(items: list[dict], a: Asset) -> list[dict]:
+    """Best-hidden first, most telling last; among equals, the next stop is far from the last and a different thing."""
+    rest, out = list(items), []
+    diag = (a.width ** 2 + a.height ** 2) ** 0.5
+
+    def centre(x):
+        return (x["box"][0] + x["box"][2]) / 2, (x["box"][1] + x["box"][3]) / 2
+    while rest:
+        def score(x):
+            far = 0.0
+            if out:
+                (ax, ay), (bx, by) = centre(out[-1]), centre(x)
+                far = ((ax - bx) ** 2 + (ay - by) ** 2) ** 0.5 / diag - (0.4 if x["kind"] == out[-1]["kind"] else 0.0)
+            return x["hides"] + 0.3 * far
+        best = max(rest, key=score)
+        out.append(best)
+        rest.remove(best)
+    return out
+
+
+_COMMON = {"small", "large", "with", "near", "pile", "piece", "parked", "object", "structure", "thing", "white", "black", "green", "blue",
+           "red", "brick", "wooden", "concrete", "two", "some", "from", "and", "the", "on", "of", "in", "by", "at", "a", "an"}
+
+
+def _nouns(name: str) -> set[str]:
+    return {w.rstrip("s") for w in re.findall(r"[a-z]+", name.lower()) if w not in _COMMON and len(w) > 2}
+
+
+def _distinct(items: list[dict]) -> list[dict]:
+    """One frame per kind of thing (five telephone poles are one idea): the most rewarding, surest one."""
+    rank = {"sure": 0, "likely": 1, "guess": 2}
+    out: list[dict] = []
+    for it in sorted(items, key=lambda x: (not x.get("mine"), -x["worth"], rank.get(x["certainty"], 2))):
+        if it.get("mine") or not any(_nouns(it["name"]) & _nouns(o["name"]) for o in out):
+            out.append(it)
+    return out
+
+
+def treatments(d: Director, a: Asset, master: Path, items: list[dict], brief: str, n: int) -> list[dict]:
+    """Versions of the video from verified details: one chosen by the model from the brief, one by the guess test alone,
+    one from what the others left out. Frames the user made (`mine`) are in every version."""
+    usable = _distinct([i for i in items if i.get("mine") or i["kind"] != "nothing"])
+    mine = [i for i in usable if i.get("mine")]
+    ai = [i for i in usable if not i.get("mine")]
+    room = max(0, n - len(mine))
+
+    def version(title, why, chosen, notes=None):
+        order = _spread_order(mine + chosen, a)
+        return {"title": title, "why": why, "frames": [{**f, "note": (notes or {}).get(id(f)) or _note(f)} for f in order]}
+
+    hidden = sorted(ai, key=lambda x: -(x["hides"] + x["worth"] / 4))
+    out = [version("Hardest to guess", "Rewarding details that gave the model the least idea of the whole photo, most misleading first.",
+                   hidden[:room])]
+    if brief.strip() and ai and room:
+        listing = "\n".join(f"{i + 1}. {x['name']} ({x['kind']}); alone it suggests: {x['guess']}" for i, x in enumerate(ai))
+        ans = parse_json(d.ask(_image(master), (
+            f"The video maker's idea: {brief.strip()}\nThe video shows small details of this photo one by one, then zooms out to the "
+            f"whole photo. Details available:\n{listing}\nChoose the {min(room, len(ai))} that best serve the idea. Answer only JSON: "
+            "[{\"detail\": number, \"why\": \"how it serves the idea, max 12 words\"}]."), 50 * room + 40))
+        chosen, notes = [], {}
+        for o in ans if isinstance(ans, list) else []:
+            try:
+                x = ai[int(o["detail"]) - 1]
+            except (KeyError, TypeError, ValueError, IndexError):
+                continue
+            if int(o["detail"]) >= 1 and not any(x is c for c in chosen):
+                chosen.append(x)
+                notes[id(x)] = str(o.get("why", "")).strip()[:160]
+        if chosen:
+            out.insert(0, version("From your brief", "Chosen by the model to serve your brief; ordered so the picture stays hidden longest.",
+                                  chosen[:room], notes))
+    used = {f["name"] for v in out for f in v["frames"]}
+    left = [x for x in hidden if x["name"] not in used]
+    if len(left) >= 2:
+        out.append(version("What the others left out", "Verified details the other versions don't use.", left[:room]))
+    return out
+
+
+def _note(f: dict) -> str:
+    return f"Alone it suggests: {f['guess']}" if f.get("guess") else ""
 
 
 def name_boxes(d: Director, a: Asset, master: Path, boxes: list) -> list[str]:
@@ -220,7 +441,7 @@ def name_boxes(d: Director, a: Asset, master: Path, boxes: list) -> list[str]:
 
 
 def run(key: str, action: str, a: Asset, master: Path, cache: AnalyzerCache, *, n: int = 6, query: str = "",
-        frames: list[dict] | None = None, progress=lambda m: None) -> dict:
+        frames: list[dict] | None = None, brief: str = "", again: bool = False, aspect: float = 16 / 9, progress=lambda m: None) -> dict:
     """Load the model (one GPU model at a time), do one action, unload. Proposals are cached per photo + model."""
     if key not in MODELS:
         raise ValueError(f"unknown director model '{key}'; choose from {', '.join(MODELS)}")
@@ -235,9 +456,21 @@ def run(key: str, action: str, a: Asset, master: Path, cache: AnalyzerCache, *, 
             res = {"details": propose(d, a, master, n)}
             cache.put(a.id, ANALYZER, VERSION, {"model": key}, res["details"])
         elif action == "find":
-            res = {"found": find(d, a, master, query), "query": query}
-        elif action == "story":
-            res = story(d, a, master, frames or [])
+            res = {"found": find(d, a, master, query, progress), "query": query}
+        elif action == "treatment":
+            params = {"model": key, "brief": " ".join(brief.split())}
+            seen = None if again else cache.get(a.id, EXPLORED, EXPLORED_VERSION, params)
+            if seen is None:
+                seen = verify(d, a, master, explore(d, a, master, brief, progress), progress)
+                cache.put(a.id, EXPLORED, EXPLORED_VERSION, params, seen)
+            mine = verify(d, a, master, [{**f, "mine": True} for f in frames or []], progress) if frames else []
+            for m, f in zip(mine, frames or []):  # the user's own names win
+                m["name"] = f.get("name") or m["name"]
+            pool = mine + [x for x in seen if not any(_same_place(x["box"], m["box"]) for m in mine)]
+            res = {"versions": treatments(d, a, master, pool, brief, n), "details": pool}
+            for v in res["versions"]:
+                for f in v["frames"]:
+                    f["frame"] = f["box"] if f.get("mine") else frame_for(f["box"], a, aspect)
         elif action == "name":  # names for suggestions, kept with the other captions (so the editor shows them)
             from . import rois as roi_an
 

@@ -425,6 +425,21 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None) -> FastAPI:
         except edits.Conflict as e:
             raise HTTPException(409, str(e)) from e
 
+    @app.get("/api/{slug}/brief")
+    def brief_get(slug: str) -> dict:
+        ws = reg.get(slug)
+        return {"brief": load_overrides(ws.overrides_path).brief, "mtime": edits.mtime(ws.overrides_path)}
+
+    @app.put("/api/{slug}/brief")
+    def brief_put(slug: str, body: dict = Body(...)) -> dict:
+        text = str(body.get("brief", ""))
+        if len(text) > 4000:
+            raise HTTPException(400, "the brief is limited to 4000 characters")
+        try:
+            return {"mtime": edits.set_brief(reg.get(slug).overrides_path, text, body.get("mtime"))}
+        except edits.Conflict as e:
+            raise HTTPException(409, str(e)) from e
+
     @app.get("/api/director/models")
     def director_models() -> list[dict]:
         from ..analyzers import director as director_an

@@ -79,7 +79,10 @@ export function createStudio(h) {
         <div class="field"><div class="small-note muted">Between frames</div>
           <div class="seg" role="radiogroup" aria-label="Between frames">
             <label title="Zoom out while travelling, then back in: shows where the next detail is"><input type="radio" name="moves" value="swoop"><span>Swoop</span></label>
-            <label title="Move straight across, no zooming out"><input type="radio" name="moves" value="glide"><span>Glide</span></label></div></div>
+            <label title="Move straight across, no zooming out"><input type="radio" name="moves" value="glide"><span>Glide</span></label>
+            <label title="A short dissolve, no travel: nothing gives away where the frames are until the reveal"><input type="radio" name="moves" value="cut"><span>Cut</span></label></div></div>
+        <div class="field"><label for="reveal">Final reveal <strong id="v-reveal"></strong></label>
+          <input type="range" id="reveal" min="2" max="20" step="0.5"></div>
         <button class="link small-note" id="pace-reset" hidden>Back to the default pace</button>
       </section>
       <section id="sugg-box"><h2>AI suggestions</h2>
@@ -92,13 +95,26 @@ export function createStudio(h) {
         <div id="sugg"></div></section>
       <section id="director"><h2>🎬 AI director</h2>
         <p class="small-note muted" style="margin:0 0 6px">A vision-language model that looks at the photo like a person: it proposes named details
-          with reasons, finds what you ask for, and orders frames into a story.</p>
+          and finds what you ask for. From your brief it searches the photo at full resolution for overlooked details, checks each one up close,
+          and makes versions of the video that keep the whole picture hidden until the end.</p>
+        <div class="field"><label for="brief-trip" class="small-note">Your brief (all photos of this trip)</label>
+          <textarea id="brief-trip" rows="5" style="width:100%" placeholder="What should this video do to the viewer? What matters, what to avoid, how should it end?"></textarea></div>
+        <div class="field"><label for="brief-photo" class="small-note">Extra for this photo (optional)</label>
+          <textarea id="brief-photo" rows="2" style="width:100%"></textarea></div>
+        <div class="field"><label for="treat-n" class="small-note">Details per version <strong id="v-treat">6</strong></label>
+          <input type="range" id="treat-n" min="2" max="12" step="1" value="6"></div>
+        <div class="field"><label for="treat-close" class="small-note">How close <strong id="v-close"></strong></label>
+          <input type="range" id="treat-close" min="280" max="1400" step="20">
+          <div class="small-note muted range-ends"><span>closer: more mystery, softer</span><span>wider: sharper, gives more away</span></div></div>
+        <label class="row small-note" style="gap:6px"><input type="checkbox" id="treat-mine" checked> Keep my frames in every version</label>
+        <label class="row small-note" style="gap:6px"><input type="checkbox" id="treat-again"> Search the photo again</label>
+        <button class="primary" id="dir-treat" style="margin:6px 0" title="Searches the photo (about 6 minutes the first time, then cached for the same brief)">Make versions from my brief</button>
+        <p class="small-note muted" style="margin:0 0 6px">About 6 minutes the first time for a photo and brief.</p>
         <div class="field"><label for="dir-model" class="small-note muted">Model</label>
           <select id="dir-model" style="width:100%"></select>
           <p class="small-note muted" id="dir-model-note" style="margin:4px 0 0"></p></div>
         <div class="row" style="gap:6px">
-          <button class="small" id="dir-propose" title="The director proposes the photo's most interesting details; they join the suggestions (🎬)">Suggest details</button>
-          <button class="small" id="dir-story" title="The director orders your frames into a story and explains each stop">Order my frames as a story</button></div>
+          <button class="small" id="dir-propose" title="The director proposes the photo's most interesting details; they join the suggestions (🎬)">Suggest details</button></div>
         <div class="row" style="gap:6px;margin-top:6px"><input type="text" id="dir-find" placeholder="Find… e.g. the boat, people on the bridge" style="flex:1;min-width:0">
           <button class="small" id="dir-find-go">Find</button></div>
         <p class="small-note" id="dir-status" aria-live="polite" style="margin:6px 0 0"></p>
@@ -307,13 +323,19 @@ export function createStudio(h) {
     if (S.pathEl) { S.viewer.removeOverlay(S.pathEl); S.pathEl = null; }
     if (!S.showPath || !S.path?.frames || !S.viewer?.world.getItemCount()) return;
     const mw = S.info.master.width, mh = S.info.master.height, k = s();
-    const pts = S.path.frames.filter((_, i) => i % 3 === 0).map(([cx, cy]) => `${(cx / k).toFixed(1)},${(cy / k).toFixed(1)}`).join(" ");
+    // a cut is a jump: break the line there instead of drawing travel that doesn't happen
+    const parts = [[]];
+    S.path.frames.forEach(([cx, cy, vw0], i) => {
+      const p0 = S.path.frames[i - 1];
+      if (p0 && Math.hypot(cx - p0[0], cy - p0[1]) > 0.25 * vw0) parts.push([]);
+      if (i % 3 === 0) parts[parts.length - 1].push(`${(cx / k).toFixed(1)},${(cy / k).toFixed(1)}`);
+    });
     const t = +document.getElementById("scrub").value || 0;
     const [cx, cy, w] = S.path.frames[Math.min(t, S.path.frames.length - 1)];
     const vw = w / k, vh = vw / A();
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("viewBox", `0 0 ${mw} ${mh}`); svg.setAttribute("preserveAspectRatio", "none"); svg.classList.add("path-svg");
-    svg.innerHTML = `<polyline points="${pts}" fill="none" stroke="#ffd34d" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-dasharray="6 5"/>
+    svg.innerHTML = `${parts.map((pts) => `<polyline points="${pts.join(" ")}" fill="none" stroke="#ffd34d" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-dasharray="6 5"/>`).join("")}
       <rect x="${cx / k - vw / 2}" y="${cy / k - vh / 2}" width="${vw}" height="${vh}" fill="none" stroke="#ffd34d" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
     S.viewer.addOverlay(svg, S.viewer.viewport.imageToViewportRectangle(0, 0, mw, mh));
     S.pathEl = svg;
@@ -355,7 +377,7 @@ export function createStudio(h) {
   }
   // compare specs as the server stores them (it fills defaults), to tell "the file changed elsewhere" from "this photo changed"
   const norm = (sp) => JSON.stringify({ mode: sp.mode, order: sp.order, ai_frames: sp.ai_frames ?? null, ai_close: !!sp.ai_close, speed: sp.speed ?? 1,
-    director: sp.director || null, story: sp.story || "", story_model: sp.story_model || null,
+    reveal_s: sp.reveal_s ?? null, brief: sp.brief || "", director: sp.director || null, story: sp.story || "", story_model: sp.story_model || null,
     surround: sp.surround || "photo", surround_colour: (sp.surround_colour || "#000000").toLowerCase(),
     dwell_s: sp.dwell_s ?? null, arrive: sp.arrive || "push", moves: sp.moves || "swoop",
     frames: (sp.frames || []).map((f) => ({ box: f.box.map(Math.round), label: f.label || "", dwell_s: f.dwell_s ?? null, keep_soft: !!f.keep_soft, arrive: f.arrive || null, note: f.note || "" })),
@@ -490,7 +512,9 @@ export function createStudio(h) {
     q("#ai-n").addEventListener("change", (e) => setSpec("ai_frames", +e.target.value, null));
     main.querySelectorAll('input[name="arrive"]').forEach((r) => r.addEventListener("change", () => setSpec("arrive", r.value, "push")));
     main.querySelectorAll('input[name="moves"]').forEach((r) => r.addEventListener("change", () => setSpec("moves", r.value, "swoop")));
-    q("#pace-reset").addEventListener("click", () => { for (const k of ["speed", "dwell_s", "arrive", "moves"]) delete S.spec[k]; changed(); });
+    q("#reveal").addEventListener("input", (e) => (q("#v-reveal").textContent = `${e.target.value} s`));
+    q("#reveal").addEventListener("change", (e) => setSpec("reveal_s", +e.target.value, null));
+    q("#pace-reset").addEventListener("click", () => { for (const k of ["speed", "dwell_s", "arrive", "moves", "reveal_s"]) delete S.spec[k]; changed(); });
     q("#ai-plays").addEventListener("change", (e) => { S.spec.mode = e.target.checked ? "assist" : "manual"; changed(); });
     q("#ai-close").addEventListener("change", (e) => setSpec("ai_close", e.target.checked, false));
     q("#ai-all").addEventListener("change", (e) => { S.spec.mode = e.target.checked ? "auto" : "assist"; changed(); });
@@ -587,7 +611,9 @@ export function createStudio(h) {
     root.querySelectorAll('input[name="surround"]').forEach((r) => (r.checked = r.value === (sp.surround || "photo")));
     root.querySelector("#sur-colour").value = sp.surround_colour || "#000000";
     root.querySelectorAll('input[name="moves"]').forEach((r) => (r.checked = r.value === (sp.moves || "swoop")));
-    root.querySelector("#pace-reset").hidden = !["speed", "dwell_s", "arrive", "moves"].some((k) => sp[k] != null && sp[k] !== { speed: 1, arrive: "push", moves: "swoop" }[k]);
+    root.querySelector("#pace-reset").hidden = !["speed", "dwell_s", "arrive", "moves", "reveal_s"].some((k) => sp[k] != null && sp[k] !== { speed: 1, arrive: "push", moves: "swoop" }[k]);
+    const rev = sp.reveal_s ?? tour.reveal_s;
+    root.querySelector("#reveal").value = rev; root.querySelector("#v-reveal").textContent = `${rev} s`;
     root.querySelector("#pace-len").textContent = S.path ? `· video ${S.path.duration_s.toFixed(1)} s` : "";
     const asked = sp.ai_frames ?? S.sugg?.asked ?? 0, room = S.sugg?.available ?? 0;
     root.querySelector("#ai-n").max = Math.max(1, room, asked);  // no fixed cap: as many as the photo has room for
@@ -700,9 +726,35 @@ export function createStudio(h) {
     sel.addEventListener("change", () => { localStorage.setItem("ssshots.directorModel", sel.value); note(); });
     note();
     q("#dir-propose").addEventListener("click", guard(() => directorRun("propose")));
-    q("#dir-story").addEventListener("click", guard(() => directorRun("story")));
+    q("#dir-treat").addEventListener("click", guard(() => directorRun("treatment")));
+    const closeness = () => { q("#v-close").textContent = `${closeW()} px wide`; };
+    q("#treat-close").value = closeW(); closeness();
+    q("#treat-close").addEventListener("input", (e) => { localStorage.setItem("ssshots.close", e.target.value); closeness(); });
+    q("#treat-close").addEventListener("change", renderStory);
+    q("#treat-n").addEventListener("input", (e) => (q("#v-treat").textContent = e.target.value));
+    const brief = await api(`/api/${state.slug}/brief`);
+    q("#brief-trip").value = brief.brief;
+    q("#brief-trip").addEventListener("change", guard(async (e) => {
+      const { mtime } = await api(`/api/${state.slug}/brief`);
+      const r = await api(`/api/${state.slug}/brief`, { method: "PUT", body: { brief: e.target.value, mtime } });
+      if (S) { await save(); S.mtime = (await api(`/api/${state.slug}/brief`)).mtime || r.mtime; toast("Brief saved"); }
+    }));
+    q("#brief-photo").value = S.spec.brief || "";
+    q("#brief-photo").addEventListener("change", (e) => { if (S) { S.spec.brief = e.target.value.trim(); changed(); } });
     q("#dir-find-go").addEventListener("click", guard(() => directorRun("find")));
     q("#dir-find").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); directorRun("find"); } });
+  }
+
+  // run a director job, showing its latest progress line while it works
+  async function directorJob(params, status) {
+    let job = await submitJob("director", params);
+    while (job.status === "queued" || job.status === "running") {
+      await new Promise((r) => setTimeout(r, 900));
+      job = await api(`/api/jobs/${job.id}`);
+      const line = job.log?.length ? String(job.log[job.log.length - 1]) : "";
+      if (status.isConnected && line) status.textContent = line;
+    }
+    return job;
   }
 
   async function directorRun(action) {
@@ -713,17 +765,20 @@ export function createStudio(h) {
       params.query = document.getElementById("dir-find").value.trim();
       if (!params.query) return toast("Type what to find, e.g. the boat", true);
     }
-    if (action === "story") {
-      if (st.spec.frames.length < 2) return toast("Keep or draw at least two frames first; the director orders your frames", true);
-      params.frames = st.spec.frames.map((f, i) => ({ box: f.box, name: f.label || `frame ${i + 1}` }));
+    if (action === "treatment") {
+      params.brief = [document.getElementById("brief-trip").value, st.spec.brief || ""].map((x) => x.trim()).filter(Boolean).join("\n");
+      params.n = +document.getElementById("treat-n").value;
+      params.aspect = st.aspect;
+      params.again = document.getElementById("treat-again").checked;
+      if (document.getElementById("treat-mine").checked) params.frames = st.spec.frames.map((f, i) => ({ box: f.box, name: f.label || "", mine_index: i }));
     }
     const buttons = document.querySelectorAll("#director button");
     buttons.forEach((b) => (b.disabled = true));
     status.className = "small-note saving";
-    status.textContent = `${modelName(model)} is ${{ propose: "looking for details", find: `looking for ${params.query}`, story: "working out a story" }[action]}… (loading the model takes ~30 s the first time)`;
+    status.textContent = `${modelName(model)} is starting…`;
     try {
-      const job = await waitJob((await submitJob("director", params)).id);
-      if (st !== S) return;
+      const job = await directorJob(params, status);
+      if (st !== S) { if (action === "treatment" && job.status === "done") saveVersions(st.id, job.summary.versions, model); return; }
       if (job.status !== "done") { status.className = "small-note error"; status.textContent = `The director failed: ${job.error}`; return; }
       const r = job.summary, took = `${r.think_s} s${r.load_s > 1 ? ` + ${r.load_s} s loading` : ""}`;
       status.className = "small-note";
@@ -731,33 +786,58 @@ export function createStudio(h) {
         S.spec.director = model;
         if (S.spec.ai_frames == null || S.spec.ai_frames < r.details.length) S.spec.ai_frames = r.details.length;
         changed();
-        status.textContent = `${modelName(model)} proposed ${r.details.length} detail(s) in ${took}: ${r.details.map((d) => d.name).join(", ")}. They're marked 🎬 in the strip.`;
+        status.textContent = `${modelName(model)} proposed ${r.details.length} detail(s) in ${took}. They're marked 🎬 in the strip. These names come from a quick look, so check them.`;
       } else if (action === "find") {
         const f = r.found[0];
         if (!f) { status.textContent = `${modelName(model)} didn't find "${params.query}" (${took}).`; return; }
-        addFrame({ box: f.box.map(Math.round), label: params.query.replace(/^(the|a|an)\s+/i, ""), note: `found by ${modelName(model)}` });
+        addFrame({ box: f.box.map(Math.round), label: f.seen || params.query, note: f.agrees === false ? `you asked for "${params.query}"; up close it looks like ${f.seen || "something else"}` : "" });
         fitToViewfinder(f.box);
-        status.textContent = `Found "${params.query}" in ${took}: added as frame ${S.spec.frames.length}.`;
+        status.textContent = f.agrees === false ? `The closest match to "${params.query}" looks like ${f.seen ? `"${f.seen}"` : "something else"} up close: check it.` : `Found "${params.query}" in ${took}: added as frame ${S.spec.frames.length}.`;
       } else {
-        const frames = r.order.map((i, k) => ({ ...S.spec.frames[i], note: r.notes[k] || S.spec.frames[i].note || "" }));
-        S.spec.frames = frames; S.spec.order = "keep"; S.spec.story = r.text || ""; S.spec.story_model = model; S.sel = null;
-        changed();
-        status.textContent = `${modelName(model)} ordered ${frames.length} frames in ${took}.${r.raw ? " (Its answer wasn't clean; frames it skipped kept their order.)" : ""} Undo puts them back.`;
+        saveVersions(S.id, r.versions, model);
+        renderStory();
+        status.textContent = r.versions.some((v) => v.frames.length)
+          ? `${r.versions.length} version(s) from ${r.details.length} verified details, in ${took}.` : "No detail in this photo was clear and rewarding enough. Draw your own frames, or change the brief.";
       }
     } finally {
       buttons.forEach((b) => (b.disabled = false));
     }
   }
 
+  // versions are kept per photo in this browser, so you can come back and compare
+  const versionsKey = (id) => `ssshots.versions.${state.slug}.${id}`;
+  const saveVersions = (id, versions, model) => localStorage.setItem(versionsKey(id), JSON.stringify({ versions, model, aspect: S?.aspect }));
+  const loadVersions = () => { try { return JSON.parse(localStorage.getItem(versionsKey(S.id)) || "null"); } catch { return null; } };
+
+  // the video-shaped frame around a detail (as director.frame_for), at the chosen closeness
+  const closeW = () => +(localStorage.getItem("ssshots.close") || 480);
+  function versionFrame(f) {
+    if (f.mine) return f.box;
+    const [x0, y0, x1, y1] = f.box, w = Math.min(Math.max((x1 - x0) * 2, (y1 - y0) * 2 * A(), closeW()), W(), H() * A());
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    return clampBox([cx - w / 2, cy - w / A() / 2, cx + w / 2, cy + w / A() / 2]);
+  }
+  function applyVersion(v, model) {
+    const mine = S.spec.frames;
+    S.spec.frames = v.frames.map((f) => (f.mine && mine[f.mine_index]
+      ? { ...mine[f.mine_index], note: f.note || mine[f.mine_index].note || "" }
+      : { box: versionFrame(f), label: f.name, dwell_s: null, keep_soft: true, arrive: null, note: f.note || "" }));
+    Object.assign(S.spec, { mode: "manual", order: "keep", moves: "cut", arrive: "push", reveal_s: 8, story: `${v.title}: ${v.why}`, story_model: model });
+    S.sel = null; changed();
+    toast(`"${v.title}" applied: press ▶ under the photo to watch it, Undo to go back`);
+  }
+
   function renderStory() {
     const el = document.getElementById("dir-story-box"); if (!el) return;
-    const sp = S.spec;
-    if (!sp.story) { el.innerHTML = ""; return; }
-    el.innerHTML = `<div class="story"><div class="small-note muted">Story by ${esc(modelName(sp.story_model))}</div>
-      <p>“${esc(sp.story)}”</p>
-      <ol>${sp.frames.map((f) => `<li><strong>${esc(f.label || "frame")}</strong>${f.note ? ` · ${esc(f.note)}` : ""}</li>`).join("")}</ol>
-      <button class="link small-note" id="story-clear">Clear the story</button></div>`;
-    el.querySelector("#story-clear").addEventListener("click", () => { S.spec.story = ""; S.spec.story_model = null; changed(); });
+    const sv = loadVersions(), sp = S.spec;
+    el.innerHTML = (sp.story ? `<div class="story"><div class="small-note muted">In use (${esc(modelName(sp.story_model))})</div><p>${esc(sp.story)}</p></div>` : "")
+      + (sv?.versions || []).filter((v) => v.frames.length).map((v, k) => `<div class="story"><strong>${esc(v.title)}</strong>
+        <div class="small-note muted">${esc(v.why)}</div>
+        <ol>${v.frames.map((f) => `<li title="${f.certainty ? `${esc(f.certainty)}; first glance called it “${esc(f.first_name || "")}”` : ""}"><img class="vthumb-s" alt="" loading="lazy" src="${thumbUrl(versionFrame(f))}">
+          <strong>${esc(f.name)}</strong>${f.mine ? " (yours)" : ""}${f.note ? ` · ${esc(f.note)}` : ""}</li>`).join("")}<li><em>then the whole photo</em></li></ol>
+        <button class="small" data-apply="${k}">Use this version</button></div>`).join("");
+    const list = (sv?.versions || []).filter((v) => v.frames.length);
+    el.querySelectorAll("[data-apply]").forEach((b) => b.addEventListener("click", () => applyVersion(list[+b.dataset.apply], sv.model)));
   }
 
   function leave() {

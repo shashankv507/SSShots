@@ -84,7 +84,7 @@ Downloaded automatically on first use. No accounts or tokens are needed.
 | Florence-2-base | Object boxes for tour details (people, buildings…) | Hugging Face `florence-community/Florence-2-base` | ~0.46 GB | 0.61 GB (fp16) | `~/.cache/huggingface` | MIT |
 | CLIP ViT-B-32 (OpenAI weights) | Interest + aesthetic scoring, embeddings | Hugging Face `timm/vit_base_patch32_clip_224.openai` (via open_clip) | ~0.6 GB | 1.04 GB (with the aesthetic head) | `~/.cache/huggingface` | MIT |
 | LAION aesthetic predictor v1 (ViT-B/32 linear head) | Aesthetic score | GitHub `LAION-AI/aesthetic-predictor` | 3 KB | (part of CLIP) | `.cache/models/` | MIT |
-| Qwen3-VL-4B-Instruct (AI director, default) | Detail tour: proposes named details with reasons, finds what you ask for, orders frames as a story, names suggestions | Hugging Face `Qwen/Qwen3-VL-4B-Instruct` | 8.9 GB | 3.2 GB (4-bit) | `~/.cache/huggingface` | Apache 2.0 |
+| Qwen3-VL-4B-Instruct (AI director, default) | Detail tour: proposes named details with reasons, finds what you ask for, searches for overlooked details and makes versions from your brief, names suggestions | Hugging Face `Qwen/Qwen3-VL-4B-Instruct` | 8.9 GB | 3.2 GB (4-bit) | `~/.cache/huggingface` | Apache 2.0 |
 | Qwen3-VL-2B-Instruct (AI director, faster) | Same, lighter: simpler picks, repeats itself more | Hugging Face `Qwen/Qwen3-VL-2B-Instruct` | 4.3 GB | 1.8 GB (4-bit) | `~/.cache/huggingface` | Apache 2.0 |
 | Silero VAD | Speech segments | bundled in the `silero-vad` package | (none) | CPU | package | MIT |
 | PANNs CNN14 (`Cnn14_mAP=0.431.pth`) + AudioSet labels | Ambient sound tags | Zenodo record 3987831; Google AudioSet CSV | ~0.33 GB | 0.61 GB | `~/panns_data` | Code MIT; AudioSet ontology CC BY 4.0 |

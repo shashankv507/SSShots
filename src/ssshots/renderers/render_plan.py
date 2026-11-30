@@ -81,7 +81,7 @@ def render_plan(ws: Workspace, plan: EditPlan, out: Path, *, height: int | None 
         cam = camera_frames(item.camera, item.dur_f, asset.width, asset.height, aspect, renderer.mode, rho)
         progress(f"rendering {item.id}: {item.dur_f} frames at {out_w}x{out_h}")
         with FrameWriter(part, out_w, out_h, plan.meta.fps, ws.cache_dir, quality=14, intermediate=True) as wr:
-            result.items[item.id] = render_photo_item(renderer, cam, wr, mattes=item.mattes)
+            result.items[item.id] = render_photo_item(renderer, cam, wr, mattes=item.mattes, dissolves=item.dissolves)
 
     if plan.audio_tracks:
         silent = work / "video_only.mp4"

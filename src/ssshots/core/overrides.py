@@ -80,7 +80,8 @@ class TourSpec(BaseModel):
     speed:         camera speed factor for moves (2 = twice as fast, so a shorter video)
     dwell_s:       seconds the camera rests at each frame; None = tour.dwell_s (a frame may set its own)
     arrive:        at each frame: push (slow push-in), hold (still), pull (slow pull-back); a frame may override
-    moves:         swoop (zoom out while travelling, then back in) | glide (straight move)
+    moves:         swoop (zoom out while travelling, then back in) | glide (straight move) | cut (a
+                   short dissolve, no travel: nothing gives away where the frames are)
     surround:      frames may have any shape; around one that doesn't match the video: photo | blur | colour
     """
 
@@ -94,13 +95,15 @@ class TourSpec(BaseModel):
     speed: float = Field(1.0, ge=0.25, le=10.0)
     dwell_s: float | None = Field(None, gt=0, le=30)
     arrive: Literal["push", "hold", "pull"] = "push"
-    moves: Literal["swoop", "glide"] = "swoop"
+    moves: Literal["swoop", "glide", "cut"] = "swoop"
+    reveal_s: float | None = Field(None, gt=0, le=30)  # seconds of the final zoom-out; None = tour.reveal_s
     # frames of any shape: what fills the video around a frame whose shape differs from the video's
     surround: Literal["photo", "blur", "colour"] = "photo"  # photo: the photo around it (blur only past its edges)
     surround_colour: str = Field("#000000", pattern=r"^#[0-9a-fA-F]{6}$")
     director: str | None = None  # AI director model whose proposals for this photo join the suggestions
     story: str = ""  # the director's story for the current frame order (shown so you can judge it)
     story_model: str | None = None
+    brief: str = ""  # what this photo's video should do, on top of the trip's brief
 
     @field_validator("dismissed", mode="before")
     @classmethod
@@ -123,6 +126,7 @@ class Overrides(BaseModel):
     roi: dict[str, list[Box]] = {}  # legacy: read as manual tour frames
     duration: dict[str, float] = {}
     order: list[str] = []
+    brief: str = ""  # the user's idea for the trip's detail tours; guides the AI director
     tour: dict[str, TourSpec] = {}
 
     @field_validator("tour")

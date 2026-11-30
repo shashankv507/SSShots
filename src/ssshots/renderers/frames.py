@@ -147,7 +147,7 @@ def matte_at(i: int, view: tuple[float, float, float], mattes: list, out_w: int,
 
 
 def render_photo_item(renderer: PhotoFrameRenderer, cam: np.ndarray, writer: FrameWriter, *, threads: int = 6,
-                      chunk: int = 24, mattes: list | None = None) -> RenderStats:
+                      chunk: int = 24, mattes: list | None = None, dissolves: list | None = None) -> RenderStats:
     """Render the camera path frame by frame (threads: OpenCV releases the GIL) into the writer, in order."""
     import time
 
@@ -159,10 +159,18 @@ def render_photo_item(renderer: PhotoFrameRenderer, cam: np.ndarray, writer: Fra
     try:
         with ThreadPoolExecutor(max_workers=threads) as pool:
             for i in range(0, len(cam), chunk):
-                def one(j: int) -> np.ndarray:
+                def view(j: int) -> np.ndarray:
                     frame = renderer.render(*cam[j])
                     m = matte_at(j, cam[j], mattes, renderer.out_w, renderer.out_h) if mattes else None
                     return matte_frame(frame, *m) if m else frame
+
+                def one(j: int) -> np.ndarray:
+                    frame = view(j)
+                    for x in dissolves or []:
+                        if x.f <= j < x.f + x.fade_f:  # blend out of the last frame before the jump
+                            k = (j - x.f + 1) / (x.fade_f + 1)
+                            frame = cv2.addWeighted(frame, k, view(x.f - 1), 1 - k, 0)
+                    return frame
 
                 for frame in pool.map(one, range(i, min(i + chunk, len(cam)))):
                     writer.write(frame)

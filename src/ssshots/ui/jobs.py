@@ -131,8 +131,12 @@ class JobManager:
             res = ops.plan(ws, p.get("stream", "detail_tour"), style, photos=p.get("photos") or None, sets=sets,
                            style_path=style_path, progress=progress)
         elif job.kind == "director":
+            from ..core.config import ASPECTS
+
             res = ops.director(ws, p["photo"], p["action"], model=p.get("model"), n=int(p.get("n", 6)),
-                               query=str(p.get("query", "")), frames=p.get("frames"), progress=progress)
+                               query=str(p.get("query", "")), frames=p.get("frames"),
+                               brief=str(p.get("brief", "")), again=bool(p.get("again")),
+                               aspect=ASPECTS.get(p.get("aspect"), 16 / 9), progress=progress)
         elif job.kind == "caption":
             res = ops.caption(ws, p["photo"], p.get("boxes") or [], progress=progress)
         elif job.kind == "suggest":

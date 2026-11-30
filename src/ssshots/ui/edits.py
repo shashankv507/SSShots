@@ -117,7 +117,7 @@ def set_tour_spec(path: Path, asset_id: str, spec: dict | None, expected_mtime: 
         # pace and AI settings: written only when they differ from the defaults, to keep the file short
         for k, default in (("ai_frames", None), ("ai_close", False), ("speed", 1.0), ("dwell_s", None), ("arrive", "push"),
                            ("moves", "swoop"), ("surround", "photo"), ("surround_colour", "#000000"),
-                           ("director", None), ("story", ""), ("story_model", None)):
+                           ("director", None), ("story", ""), ("story_model", None), ("reveal_s", None), ("brief", "")):
             if spec.get(k) is not None and spec.get(k) != default:
                 entry[k] = spec[k]
         frames = Seq()
@@ -132,6 +132,18 @@ def set_tour_spec(path: Path, asset_id: str, spec: dict | None, expected_mtime: 
         if spec.get("dismissed"):
             entry["dismissed"] = Seq(flow([int(round(float(v))) for v in b]) for b in spec["dismissed"])
         tour[asset_id[:12]] = entry
+    Overrides.model_validate(_plain(data))
+    return _dump(path, data)
+
+
+def set_brief(path: Path, text: str, expected_mtime: str | int | None) -> str:
+    """Write (or with empty text, remove) the trip's brief for the AI director."""
+    _check(path, expected_mtime)
+    data = _load(path, OVERRIDES_HEADER)
+    if text.strip():
+        data["brief"] = text.strip()
+    else:
+        data.pop("brief", None)
     Overrides.model_validate(_plain(data))
     return _dump(path, data)
 

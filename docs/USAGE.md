@@ -185,8 +185,10 @@ selecting several photos in the Library (**Make a detail tour…**, or **Change 
   - **At each frame:** **Push in** (the default: arrive slightly wide and creep in), **Hold still**, or **Pull
     back**. A frame can differ: select it, then *Here the camera…*.
   - **Between frames:** **Swoop** (zoom out while travelling, then back in, which shows where the next detail is) or
-    **Glide** (a straight move, no zooming out).
-  - **Back to the default pace** undoes all four.
+    **Glide** (a straight move, no zooming out) or **Cut** (a half-second dissolve with no travel, so nothing gives
+    away where the frames are until the reveal).
+  - **Final reveal:** exactly how long the zoom-out to the whole photo takes; a longer one also rests longer at the end.
+  - **Back to the default pace** undoes all of these.
 - **AI suggestions:**
   - **Suggest N frames.** There's no fixed maximum: the slider goes as high as the photo has room for well-spaced,
     sharp frames ("room for 9"). **Allow suggestions closer together** lets them sit nearer each other and overlap
@@ -210,10 +212,20 @@ selecting several photos in the Library (**Make a detail tour…**, or **Change 
     30 s). They join the suggestions marked 🎬 and rank first; hover a card to read its reason. With the
     director on, it also names the other suggestions.
   - **Find…:** type what you want ("the boat", "people on the bridge"); it's added as a frame, named by what you
-    typed (about 5 s once loaded).
-  - **Order my frames as a story:** it puts your frames in an order that tells a small story. It shows the story
-    and a note for each stop, so you can judge it; the note also appears on the selected frame. **Undo** puts the
-    old order back, and **Clear the story** removes the text.
+    typed. Small things need a search of the full-resolution parts (15–30 s once loaded). It looks again up close and says so when the match looks like something else.
+  - **Make versions from my brief:** write what the video should do (*Your brief*, saved for the trip as `brief:` in
+    `overrides.yaml`, with an optional extra per photo). The director then:
+    1. searches the photo in 12 full-resolution parts for things people would overlook;
+    2. looks at each one again up close, without being told its first name, and drops smudges and dull things;
+    3. tests what each gives away: shown only that piece, what does it think the whole photo is?
+    4. makes up to three versions: *From your brief*, *Hardest to guess*, *What the others left out*. The least
+       telling details come first and the whole photo last.
+
+    Each version lists its frames with a thumbnail and a note. **Use this version** puts it in the editor (Cut moves,
+    an 8 s reveal); **Undo** goes back. Your own frames stay in every version unless you untick that. The first
+    search of a photo takes about 6 minutes; it's cached for the same brief and model. Versions are kept in this browser.
+  - **The names can still be wrong.** Look at the thumbnails. Names from *Suggest details* come from one quick look at a
+    shrunken photo and are wrong more often.
   - Its proposals are cached per photo and model. The photo's `tour:` entry records `director:`, so the command
     line uses them too.
 - **Watch without rendering:** the yellow line is the camera path; the slider (or ▶) shows the real video frame at
@@ -291,6 +303,7 @@ Create `out/<folder>-<hash>/overrides.yaml`. It's read by `analyze` (bans) and `
 ban: ["*IMG_0042*", "3fa9c1"]        # path globs or content-id prefixes (>= 6 hex characters): never use
 pin: ["3fa9c1@12.5-16.0", "b77e02"]   # montage: always include (a clip range, or a whole file/photo)
 order: ["b77e02", "3fa9c1"]            # montage: these files swap into each other's places in this sequence (Timeline drag)
+brief: "..."                          # your idea for the detail tours; guides the AI director
 tour:                                 # Detail Tour choices per photo (the UI writes these for you)
   "4c3027cef26f":
     mode: assist                      # auto | assist (default: suggestions play) | manual (only frames you kept)
@@ -300,11 +313,13 @@ tour:                                 # Detail Tour choices per photo (the UI wr
     speed: 1.5                        # camera speed factor, 0.25-10 (2 = twice as fast: a shorter video)
     dwell_s: 2.0                      # seconds at each frame (default: tour.dwell_s)
     arrive: hold                      # at each frame: push (default) | hold | pull
-    moves: glide                      # between frames: swoop (default) | glide
+    moves: glide                      # between frames: swoop (default) | glide | cut
+    reveal_s: 8                       # seconds of the final zoom-out (default: tour.reveal_s)
+    brief: "..."                      # this photo's addition to the trip's brief
     surround: blur                    # around frames of another shape: photo (default) | blur | colour
     surround_colour: "#203040"        # the fill for surround: colour
     director: qwen3-vl-4b             # the AI director whose proposals for this photo join the suggestions
-    story: "A quiet village ..."      # the director's story for the current frame order (shown in the editor)
+    story: "Hardest to guess: ..."    # the director's version in use (shown in the editor, not in the video)
     frames:                           # source pixels x1, y1, x2, y2
       - {box: [1646, 611, 3400, 1597], label: village, dwell_s: 3.0, arrive: push}   # a frame may override arrive
       - {box: [459, 4958, 3570, 6708], label: person, keep_soft: true}   # kept although below the budget

@@ -357,3 +357,6 @@ body.editing main { max-width: none; padding: 12px 16px; }
 .story ol { margin: 4px 0 4px 18px; padding: 0; font-size: 12.5px; }
 #dir-status.saving { color: var(--warn); } #dir-status.error { color: var(--reject); }
 #osd { overflow: hidden; }  /* the viewfinder darkens only the photo, not the page */
+
+.vthumb-s { width: 84px; border-radius: 4px; vertical-align: middle; margin: 2px 6px 2px 0; }
+#director textarea { font: inherit; font-size: 13px; padding: 5px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); resize: vertical; }

@@ -135,8 +135,9 @@ def caption(ws: Workspace, photo: str, boxes: list, *, progress=lambda m: None) 
 
 
 def director(ws: Workspace, photo: str, action: str, *, model: str | None = None, n: int = 6, query: str = "",
-             frames: list[dict] | None = None, progress=lambda m: None) -> OpResult:
-    """AI director (vision-language model) for one photo: propose details, find something, or order frames as a story."""
+             frames: list[dict] | None = None, brief: str = "", again: bool = False, aspect: float = 16 / 9,
+             progress=lambda m: None) -> OpResult:
+    """AI director (vision-language model) for one photo: propose details, find something, or make a treatment."""
     from .analyzers import director as director_an
     from .core.io import read_json
     from .core.schema import MediaIndex
@@ -146,11 +147,12 @@ def director(ws: Workspace, photo: str, action: str, *, model: str | None = None
     index = MediaIndex.model_validate(read_json(ws.assets_path))
     (a,) = _match(index, [photo])
     model = model or director_an.DEFAULT_MODEL
-    settings = {"photo": a.path, "action": action, "model": model, "n": n, "query": query, "frames": len(frames or [])}
+    settings = {"photo": a.path, "action": action, "model": model, "n": n, "query": query, "frames": len(frames or []), "brief": brief}
     with recorded(runs_dir(ws), "director", ws.input_dir, settings, progress) as rec:
         with rec.stage(f"director {action}") as st:
             master = ensure_photo_master(ws.cache(), a, ws.input_dir / a.path)
-            res = director_an.run(model, action, a, master, ws.cache(), n=n, query=query, frames=frames, progress=rec.log)
+            res = director_an.run(model, action, a, master, ws.cache(), n=n, query=query, frames=frames, brief=brief, again=again,
+                                   aspect=aspect, progress=rec.log)
             st["computed"] = 1
         rec.data["summary"] = res
     return OpResult(res, rec.path, res)
