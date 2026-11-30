@@ -166,3 +166,8 @@
 - Found on DSC06110 and confirmed by eye: people with a red umbrella, walking person, person at a drum, motorbike, loaded truck. Slips remain (an orange tank named "bucket on chair"; plain palm fronds rated rewarding).
 - moves: cut (hold key + VideoItem.dissolves), reveal_s (exact), trip brief + per-photo brief, closeness slider (default 480 px: 900 px gave the picture away). Find: full-resolution fallback; a match counts only if the blind name agrees too.
 - Checked: browser flow on DSC06110 and a 540p render to scratch (26 s); 175 tests. User's overrides.yaml restored; brief not written there.
+
+<!-- 2026-11-30T19:13:06+05:30 [implementation] [tour-tabs] Detail tour side panel organised into Choose / Frame / Video tabs -->
+- User: the panel had become confusing. One long scroll mixed frame, motion and three AI tools; now three tabs, AI tools as an accordion, compact version cards, rare choices under Options, model on one line. color-scheme set (dark scrollbars/sliders).
+- Checked at 1431x735 dark (user's window): no overflow, tab switching, version apply/undo with saves intercepted, Find messages with a simulated job. 175 tests.
+- Incident: a browser check ran the director while the user's own job used the GPU; theirs took 416 s instead of ~65 s (finished correctly). Check for a running ssshots UI before any GPU test.

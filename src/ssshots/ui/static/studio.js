@@ -20,6 +20,34 @@ export function createStudio(h) {
                    pull: ["Pull back", "Rest, slowly widening a little"] };
   const VERB = { push: "pushes in", hold: "holds still", pull: "pulls back" };
 
+  // ---------- side panel tabs: what to show / this frame / how it moves -----------------------------------------
+  const TABS = [["choose", "Choose", "What should the video show?"], ["frame", "Frame", "The selected frame"], ["video", "Video", "How the video moves"]];
+  function showTab(id) {
+    const side = document.getElementById("ed-side"); if (!side) return;
+    localStorage.setItem("ssshots.tourTab", id);
+    for (const [t] of TABS) {
+      const b = side.querySelector(`#tab-${t}`), on = t === id;
+      b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1;
+      side.querySelector(`#pane-${t}`).hidden = !on;
+    }
+  }
+  function bindTabs(side) {
+    const bar = side.querySelector(".side-tabs");
+    bar.addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) showTab(b.dataset.tab); });
+    bar.addEventListener("keydown", (e) => {
+      const k = TABS.findIndex(([t]) => t === document.activeElement?.dataset.tab);
+      if (k < 0 || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+      const t = TABS[(k + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length][0];
+      showTab(t); side.querySelector(`#tab-${t}`).focus();
+    });
+    const open = localStorage.getItem("ssshots.chooseTool") || "brief";
+    side.querySelectorAll("details.tool").forEach((d) => {
+      d.open = d.dataset.tool === open;
+      d.addEventListener("toggle", () => { if (d.open) localStorage.setItem("ssshots.chooseTool", d.dataset.tool); });
+    });
+    showTab(S.spec.frames.length ? localStorage.getItem("ssshots.tourTab") || "choose" : "choose");
+  }
+
   // ---------- entry ---------------------------------------------------------------------------------
   async function view(main, assetId) {
     if (S) leave();
@@ -54,83 +82,92 @@ export function createStudio(h) {
     document.getElementById("ed-bottom").innerHTML = `<div class="strip-head"><strong>Frames in play order</strong>
         <span class="muted small-note">Click to edit · drag to reorder · dashed = added by the AI</span></div>
       <div class="fstrip" id="fstrip" aria-label="Frames in play order"></div>`;
-    document.getElementById("ed-side").innerHTML = `
+    const side = document.getElementById("ed-side");
+    side.classList.add("tabbed");
+    side.innerHTML = `
+      <div class="side-tabs" role="tablist" aria-label="Detail tour">${TABS.map(([id, label, tip]) =>
+        `<button role="tab" id="tab-${id}" data-tab="${id}" aria-controls="pane-${id}" title="${tip}">${label}</button>`).join("")}</div>
       <div id="conflict"></div>
-      <section id="selected"></section>
-      <section id="framing"><h2>Frame shape</h2>
-        <label class="row small-note" style="gap:6px" title="Off: draw frames of any shape; the video shows each one whole">
-          <input type="checkbox" id="lock"> Lock new frames to the video's shape</label>
-        <div class="field"><div class="small-note muted">Around a frame that doesn't match the video's shape</div>
-          <div class="row" style="gap:8px"><div class="seg" role="radiogroup" aria-label="Around the frame">
-            <label title="Show the rest of the photo around it (blurred only past the photo's edges)"><input type="radio" name="surround" value="photo"><span>Photo</span></label>
-            <label title="Blur everything outside the frame while the camera rests on it"><input type="radio" name="surround" value="blur"><span>Blur</span></label>
+
+      <div class="side-pane" id="pane-choose" role="tabpanel" aria-labelledby="tab-choose"><div id="director">
+        <p class="small-note" id="dir-status" aria-live="polite" hidden></p>
+        <details class="tool" name="choose-tool" data-tool="brief">
+          <summary><strong>From my brief</strong><span>The AI searches for overlooked details and builds versions</span></summary>
+          <div class="tool-body">
+            <label for="brief-trip" class="field-label">Your brief, for the whole trip</label>
+            <textarea id="brief-trip" rows="4" placeholder="What should this video do to the viewer? What matters, what to avoid, how should it end?"></textarea>
+            <button class="primary wide" id="dir-treat">Make versions</button>
+            <p class="small-note muted center">About 6 minutes the first time, then cached</p>
+            <details class="more-opts"><summary>Options</summary>
+              <label for="brief-photo" class="field-label">Extra for this photo</label>
+              <textarea id="brief-photo" rows="2" placeholder="optional"></textarea>
+              <label for="treat-n" class="field-label">Details per version <strong id="v-treat">6</strong></label>
+              <input type="range" id="treat-n" min="2" max="12" step="1" value="6">
+              <label class="check"><input type="checkbox" id="treat-mine" checked> Keep my frames in every version</label>
+              <label class="check"><input type="checkbox" id="treat-again"> Search the photo again</label>
+            </details>
+            <div id="dir-story-box"></div>
+          </div></details>
+        <details class="tool" name="choose-tool" data-tool="find">
+          <summary><strong>Find something</strong><span>Name a thing and get a frame on it</span></summary>
+          <div class="tool-body"><div class="row nowrap"><input type="text" id="dir-find" aria-label="What to find" placeholder="the boat, people on the bridge…">
+            <button class="primary" id="dir-find-go">Find</button></div></div></details>
+        <details class="tool" name="choose-tool" data-tool="quick">
+          <summary><strong>Quick suggestions</strong><span id="quick-sum">Frames the AI adds around yours</span></summary>
+          <div class="tool-body">
+            <label for="ai-n" class="field-label">How many <strong id="v-ai"></strong> <span class="muted" id="ai-room"></span></label>
+            <input type="range" id="ai-n" min="0" max="10" step="1">
+            <div id="sugg"></div>
+            <button class="wide" id="dir-propose" title="A quick look at the shrunken photo (about 30 s). Names can be wrong: check the pictures.">Add named ideas from the AI director</button>
+            <details class="more-opts"><summary>Options</summary>
+              <label class="check" title="Off: suggestions are only shown; the video uses the frames you keep"><input type="checkbox" id="ai-plays"> Play suggestions I haven't kept</label>
+              <label class="check" title="Suggestions may overlap more, so more of them fit"><input type="checkbox" id="ai-close"> Allow them closer together</label>
+              <label class="check"><input type="checkbox" id="ai-all"> AI chooses every frame (mine are kept but not used)</label>
+            </details>
+          </div></details>
+        <details class="more-opts model"><summary>AI model: <span id="dir-model-name"></span></summary>
+          <select id="dir-model" aria-label="AI model"></select>
+          <p class="small-note muted" id="dir-model-note"></p></details>
+      </div></div>
+
+      <div class="side-pane" id="pane-frame" role="tabpanel" aria-labelledby="tab-frame">
+        <section id="selected"></section>
+        <section id="framing"><h2>All frames</h2>
+          <label class="check" title="Off: draw frames of any shape; the video shows each one whole"><input type="checkbox" id="lock"> Draw new frames in the video's shape</label>
+          <div class="field-label">Around a frame of another shape</div>
+          <div class="row nowrap"><div class="seg" role="radiogroup" aria-label="Around the frame">
+            <label title="The rest of the photo (blurred only past its edges)"><input type="radio" name="surround" value="photo"><span>Photo</span></label>
+            <label title="Blur everything outside the frame"><input type="radio" name="surround" value="blur"><span>Blur</span></label>
             <label title="Fill everything outside the frame with a colour"><input type="radio" name="surround" value="colour"><span>Colour</span></label></div>
-            <input type="color" id="sur-colour" aria-label="Fill colour" title="Fill colour"></div></div>
-      </section>
-      <section id="pace"><h2>Pace <span class="muted" id="pace-len"></span></h2>
-        <div class="field"><label for="speed">Camera speed <strong id="v-speed"></strong></label>
-          <input type="range" id="speed" min="0.25" max="8" step="0.05" aria-describedby="speed-note">
-          <div class="small-note muted range-ends" id="speed-note"><span>slower, longer video</span><span>faster, shorter</span></div></div>
-        <div class="field"><label for="dwell">Seconds at each frame <strong id="v-dwell"></strong></label>
-          <input type="range" id="dwell" min="0.5" max="8" step="0.5"></div>
-        <div class="field"><div class="small-note muted">At each frame</div>
+            <input type="color" id="sur-colour" aria-label="Fill colour" title="Fill colour"></div>
+        </section></div>
+
+      <div class="side-pane" id="pane-video" role="tabpanel" aria-labelledby="tab-video">
+        <section><h2>What the camera sees</h2><img id="preview" class="preview" alt="The video frame at the current position"></section>
+        <section id="pace"><h2>Pace <span class="muted" id="pace-len"></span></h2>
+          <label for="dwell" class="field-label">Seconds at each frame <strong id="v-dwell"></strong></label>
+          <input type="range" id="dwell" min="0.5" max="8" step="0.5">
+          <div class="field-label">At each frame</div>
           <div class="seg" role="radiogroup" aria-label="At each frame">${Object.entries(ARRIVE).map(([v, [label, tip]]) =>
-            `<label title="${tip}"><input type="radio" name="arrive" value="${v}"><span>${label}</span></label>`).join("")}</div></div>
-        <div class="field"><div class="small-note muted">Between frames</div>
+            `<label title="${tip}"><input type="radio" name="arrive" value="${v}"><span>${label}</span></label>`).join("")}</div>
+          <div class="field-label">Between frames</div>
           <div class="seg" role="radiogroup" aria-label="Between frames">
             <label title="Zoom out while travelling, then back in: shows where the next detail is"><input type="radio" name="moves" value="swoop"><span>Swoop</span></label>
             <label title="Move straight across, no zooming out"><input type="radio" name="moves" value="glide"><span>Glide</span></label>
-            <label title="A short dissolve, no travel: nothing gives away where the frames are until the reveal"><input type="radio" name="moves" value="cut"><span>Cut</span></label></div></div>
-        <div class="field"><label for="reveal">Final reveal <strong id="v-reveal"></strong></label>
-          <input type="range" id="reveal" min="2" max="20" step="0.5"></div>
-        <button class="link small-note" id="pace-reset" hidden>Back to the default pace</button>
-      </section>
-      <section id="sugg-box"><h2>AI suggestions</h2>
-        <div class="field"><label for="ai-n">Suggest <strong id="v-ai"></strong> frames <span class="muted small-note" id="ai-room"></span></label>
-          <input type="range" id="ai-n" min="0" max="10" step="1"></div>
-        <label class="row small-note" style="gap:6px" title="Let suggestions sit nearer each other and overlap more, so more of them fit">
-          <input type="checkbox" id="ai-close"> Allow suggestions closer together</label>
-        <label class="row small-note" style="gap:6px" title="Off: suggestions are only shown, for you to keep or remove; the video uses only the frames you kept">
-          <input type="checkbox" id="ai-plays"> Play suggestions I haven't kept yet</label>
-        <div id="sugg"></div></section>
-      <section id="director"><h2>🎬 AI director</h2>
-        <p class="small-note muted" style="margin:0 0 6px">A vision-language model that looks at the photo like a person: it proposes named details
-          and finds what you ask for. From your brief it searches the photo at full resolution for overlooked details, checks each one up close,
-          and makes versions of the video that keep the whole picture hidden until the end.</p>
-        <div class="field"><label for="brief-trip" class="small-note">Your brief (all photos of this trip)</label>
-          <textarea id="brief-trip" rows="5" style="width:100%" placeholder="What should this video do to the viewer? What matters, what to avoid, how should it end?"></textarea></div>
-        <div class="field"><label for="brief-photo" class="small-note">Extra for this photo (optional)</label>
-          <textarea id="brief-photo" rows="2" style="width:100%"></textarea></div>
-        <div class="field"><label for="treat-n" class="small-note">Details per version <strong id="v-treat">6</strong></label>
-          <input type="range" id="treat-n" min="2" max="12" step="1" value="6"></div>
-        <div class="field"><label for="treat-close" class="small-note">How close <strong id="v-close"></strong></label>
-          <input type="range" id="treat-close" min="280" max="1400" step="20">
-          <div class="small-note muted range-ends"><span>closer: more mystery, softer</span><span>wider: sharper, gives more away</span></div></div>
-        <label class="row small-note" style="gap:6px"><input type="checkbox" id="treat-mine" checked> Keep my frames in every version</label>
-        <label class="row small-note" style="gap:6px"><input type="checkbox" id="treat-again"> Search the photo again</label>
-        <button class="primary" id="dir-treat" style="margin:6px 0" title="Searches the photo (about 6 minutes the first time, then cached for the same brief)">Make versions from my brief</button>
-        <p class="small-note muted" style="margin:0 0 6px">About 6 minutes the first time for a photo and brief.</p>
-        <div class="field"><label for="dir-model" class="small-note muted">Model</label>
-          <select id="dir-model" style="width:100%"></select>
-          <p class="small-note muted" id="dir-model-note" style="margin:4px 0 0"></p></div>
-        <div class="row" style="gap:6px">
-          <button class="small" id="dir-propose" title="The director proposes the photo's most interesting details; they join the suggestions (🎬)">Suggest details</button></div>
-        <div class="row" style="gap:6px;margin-top:6px"><input type="text" id="dir-find" placeholder="Find… e.g. the boat, people on the bridge" style="flex:1;min-width:0">
-          <button class="small" id="dir-find-go">Find</button></div>
-        <p class="small-note" id="dir-status" aria-live="polite" style="margin:6px 0 0"></p>
-        <div id="dir-story-box"></div>
-      </section>
-      <section><h2>What the camera sees</h2><img id="preview" class="preview" alt="The video frame at the current position"></section>
-      <section id="photos"></section>
-      <details class="settings">
-        <summary>Tour settings</summary>
-        <div class="field"><label class="row" style="gap:6px"><input type="checkbox" id="ai-all"> Let the AI choose every frame (ignores yours)</label></div>
-        <div class="field"><div class="small-note muted">Order</div>
+            <label title="A short dissolve, no travel: nothing gives away where the frames are until the reveal"><input type="radio" name="moves" value="cut"><span>Cut</span></label></div>
+          <label for="speed" class="field-label">Camera speed <strong id="v-speed"></strong></label>
+          <input type="range" id="speed" min="0.25" max="8" step="0.05">
+          <div class="range-ends"><span>slower</span><span>faster</span></div>
+          <label for="reveal" class="field-label">Final reveal <strong id="v-reveal"></strong></label>
+          <input type="range" id="reveal" min="2" max="20" step="0.5">
+          <button class="link small-note" id="pace-reset" hidden>Back to the default pace</button></section>
+        <section><h2>Order</h2>
           <div class="seg" role="radiogroup" aria-label="Order">
             <label title="The order of the frame strip"><input type="radio" name="order" value="keep"><span>My order</span></label>
-            <label title="The shortest, smoothest camera path"><input type="radio" name="order" value="auto"><span>Best order</span></label></div></div>
-        <p class="small-note muted">Ending: ${esc(info.reveal_mode)} · saved automatically to <code>overrides.yaml</code>, so the command line uses your frames too.</p>
-      </details>`;
+            <label title="The shortest, smoothest camera path"><input type="radio" name="order" value="auto"><span>Shortest path</span></label></div></section>
+        <section id="photos"></section>
+      </div>`;
+    bindTabs(side);
     bind(main);
     openViewer();
     renderAll();
@@ -198,6 +235,7 @@ export function createStudio(h) {
     }
     if (b[2] - b[0] < 40 || b[3] - b[1] < 40) return toast("Zoom in on something first", true);
     addFrame({ box: b.map(Math.round) });
+    showTab("frame");
     toast(`Frame ${S.spec.frames.length} added from the view`);
   }
 
@@ -227,7 +265,7 @@ export function createStudio(h) {
     layer.addEventListener("pointerup", () => {
       if (temp) {
         const b = JSON.parse(temp.dataset.box); S.viewer.removeOverlay(temp); temp = null;
-        if (b[2] - b[0] > 40) addFrame({ box: b });
+        if (b[2] - b[0] > 40) { addFrame({ box: b }); showTab("frame"); }
       }
       start = null; setDraw(false);
     });
@@ -352,6 +390,7 @@ export function createStudio(h) {
   function dismissSugg(sg) { S.spec.dismissed.push(sg.box.map(Math.round)); changed(); }
   function select(i) {
     S.sel = i;
+    if (i != null) showTab("frame");
     document.querySelectorAll("#fstrip .fcard[data-i]").forEach((c) => c.classList.toggle("sel", +c.dataset.i === i));
     drawOverlays();  // the selected frame gets the handles and goes on top
     renderSelected();
@@ -519,12 +558,12 @@ export function createStudio(h) {
     q("#ai-close").addEventListener("change", (e) => setSpec("ai_close", e.target.checked, false));
     q("#ai-all").addEventListener("change", (e) => { S.spec.mode = e.target.checked ? "auto" : "assist"; changed(); });
     main.querySelectorAll('input[name="order"]').forEach((r) => r.addEventListener("change", () => { S.spec.order = r.value; changed(); }));
-    q("#scrub").addEventListener("input", showFrame);
+    q("#scrub").addEventListener("input", () => { showTab("video"); showFrame(); });
     let playing = null;
     S.stopPlay = () => { if (playing) clearInterval(playing); playing = null; };
     q("#play").addEventListener("click", (e) => {
       if (playing) { clearInterval(playing); playing = null; e.target.textContent = "▶"; return; }
-      e.target.textContent = "❚❚";
+      e.target.textContent = "❚❚"; showTab("video");
       playing = setInterval(() => {
         const sc = q("#scrub"); const step = Math.max(1, Math.round((S.path?.fps || 30) / 6));
         if (+sc.value >= +sc.max) { clearInterval(playing); playing = null; e.target.textContent = "▶"; return; }
@@ -618,7 +657,7 @@ export function createStudio(h) {
     const asked = sp.ai_frames ?? S.sugg?.asked ?? 0, room = S.sugg?.available ?? 0;
     root.querySelector("#ai-n").max = Math.max(1, room, asked);  // no fixed cap: as many as the photo has room for
     root.querySelector("#ai-n").value = asked; root.querySelector("#v-ai").textContent = asked;
-    root.querySelector("#ai-room").textContent = S.sugg?.ai_ready ? `(room for ${room})` : "";
+    root.querySelector("#ai-room").textContent = S.sugg?.ai_ready ? `of ${room} that fit` : "";
     root.querySelector("#ai-close").checked = !!sp.ai_close;
     root.querySelector("#ai-plays").checked = sp.mode !== "manual"; root.querySelector("#ai-plays").disabled = sp.mode === "auto";
     root.querySelector("#ai-all").checked = sp.mode === "auto";
@@ -650,14 +689,15 @@ export function createStudio(h) {
   function renderSelected() {
     const el = document.getElementById("selected"); if (!el) return;
     const i = S.sel, f = S.spec.frames[i];
+    document.getElementById("tab-frame").textContent = f ? `Frame ${i + 1}` : "Frame";
     if (f == null) {
       const n = S.spec.frames.length, soft = (S.checks?.frames || []).filter((c, k) => c.below_budget && !S.spec.frames[k]?.keep_soft).length;
-      el.innerHTML = `<h2 style="margin-top:0">Frames ${n ? `<span class="muted">(${n} yours)</span>` : ""}</h2>
+      el.innerHTML = `<h2>No frame selected</h2>
         <p class="hint" style="margin:0 0 6px">${{
           auto: "The AI is choosing every frame. Draw a frame to choose some yourself.",
           assist: "Your frames always stay; the AI adds more to fill the tour.",
           manual: "Only your frames are used.",
-        }[S.spec.mode]} Click a frame in the strip below to change it.</p>
+        }[S.spec.mode]} ${n ? "Click one in the strip below to change it." : "Draw one on the photo, or use the Choose tab."}</p>
         ${soft ? `<p class="soft-note">⚠ ${soft} frame(s) will look soft: click them to fix.</p>` : ""}
         ${(S.checks?.overlaps || []).map((o) => `<p class="soft-note">Frames ${o.a + 1} and ${o.b + 1} mostly show the same area (${Math.round(100 * Math.max(o.iou, o.inside))}% overlap).</p>`).join("")}`;
       return;
@@ -685,12 +725,11 @@ export function createStudio(h) {
   function renderSugg() {
     const el = document.getElementById("sugg"); if (!el) return;
     const sg = S.sugg;
+    document.getElementById("quick-sum").textContent = sg?.picks?.length ? `${sg.picks.length} now, ${sg.plays ? "playing in the video" : "only shown"}` : "Frames the AI adds around yours";
     el.innerHTML = !sg ? "" : !sg.ai_ready
       ? `<p class="muted small-note">The AI hasn't looked at this photo yet.</p><button data-act="get-ai">Get AI suggestions</button>`
-      : `<p class="muted small-note">${sg.picks.length
-            ? `<strong>${sg.picks.length}</strong> suggestion(s), dashed in the strip and on the photo${sg.plays ? " (they play in the video)" : " (only shown: the video uses the frames you keep)"}. ✓ keeps one as yours; ✕ removes it for good.`
-            : sg.asked ? "No more suggestions fit: try fewer frames of your own, or bring back removed ones." : "Move the slider to get suggestions."}
-          ${sg.asked > sg.picks.length && sg.picks.length ? ` This photo has room for ${sg.available} well-spaced, sharp suggestions.` : ""}</p>
+      : `<p class="muted small-note">${sg.picks.length ? `Dashed in the strip: ✓ keeps one, ✕ removes it.${sg.plays ? "" : " Not in the video until kept."}`
+            : sg.asked ? "No more fit. Allow them closer together in Options." : ""}</p>
          <div class="row">${sg.picks.length ? `<button class="small" data-act="accept-all">Keep all ${sg.picks.length} as mine</button>` : ""}
          ${S.spec.dismissed.length ? `<button class="link small-note" data-act="undismiss">Bring back ${S.spec.dismissed.length} removed</button>` : ""}</div>`;
   }
@@ -720,17 +759,13 @@ export function createStudio(h) {
     sel.innerHTML = MODELS.map((m) => `<option value="${esc(m.key)}" ${m.key === dirModel() ? "selected" : ""}>${esc(m.name)} · ~${m.vram_gb} GB GPU${m.default ? " (recommended)" : ""}</option>`).join("");
     const note = () => {
       const m = MODELS.find((x) => x.key === sel.value);
-      q("#dir-model-note").innerHTML = `${esc(m.note)}. Larger models take longer but give better results. The first action loads the model
-        (about 30 s); later ones reuse it until another AI step needs the GPU.${m.downloaded ? "" : ` <strong>Downloads ${m.download_gb} GB first.</strong>`}`;
+      q("#dir-model-name").textContent = m.name;
+      q("#dir-model-note").innerHTML = `Larger models take longer but give better results. ${esc(m.name)}: ${esc(m.note)}. Loading takes about 30 s the first time.${m.downloaded ? "" : ` <strong>Downloads ${m.download_gb} GB first.</strong>`}`;
     };
     sel.addEventListener("change", () => { localStorage.setItem("ssshots.directorModel", sel.value); note(); });
     note();
     q("#dir-propose").addEventListener("click", guard(() => directorRun("propose")));
     q("#dir-treat").addEventListener("click", guard(() => directorRun("treatment")));
-    const closeness = () => { q("#v-close").textContent = `${closeW()} px wide`; };
-    q("#treat-close").value = closeW(); closeness();
-    q("#treat-close").addEventListener("input", (e) => { localStorage.setItem("ssshots.close", e.target.value); closeness(); });
-    q("#treat-close").addEventListener("change", renderStory);
     q("#treat-n").addEventListener("input", (e) => (q("#v-treat").textContent = e.target.value));
     const brief = await api(`/api/${state.slug}/brief`);
     q("#brief-trip").value = brief.brief;
@@ -772,9 +807,9 @@ export function createStudio(h) {
       params.again = document.getElementById("treat-again").checked;
       if (document.getElementById("treat-mine").checked) params.frames = st.spec.frames.map((f, i) => ({ box: f.box, name: f.label || "", mine_index: i }));
     }
-    const buttons = document.querySelectorAll("#director button");
+    const buttons = document.querySelectorAll("#director button.primary, #dir-propose");
     buttons.forEach((b) => (b.disabled = true));
-    status.className = "small-note saving";
+    status.hidden = false; status.className = "small-note saving";
     status.textContent = `${modelName(model)} is starting…`;
     try {
       const job = await directorJob(params, status);
@@ -829,15 +864,26 @@ export function createStudio(h) {
 
   function renderStory() {
     const el = document.getElementById("dir-story-box"); if (!el) return;
-    const sv = loadVersions(), sp = S.spec;
-    el.innerHTML = (sp.story ? `<div class="story"><div class="small-note muted">In use (${esc(modelName(sp.story_model))})</div><p>${esc(sp.story)}</p></div>` : "")
-      + (sv?.versions || []).filter((v) => v.frames.length).map((v, k) => `<div class="story"><strong>${esc(v.title)}</strong>
-        <div class="small-note muted">${esc(v.why)}</div>
-        <ol>${v.frames.map((f) => `<li title="${f.certainty ? `${esc(f.certainty)}; first glance called it “${esc(f.first_name || "")}”` : ""}"><img class="vthumb-s" alt="" loading="lazy" src="${thumbUrl(versionFrame(f))}">
-          <strong>${esc(f.name)}</strong>${f.mine ? " (yours)" : ""}${f.note ? ` · ${esc(f.note)}` : ""}</li>`).join("")}<li><em>then the whole photo</em></li></ol>
-        <button class="small" data-apply="${k}">Use this version</button></div>`).join("");
-    const list = (sv?.versions || []).filter((v) => v.frames.length);
+    const sv = loadVersions(), list = (sv?.versions || []).filter((v) => v.frames.length);
+    const used = (S.spec.story || "").split(":")[0];
+    const key = JSON.stringify([sv, used, closeW(), S.aspect]);
+    if (el.dataset.key === key) return;  // unchanged: keep opened reasons and scroll position
+    el.dataset.key = key;
+    el.innerHTML = !list.length ? "" : `
+      <label for="treat-close" class="field-label">How close <strong id="v-close">${closeW()} px wide</strong></label>
+      <input type="range" id="treat-close" min="280" max="1400" step="20" value="${closeW()}" title="Applies to these versions; use one again to change the frames already in the video">
+      <div class="range-ends"><span>more mystery, softer</span><span>sharper, gives away more</span></div>
+      ${list.map((v, k) => `<article class="version ${v.title === used ? "used" : ""}">
+        <header><strong>${esc(v.title)}</strong><button class="small" data-apply="${k}">${v.title === used ? "Use again" : "Use this"}</button></header>
+        <div class="vstrip">${v.frames.map((f, n) => `<button class="vpic" data-v="${k}" data-n="${n}" title="${esc(f.name)}${f.mine ? " (yours)" : ""}: show on the photo">
+          <img alt="" loading="lazy" src="${thumbUrl(versionFrame(f))}"><span>${n + 1}. ${esc(f.name)}</span></button>`).join("")}</div>
+        <details class="more-opts"><summary>Why these</summary><p class="small-note">${esc(v.why)}</p>
+          <ol>${v.frames.map((f) => `<li><strong>${esc(f.name)}</strong>${f.mine ? " (yours)" : ""}${f.note ? `: ${esc(f.note)}` : ""}</li>`).join("")}</ol></details>
+      </article>`).join("")}`;
+    el.querySelector("#treat-close")?.addEventListener("input", (e) => (el.querySelector("#v-close").textContent = `${e.target.value} px wide`));
+    el.querySelector("#treat-close")?.addEventListener("change", (e) => { localStorage.setItem("ssshots.close", e.target.value); renderStory(); });
     el.querySelectorAll("[data-apply]").forEach((b) => b.addEventListener("click", () => applyVersion(list[+b.dataset.apply], sv.model)));
+    el.querySelectorAll(".vpic").forEach((b) => b.addEventListener("click", () => fitToViewfinder(versionFrame(list[+b.dataset.v].frames[+b.dataset.n]))));
   }
 
   function leave() {

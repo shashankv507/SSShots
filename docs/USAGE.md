@@ -145,6 +145,13 @@ Other conveniences:
 Open it with **Edit** on the detail tour card, **Make a detail tour** on a photo in the Library inspector, or by
 selecting several photos in the Library (**Make a detail tour…**, or **Change photos** on the card).
 
+
+The panel on the right has three tabs:
+- **Choose** (what should the video show?): *From my brief*, *Find something* and *Quick suggestions*, one open at a
+  time. The AI model is at the bottom.
+- **Frame:** the selected frame, and the shape of new frames. Selecting or drawing a frame opens it.
+- **Video** (how does it move?): what the camera sees, pace, reveal, order and the tour's photos. Playing opens it.
+
 - **Frames in play order** run along the bottom like slides: each shows what the camera sees there, its number and
   a sharpness dot (● sharp, ⚠ soft). Click one to edit it on the right (name, seconds, sharpness fix, earlier /
   later, delete); drag to reorder. AI frames are dashed, with **✓ keep** / **✕**. The last card draws a new frame.
@@ -164,11 +171,11 @@ selecting several photos in the Library (**Make a detail tour…**, or **Change 
 - **Selecting frames:** only the selected frame is drawn bold, with resize handles, on top of the others. The
   others are faint outlines; click a frame's number tag on the photo, or its card in the strip, to select it.
 - **Draw a frame:** **＋ Draw frame** (or **F**), then drag. Frames can have **any shape**: the camera frames each
-  one with the smallest video-shaped view that shows it whole. Tick **Lock new frames to the video's shape** for
+  one with the smallest video-shaped view that shows it whole. Tick **Draw new frames in the video's shape** for
   video-shaped frames instead. Drag a frame to move it, drag a corner to resize, **Delete** removes the selected one.
 - **＋ Frame from view** (or **V**): zoom and pan until the view shows what you want, then make exactly that view a
   frame. With the lock on, it becomes the largest video-shaped frame inside the view.
-- **Around a frame that doesn't match the video's shape** (*Frame shape* in the right panel):
+- **Around a frame that doesn't match the video's shape** (*Frame* tab):
   - **Photo** (default): the rest of the photo around it. Only if the view runs past the photo's edges (e.g. a
     full-height tower in a landscape video) is that part filled with a blur of the photo.
   - **Blur:** everything outside the frame is blurred and dimmed while the camera rests there. It fades in on
@@ -179,7 +186,7 @@ selecting several photos in the Library (**Make a detail tour…**, or **Change 
 - **Sharpness** on every frame: **Sharp · 2.2× zoom**, or **⚠ Will look soft at 7.8× zoom**. For a soft frame, choose
   **Widen until sharp** (same centre, zoomed out just enough) or **Keep anyway**. Soft frames are never dropped
   silently: the plan and render report mark them.
-- **Pace** (right panel), shown with the resulting video length:
+- **Pace** (*Video* tab), shown with the resulting video length:
   - **Camera speed** (0.25×–8×): how fast the camera travels between frames; faster means a shorter video.
   - **Seconds at each frame:** how long it rests on each one. A frame can set its own under *Seconds here*.
   - **At each frame:** **Push in** (the default: arrive slightly wide and creep in), **Hold still**, or **Pull
@@ -189,7 +196,7 @@ selecting several photos in the Library (**Make a detail tour…**, or **Change 
     away where the frames are until the reveal).
   - **Final reveal:** exactly how long the zoom-out to the whole photo takes; a longer one also rests longer at the end.
   - **Back to the default pace** undoes all of these.
-- **AI suggestions:**
+- **Quick suggestions** (*Choose* tab; the less common choices are under *Options*):
   - **Suggest N frames.** There's no fixed maximum: the slider goes as high as the photo has room for well-spaced,
     sharp frames ("room for 9"). **Allow suggestions closer together** lets them sit nearer each other and overlap
     more, so more fit (for example 9 → 15).
@@ -208,7 +215,7 @@ selecting several photos in the Library (**Make a detail tour…**, or **Change 
     (about 1.8 GB, simpler picks, repeats itself more). Larger models take longer but give better results.
   - **Timing:** loading takes about 30 s the first time. Later director actions reuse the loaded model, until
     another AI step needs the GPU. A model not yet downloaded is fetched on first use (8.9 or 4.3 GB).
-  - **Suggest details:** it proposes the photo's most interesting details, each with a name and a reason (about
+  - **Add named ideas** (*Quick suggestions*): it proposes the photo's most interesting details, each with a name and a reason (about
     30 s). They join the suggestions marked 🎬 and rank first; hover a card to read its reason. With the
     director on, it also names the other suggestions.
   - **Find…:** type what you want ("the boat", "people on the bridge"); it's added as a frame, named by what you
@@ -221,21 +228,22 @@ selecting several photos in the Library (**Make a detail tour…**, or **Change 
     4. makes up to three versions: *From your brief*, *Hardest to guess*, *What the others left out*. The least
        telling details come first and the whole photo last.
 
-    Each version lists its frames with a thumbnail and a note. **Use this version** puts it in the editor (Cut moves,
+    Each version shows its frames; click one to see it on the photo, and *Why these* for the reasons. **How close**
+    trades mystery against sharpness. **Use this** puts it in the editor (Cut moves,
     an 8 s reveal); **Undo** goes back. Your own frames stay in every version unless you untick that. The first
     search of a photo takes about 6 minutes; it's cached for the same brief and model. Versions are kept in this browser.
-  - **The names can still be wrong.** Look at the thumbnails. Names from *Suggest details* come from one quick look at a
+  - **The names can still be wrong.** Look at the thumbnails. Names from *Add named ideas* come from one quick look at a
     shrunken photo and are wrong more often.
   - Its proposals are cached per photo and model. The photo's `tour:` entry records `director:`, so the command
     line uses them too.
 - **Watch without rendering:** the yellow line is the camera path; the slider (or ▶) shows the real video frame at
   any moment under *What the camera sees*, and the tour length updates as you edit.
-- **Tour settings** (folded at the bottom of the panel):
-  - **Let the AI choose every frame:** ignores yours (they stay saved).
-  - **Order:** **My order** (the frame strip; reordering switches to it) or **Best order** (shortest, smoothest
+- **Other choices:**
+  - **AI chooses every frame** (*Quick suggestions → Options*): yours stay saved but unused.
+  - **Order:** **My order** (the frame strip; reordering switches to it) or **Shortest path** (the smoothest
     camera path).
   - **Video shape:** landscape 16:9 or portrait 9:16.
-- **Photos in this tour** (right panel): the tour's photos in play order, joined with crossfades. Click one to edit
+- **Photos in this tour** (*Video* tab): the tour's photos in play order, joined with crossfades. Click one to edit
   its frames, ✕ leaves it out, **Add more photos…** / **Change photos…** goes to the Library.
 - **▶ Update preview** makes a quick 540p video; **Export final** the full-quality one. Both say when they're ready.
 
