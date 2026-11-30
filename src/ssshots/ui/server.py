@@ -565,6 +565,18 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None) -> FastAPI:
         except ValidationError as e:
             raise HTTPException(400, str(e)) from e
 
+    @app.post("/api/{slug}/tour/{asset_id}/more")
+    def tour_more(slug: str, asset_id: str, body: dict = Body(...)) -> dict:
+        ws, a = _photo(slug, asset_id)
+        try:
+            boxes = [[[float(v) for v in b] for b in body.get(k) or []] for k in ("have", "removed")]
+            if any(len(b) != 4 for group in boxes for b in group):
+                raise ValueError("boxes must be x0, y0, x1, y1")
+            n = min(50, max(1, int(body.get("n", 5))))
+        except (TypeError, ValueError) as e:
+            raise HTTPException(400, str(e)) from e
+        return studio.more(ws, a, body.get("aspect"), boxes[0], boxes[1], n)
+
     @app.post("/api/{slug}/tour/{asset_id}/path")
     def tour_path(slug: str, asset_id: str, body: dict = Body(...)) -> dict:
         ws, a = _photo(slug, asset_id)

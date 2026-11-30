@@ -147,3 +147,32 @@ def test_manual_mode_still_offers_ai_ideas_for_review(studio):
     if not r["ai_ready"]:
         pytest.skip("candidates not computed in this session")
     assert r["picks"] and not r["plays"]  # nothing added to the video; the ideas are there to keep or remove
+
+
+def test_asking_for_more_continues_the_list_and_never_repeats(studio):
+    """The suggestions tray: more frames on request, never the ones the user has or removed, never reshuffled."""
+    from ssshots.analyzers import rois as roi_an
+
+    client, ws, a, slug = studio
+
+    def more(**body):
+        return client.post(f"/api/{slug}/tour/{a.id}/more", json={"aspect": "16:9", **body}).json()
+    if not more(n=1)["ai_ready"]:
+        job = client.post("/api/jobs", json={"kind": "suggest", "slug": slug, "params": {"photos": [a.id[:12]]}}).json()
+        t = time.time()
+        while client.get(f"/api/jobs/{job['id']}").json()["status"] not in ("done", "failed"):
+            assert time.time() - t < 600
+            time.sleep(0.5)
+    boxes = lambda r: [f["box"] for f in r["frames"]]  # noqa: E731
+    everything = boxes(more(n=50))
+    assert len(everything) >= 3 and more(n=2)["left"] == len(everything) - 2
+    first = boxes(more(n=2))
+    assert first == everything[:2]
+    assert boxes(more(n=1, have=first)) == everything[2:3]  # goes on where it stopped
+    # removing one takes away that one only: the others keep their place
+    assert boxes(more(n=50, removed=[everything[0]]))[: len(everything) - 1] == everything[1:]
+    rest = boxes(more(n=50, have=first[:1], removed=first[1:]))
+    assert all(roi_an.iou(b, k) < 0.5 for b in rest for k in first)
+    assert more(n=5, have=everything)["frames"] == [] or all(b not in everything for b in boxes(more(n=5, have=everything)))
+    assert client.post(f"/api/{slug}/tour/{a.id}/more", json={"have": [[1, 2]]}).status_code == 400
+    assert client.get(f"/api/{slug}/tour/{a.id}").json()["saved"] in (True, False)

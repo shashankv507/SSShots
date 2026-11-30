@@ -147,14 +147,14 @@ selecting several photos in the Library (**Make a detail tour…**, or **Change 
 
 
 The panel on the right has three tabs:
-- **Choose** (what should the video show?): *From my brief*, *Find something* and *Quick suggestions*, one open at a
+- **Choose** (what should the video show?): *From my brief*, *Find something* and *Suggest frames*, one open at a
   time. The AI model is at the bottom.
 - **Frame:** the selected frame, and the shape of new frames. Selecting or drawing a frame opens it.
 - **Video** (how does it move?): what the camera sees, pace, reveal, order and the tour's photos. Playing opens it.
 
 - **Frames in play order** run along the bottom like slides: each shows what the camera sees there, its number and
   a sharpness dot (● sharp, ⚠ soft). Click one to edit it on the right (name, seconds, sharpness fix, earlier /
-  later, delete); drag to reorder. AI frames are dashed, with **✓ keep** / **✕**. The last card draws a new frame.
+  later, delete); drag to reorder. The last card draws a new frame.
 
 - **Everything saves automatically** to the photo's `tour:` entry in `overrides.yaml`; the top right shows
   *Saving…* / *✓ Saved*. **↶ Undo** (or **Ctrl+Z**) steps back through your edits. If the photo's frames were also
@@ -196,28 +196,25 @@ The panel on the right has three tabs:
     away where the frames are until the reveal).
   - **Final reveal:** exactly how long the zoom-out to the whole photo takes; a longer one also rests longer at the end.
   - **Back to the default pace** undoes all of these.
-- **Quick suggestions** (*Choose* tab; the less common choices are under *Options*):
-  - **Suggest N frames.** There's no fixed maximum: the slider goes as high as the photo has room for well-spaced,
-    sharp frames ("room for 9"). **Allow suggestions closer together** lets them sit nearer each other and overlap
-    more, so more fit (for example 9 → 15).
-  - **Every suggestion has a name:** a short caption written by the AI (Florence-2), e.g. "view of a small town with
-    smoke coming out of it", shown on its card and on the photo. Naming runs in the background the first time
-    (about 1–2 s per frame) and is cached. Keeping a suggestion gives the frame that name.
-  - **Play suggestions I haven't kept yet:** on (the default), suggestions play unless you remove them. Off, they're
-    only shown for review, and the video uses just the frames you keep. This is the way to ask for many
-    suggestions, then keep the meaningful ones.
-  - **✓ keep** makes a suggestion your frame, **✕** removes it for good, **Keep all as mine** keeps them all. If a
-    photo has none yet, **Get AI suggestions** runs the analysis (about 10–60 s, GPU). Tick **more AI ideas** to
-    see extra candidates on the photo.
+- **In the video** (the strip) holds exactly what plays, in order. **✕** takes a frame out and puts it back in the
+  suggestions; **Delete** (*Frame* tab) removes it for good.
+- **Suggestions** (the tray below it) never play until you add them, and the tray only changes when you act:
+  - **＋ Add** moves a card into the video, **✕** removes that one card, and nothing takes its place. Click a card to see
+    it on the photo. Each card says where it came from: *Quick*, *Director*, *Found*, *Yours* (taken out) or *Removed*.
+  - **Suggest 5 frames** (*Choose → Suggest frames*) adds the next best ones of a quick scan (the first time a photo is
+    scanned takes about half a minute). It never repeats what you have or removed, and says when there are no more.
+    **Ask the AI director** and **Find** put their results here too. **Bring back removed** restores removed cards.
+  - The tray is kept per photo in this browser; **Undo** covers it.
+  - Tours from before this: your own frames are unchanged. Frames the AI used to add by itself move to the tray and no
+    longer play. Tours made on the command line for photos you haven't opened still choose frames automatically.
 - **🎬 AI director:** a vision-language model (Qwen3-VL, running on your GPU in 4 bits) that looks at the photo as a
   person would.
   - **Model:** *Qwen3-VL 4B* (recommended; about 3.2 GB of GPU memory, more specific picks) or *Qwen3-VL 2B*
     (about 1.8 GB, simpler picks, repeats itself more). Larger models take longer but give better results.
   - **Timing:** loading takes about 30 s the first time. Later director actions reuse the loaded model, until
     another AI step needs the GPU. A model not yet downloaded is fetched on first use (8.9 or 4.3 GB).
-  - **Add named ideas** (*Quick suggestions*): it proposes the photo's most interesting details, each with a name and a reason (about
-    30 s). They join the suggestions marked 🎬 and rank first; hover a card to read its reason. With the
-    director on, it also names the other suggestions.
+  - **Ask the AI director** (*Suggest frames*): it proposes the photo's most interesting details, each with a name and a reason (about
+    30 s). They go to the suggestions; hover a card to read its reason.
   - **Find…:** type what you want ("the boat", "people on the bridge"); it's added as a frame, named by what you
     typed. Small things need a search of the full-resolution parts (15–30 s once loaded). It looks again up close and says so when the match looks like something else.
   - **Make versions from my brief:** write what the video should do (*Your brief*: used for every trip and kept in
@@ -235,17 +232,16 @@ The panel on the right has three tabs:
        telling details come first and the whole photo last.
 
     Each version shows its frames; click one to see it on the photo, and *Why these* for the reasons. **How close**
-    trades mystery against sharpness. **Use this** puts it in the editor (Cut moves,
+    trades mystery against sharpness. **Use this** puts it in the video (Cut moves,
     an 8 s reveal); **Undo** goes back. Your own frames stay in every version unless you untick that. The first
     search of a photo takes about 6 minutes; it's cached for the same brief and model. Versions are kept in this browser.
-  - **The names can still be wrong.** Look at the thumbnails. Names from *Add named ideas* come from one quick look at a
+  - **The names can still be wrong.** Look at the thumbnails. Names from *Ask the AI director* come from one quick look at a
     shrunken photo and are wrong more often.
   - Its proposals are cached per photo and model. The photo's `tour:` entry records `director:`, so the command
     line uses them too.
 - **Watch without rendering:** the yellow line is the camera path; the slider (or ▶) shows the real video frame at
   any moment under *What the camera sees*, and the tour length updates as you edit.
 - **Other choices:**
-  - **AI chooses every frame** (*Quick suggestions → Options*): yours stay saved but unused.
   - **Order:** **My order** (the frame strip; reordering switches to it) or **Shortest path** (the smoothest
     camera path).
   - **Video shape:** landscape 16:9 or portrait 9:16.

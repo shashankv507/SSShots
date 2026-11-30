@@ -91,6 +91,7 @@ def info(ws: Workspace, a: Asset, aspect: str | None) -> dict:
         "tour": tp.model_dump(mode="json"),
         "reveal_mode": dt._reveal_mode(a, out_w / out_h, tp),
         "spec": spec_of(ws, a).model_dump(mode="json"),
+        "saved": load_overrides(ws.overrides_path).tour_for(a) is not None,
         "ai_ready": ai is not None,
     }
 
@@ -164,6 +165,25 @@ def suggest(ws: Workspace, a: Asset, spec: TourSpec, aspect: str | None) -> dict
     return {"ai_ready": ready, "picks": picks, "plays": spec.mode != "manual", "asked": asked,
             "available": sum(1 for c in most.details if c["source"] != "user"), "alternatives": alts,
             "uncaptioned": [c["box"] for c in picks if c["caption"] is None and c["source"] != "director"]}
+
+
+def more(ws: Workspace, a: Asset, aspect: str | None, have: list, removed: list, n: int) -> dict:
+    """The next `n` best frames of the quick scan that the user doesn't have yet and hasn't removed. The scan's order is
+    fixed (well-spaced frames first, then closer ones), so asking again continues the list and never reshuffles it."""
+    def known(box) -> bool:
+        return any(roi_an.iou(box, h) >= 0.45 or dt._overlap_small(box, h) >= 0.8 for h in have) \
+            or any(roi_an.iou(box, r) >= 0.5 for r in removed)
+
+    found, ready = [], False
+    for close in (False, True):
+        _, t, ready = _tour(ws, a, TourSpec(mode="auto", ai_frames=10_000, ai_close=close), aspect)
+        for c in t.details:
+            if not known(c["box"]) and not any(roi_an.iou(c["box"], f["box"]) >= 0.45 for f in found):
+                found.append(_public(c))
+    caps = roi_an.cached_captions(ws.cache(), a.id)
+    for c in found:
+        c["caption"] = caps.get(roi_an.box_key(c["box"]))
+    return {"ai_ready": ready, "frames": found[:n], "left": max(0, len(found) - n)}
 
 
 def path(ws: Workspace, a: Asset, spec: TourSpec, aspect: str | None) -> dict:
