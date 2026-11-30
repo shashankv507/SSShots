@@ -94,8 +94,9 @@ export function createStudio(h) {
         <details class="tool" name="choose-tool" data-tool="brief">
           <summary><strong>From my brief</strong><span>The AI searches for overlooked details and builds versions</span></summary>
           <div class="tool-body">
-            <label for="brief-trip" class="field-label">Your brief, for the whole trip</label>
+            <label for="brief-trip" class="field-label">Your brief</label>
             <textarea id="brief-trip" rows="4" placeholder="What should this video do to the viewer? What matters, what to avoid, how should it end?"></textarea>
+            <label class="check" title="Off: this brief is used for every trip"><input type="checkbox" id="brief-own"> Only for this trip</label>
             <button class="primary wide" id="dir-treat">Make versions</button>
             <p class="small-note muted center">About 6 minutes the first time, then cached</p>
             <details class="more-opts"><summary>Options</summary>
@@ -766,13 +767,22 @@ export function createStudio(h) {
     note();
     q("#dir-propose").addEventListener("click", guard(() => directorRun("propose")));
     q("#dir-treat").addEventListener("click", guard(() => directorRun("treatment")));
-    q("#treat-n").addEventListener("input", (e) => (q("#v-treat").textContent = e.target.value));
+    q("#treat-n").value = localStorage.getItem("ssshots.treatN") || 6; q("#v-treat").textContent = q("#treat-n").value;
+    q("#treat-n").addEventListener("input", (e) => { q("#v-treat").textContent = e.target.value; localStorage.setItem("ssshots.treatN", e.target.value); });
+    q("#treat-mine").checked = localStorage.getItem("ssshots.treatMine") !== "0";
+    q("#treat-mine").addEventListener("change", (e) => localStorage.setItem("ssshots.treatMine", e.target.checked ? "1" : "0"));
     const brief = await api(`/api/${state.slug}/brief`);
-    q("#brief-trip").value = brief.brief;
-    q("#brief-trip").addEventListener("change", guard(async (e) => {
-      const { mtime } = await api(`/api/${state.slug}/brief`);
-      const r = await api(`/api/${state.slug}/brief`, { method: "PUT", body: { brief: e.target.value, mtime } });
-      if (S) { await save(); S.mtime = (await api(`/api/${state.slug}/brief`)).mtime || r.mtime; toast("Brief saved"); }
+    q("#brief-trip").value = brief.brief; q("#brief-own").checked = brief.trip_only;
+    const saveBrief = guard(async () => {
+      const { mtime } = await api(`/api/${state.slug}/brief`), own = q("#brief-own").checked;
+      const r = await api(`/api/${state.slug}/brief`, { method: "PUT", body: { brief: q("#brief-trip").value, trip_only: own, mtime } });
+      if (S?.mtime === mtime) S.mtime = r.mtime;  // our own write to overrides.yaml, not somebody else's
+      toast(own ? "Brief saved for this trip" : "Brief saved for every trip");
+    });
+    q("#brief-trip").addEventListener("change", saveBrief);
+    q("#brief-own").addEventListener("change", guard(async (e) => {  // off: back to the brief for every trip
+      if (!e.target.checked) q("#brief-trip").value = (await api(`/api/${state.slug}/brief`)).default || q("#brief-trip").value;
+      await saveBrief();
     }));
     q("#brief-photo").value = S.spec.brief || "";
     q("#brief-photo").addEventListener("change", (e) => { if (S) { S.spec.brief = e.target.value.trim(); changed(); } });

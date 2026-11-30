@@ -220,8 +220,9 @@ The panel on the right has three tabs:
     director on, it also names the other suggestions.
   - **Find…:** type what you want ("the boat", "people on the bridge"); it's added as a frame, named by what you
     typed. Small things need a search of the full-resolution parts (15–30 s once loaded). It looks again up close and says so when the match looks like something else.
-  - **Make versions from my brief:** write what the video should do (*Your brief*, saved for the trip as `brief:` in
-    `overrides.yaml`, with an optional extra per photo). The director then:
+  - **Make versions from my brief:** write what the video should do (*Your brief*: used for every trip and kept in
+    `config/my_brief.txt`, outside Git; tick *Only for this trip* to save it as that trip's `brief:` in `overrides.yaml`;
+    *Options* has an optional extra per photo). The director then:
     1. searches the photo in 12 full-resolution parts for things people would overlook;
     2. looks at each one again up close, without being told its first name, and drops smudges and dull things;
     3. tests what each gives away: shown only that piece, what does it think the whole photo is?

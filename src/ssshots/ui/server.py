@@ -428,7 +428,8 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None) -> FastAPI:
     @app.get("/api/{slug}/brief")
     def brief_get(slug: str) -> dict:
         ws = reg.get(slug)
-        return {"brief": load_overrides(ws.overrides_path).brief, "mtime": edits.mtime(ws.overrides_path)}
+        own, default = load_overrides(ws.overrides_path).brief, edits.default_brief(reg.project_dir)
+        return {"brief": own or default, "trip_only": bool(own), "default": default, "mtime": edits.mtime(ws.overrides_path)}
 
     @app.put("/api/{slug}/brief")
     def brief_put(slug: str, body: dict = Body(...)) -> dict:
@@ -436,7 +437,14 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None) -> FastAPI:
         if len(text) > 4000:
             raise HTTPException(400, "the brief is limited to 4000 characters")
         try:
-            return {"mtime": edits.set_brief(reg.get(slug).overrides_path, text, body.get("mtime"))}
+            ws = reg.get(slug)
+            trip_only = bool(body.get("trip_only", True))
+            m = edits.mtime(ws.overrides_path)
+            if trip_only or load_overrides(ws.overrides_path).brief:  # the default takes over: this trip's own one goes
+                m = edits.set_brief(ws.overrides_path, text if trip_only else "", body.get("mtime"))
+            if not trip_only:
+                edits.set_default_brief(reg.project_dir, text)
+            return {"mtime": m}
         except edits.Conflict as e:
             raise HTTPException(409, str(e)) from e
 

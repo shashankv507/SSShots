@@ -136,6 +136,18 @@ def set_tour_spec(path: Path, asset_id: str, spec: dict | None, expected_mtime: 
     return _dump(path, data)
 
 
+def default_brief(project_dir: Path) -> str:
+    """The user's brief for every trip (config/my_brief.txt: local, not in git)."""
+    p = project_dir / "config" / "my_brief.txt"
+    return p.read_text(encoding="utf-8-sig").strip() if p.exists() else ""
+
+
+def set_default_brief(project_dir: Path, text: str) -> None:
+    p = project_dir / "config" / "my_brief.txt"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(p, text.strip() + "\n")
+
+
 def set_brief(path: Path, text: str, expected_mtime: str | int | None) -> str:
     """Write (or with empty text, remove) the trip's brief for the AI director."""
     _check(path, expected_mtime)

@@ -171,3 +171,6 @@
 - User: the panel had become confusing. One long scroll mixed frame, motion and three AI tools; now three tabs, AI tools as an accordion, compact version cards, rare choices under Options, model on one line. color-scheme set (dark scrollbars/sliders).
 - Checked at 1431x735 dark (user's window): no overflow, tab switching, version apply/undo with saves intercepted, Find messages with a simulated job. 175 tests.
 - Incident: a browser check ran the director while the user's own job used the GPU; theirs took 416 s instead of ~65 s (finished correctly). Check for a running ssshots UI before any GPU test.
+
+<!-- 2026-11-30T19:18:43+05:30 [implementation] [default-brief] The director brief is prefilled for every trip -->
+- config/my_brief.txt (gitignored) holds the user brief for every trip; "Only for this trip" saves it to that trip instead. Details per version and keep-my-frames are remembered. Browser check without GPU; director and docs tests pass.

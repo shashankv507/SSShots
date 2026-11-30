@@ -11,3 +11,4 @@ samples/*
 music/*
 !music/README.md
 review-report.md
+config/my_brief.txt

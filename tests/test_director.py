@@ -195,6 +195,18 @@ def test_the_brief_is_saved_and_cut_moves_never_travel(dapi):
     assert r.status_code == 200 and client.get(f"/api/{slug}/brief").json()["brief"].startswith("Show what")
     assert client.put(f"/api/{slug}/brief", json={"brief": "x", "mtime": "1"}).status_code == 409
 
+    # for every trip: used wherever a trip has no brief of its own
+    default_file = ws.project_dir / "config" / "my_brief.txt"
+    assert not default_file.exists()  # a temporary project: the test never touches the real one
+    m = client.get(f"/api/{slug}/brief").json()["mtime"]
+    assert client.put(f"/api/{slug}/brief", json={"brief": "For all trips.", "trip_only": False, "mtime": m}).status_code == 200
+    b = client.get(f"/api/{slug}/brief").json()
+    assert b["brief"] == b["default"] == "For all trips." and not b["trip_only"]
+    client.put(f"/api/{slug}/brief", json={"brief": "Just this one.", "trip_only": True, "mtime": b["mtime"]})
+    b = client.get(f"/api/{slug}/brief").json()
+    assert (b["brief"], b["default"], b["trip_only"]) == ("Just this one.", "For all trips.", True)
+    default_file.unlink()
+
     frames = [{"box": [100, 100, 1300, 775]}, {"box": [2600, 2200, 3800, 2875]}]
     spec = {"mode": "manual", "frames": frames, "moves": "cut", "reveal_s": 8}
     p = client.post(f"/api/{slug}/tour/{a.id}/path", json={"aspect": "16:9", "spec": spec}).json()
