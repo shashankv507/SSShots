@@ -190,3 +190,6 @@
 - Picks: compose from whole photo + two overlapping halves, breathing room, repeats judged on the finished video-shaped frames, ranked by three shuffled side-by-side comparisons averaged with the CLIP aesthetic scorer (CPU).
 - Real runs (4 photos): 5-10 frames each, all named correctly by eye; ~40-60 s think once searched. Ranking by the VLM alone is unstable (a frame moved up to 9 of 10 places between comparisons); blending fixed the orders that looked wrong, unsteady places are marked "?". Reasons sometimes criticise or describe another frame. The doubtful: n=4 photos, judged by one pair of eyes.
 - User's app was closed with permission (no jobs running). 179 tests; interface check with model simulated.
+
+<!-- 2026-12-01T19:44:13+05:30 [implementation] [cache-fix] Static pages sent with no-cache -->
+- User could not find the new dropdown although the running app served it; pages had no cache rule, so a browser could keep an old script. UI tests pass.

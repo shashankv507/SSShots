@@ -676,5 +676,13 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None) -> FastAPI:
     async def not_found(_, exc: FileNotFoundError):
         return JSONResponse(status_code=404, content={"detail": str(exc)})
 
-    app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")
+    class Pages(StaticFiles):
+        """The page and its scripts: browsers must check for a newer version instead of reusing an old copy."""
+
+        async def get_response(self, path, scope):
+            r = await super().get_response(path, scope)
+            r.headers["Cache-Control"] = "no-cache"
+            return r
+
+    app.mount("/", Pages(directory=STATIC, html=True), name="static")
     return app

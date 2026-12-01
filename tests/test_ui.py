@@ -171,3 +171,12 @@ def test_version_stamps_survive_a_javascript_round_trip(tmp_path):
         except edits.Conflict:
             pass
     edits.set_list_member(f, "ban", "abcdef", True, stamp)  # the text stamp always matches
+
+
+def test_browsers_always_check_for_a_newer_page(tmp_path):
+    """Regression: without a cache rule, browsers kept running an old script after an update."""
+    client = TestClient(create_app(tmp_path, []))
+    for path in ("/", "/app.js", "/studio.js", "/style.css"):
+        r = client.get(path)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
+    assert client.get("/app.js", headers={"if-none-match": client.get("/app.js").headers["etag"]}).status_code == 304
