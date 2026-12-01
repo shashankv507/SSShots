@@ -55,7 +55,7 @@ def test_proposals_become_photo_pixels_without_repeats(tmp_path):
     got = [g for g in everything if not g.get("compose")]
     assert [g["name"] for g in got] == ["red house", "boat"]  # the near-identical repeat is dropped
     assert got[0]["box"] == [400.0, 600.0, 1200.0, 1200.0] and got[0]["why"] == "colour"  # 0-1000 grid -> pixels
-    assert "most interesting" in fake.prompts[-1] and "wide views" in fake.prompts[1]  # wide and medium frames are asked for too
+    assert "most interesting" in fake.prompts[-1] and len(fake.prompts) == 2  # one look names all the larger frames
 
 
 def _d(name, hides, x, kind="object", worth=3, **kw):
@@ -274,17 +274,24 @@ def test_picks_are_composed_from_the_whole_photo_and_ranked_side_by_side(tmp_pat
 
     for aspect in (16 / 9, 9 / 16, 1.0):  # medium and wide frames exist whatever the model says, at their size
         fit = min(4000, 3000 * aspect)
-        for answer in ("[]", "no idea", '[{"bbox_2d": [500, 500, 520, 520], "label": "a thing"}]'):
-            large = D.wider(FakeDirector(answer), _A(), master, aspect, lambda ts: [{"aesthetic": 1.0, "interest": 1.0} for _ in ts])
-            assert [f["band"] for f in large].count("wide") >= 1 and [f["band"] for f in large].count("medium") >= 2
-            assert not any(f["name"] for f in large)  # a box around a thing isn't a wide view
-            for f in large:
-                x0, y0, x1, y1 = D.finished(f, _A(), aspect)
-                lo, hi = D.BANDS[f["band"]]
-                assert lo * fit - 2 <= x1 - x0 <= hi * fit + 2 and x0 >= 0 and y0 >= 0 and x1 <= 4000 and y1 <= 3000
-    asked = D.wider(FakeDirector('[{"bbox_2d": [0, 0, 650, 650], "label": "valley"}]'), _A(), master, 16 / 9)
-    assert "valley" in [f["name"] for f in asked if f["band"] == "wide"]
-    assert D.wider(FakeDirector("[]"), _A(), master, 16 / 9, lambda ts: 1 / 0)  # no scorer: still there
+        large = D.wider(_A(), master, aspect, lambda ts: [{"aesthetic": 1.0, "interest": 1.0} for _ in ts])
+        assert [f["band"] for f in large].count("wide") >= 1 and [f["band"] for f in large].count("medium") >= 2
+        for f in large:
+            x0, y0, x1, y1 = D.finished(f, _A(), aspect)
+            lo, hi = D.BANDS[f["band"]]
+            assert lo * fit - 2 <= x1 - x0 <= hi * fit + 2 and x0 >= 0 and y0 >= 0 and x1 <= 4000 and y1 <= 3000
+        for answer in ("no idea", "[]"):  # whatever the model says, each has a name
+            assert all(f["name"] for f in D.name_scenes(FakeDirector(answer), _A(), master, large, aspect))
+    assert D.wider(_A(), master, 16 / 9, lambda ts: 1 / 0)  # no scorer: still there
+    scan = [{"box": [x, y, x + w, y + w * 9 / 16], "source": "window@x", "aesthetic": float(x), "interest": 0.0}
+            for w in (1600, 2600) for x in range(0, 1400, 100) for y in (0, 700)]
+    asked = []
+    reused = D.wider(_A(), master, 16 / 9, lambda ts: asked.append(ts), scanned=scan)
+    assert not asked and {f["band"] for f in reused} == {"medium", "wide"} and reused[0]["box"][0] == 1300.0  # already scored
+    many = [{**reused[0]}] * 12
+    d2 = FakeDirector('[{"picture": 1, "name": "boats"}, {"picture": 99, "name": "x"}]')
+    named = D.name_scenes(d2, _A(), master, many, 16 / 9)
+    assert len(d2.prompts) == 2 and named[0]["name"] == named[9]["name"] == "boats" and named[1]["name"] == "medium view"
 
     two = found[:2]
     seen = D.verify(FakeDirector('{"thing": "dark spot", "discovery": 1}'), _A(), master, two, brief=PICKS)

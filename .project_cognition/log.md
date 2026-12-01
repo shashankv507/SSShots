@@ -206,3 +206,8 @@
 - User: changing the tour photo replaced the exported tour. Now each successful final render gets its own copy in <stream>/history, never pruned; GET/DELETE /api/{slug}/exports; unfinished renders (no report as new as the video) are never listed or archived. The tour card no longer shows another photo's video.
 - Seconds at each frame: minimum 0 (passes through); cuts keep 0.4 s to avoid flicker; 0 is saved (0 == False dropped it before).
 - Not done: one working montage and one working tour per trip remain; an export can't restore its frames or montage plan.
+
+<!-- 2026-12-01T22:37:00+05:30 [implementation] [faster-sizes] Director searches about 45-70% quicker at the same sizes -->
+- Measured: Photographer's picks, first search, after loading: DSC06490 274 -> 102 s, DSC06318 334 -> 92 s, DSC06110 249 -> 139 s (before partly measured with other work running). Overlooked DSC06490 166 s (DSC06110 was 279 s). Ask director DSC06500 29-39 s (33 s before sizes). Quick scan 0.05 s.
+- How: dropped the crop-ideas prompt (0-1 of 7 used); reuse the quick scan's scored windows, else fewer windows on a shrunken photo; name frames side by side in one look; reasons only in the first of three comparisons; no reasons in the subject search; scorer loaded once.
+- Cost: fewer windows to choose from (18 vs 110 medium), so some medium frames are weaker (cut palms on DSC06318); names are less checked. First searches after this update rerun (cache keys changed).

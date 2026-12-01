@@ -235,7 +235,7 @@ The panel on the right has three tabs:
     `LOOK FOR:`, `SKIP:`, `REWARD:`, `CHOOSE:`, `MY WORDS:` (only for you), `SEARCH:` (`parts` or `whole`) and `ORDER:`
     (`hide` or `best`). LOOK FOR and SKIP guide the search, REWARD the rating, GOAL and CHOOSE the selection. Changing
     GOAL or CHOOSE of a direction that searches in parts doesn't need a new search.
-  - **Make versions** with *ORDER: best* compares the finished frames of each size side by side three times, adds
+  - **Make versions** with *ORDER: best* compares the finished frames of each size side by side three times (reasons come from the first), adds
     an aesthetic scorer, and ranks them (#1, #2, …; the best of each size first): *Close to wide* and *Best first*. A **?** marks a place that wasn't steady. With *ORDER: hide*:
 
     1. searches the photo in 12 full-resolution parts for things people would overlook, then the whole photo for
@@ -248,7 +248,7 @@ The panel on the right has three tabs:
     Each version shows its frames; click one to see it on the photo, and *Why these* for the reasons. **How close**
     trades mystery against sharpness. **Use this** puts it in the video (Cut moves,
     an 8 s reveal); **Undo** goes back. Your own frames stay in every version unless you untick that. The first
-    search of a photo takes about 4 minutes (ORDER: best) to 8 minutes; it's cached for the same direction and model. Versions are kept in this browser.
+    search of a photo takes about 2 to 3 minutes; it's cached for the same direction and model. Versions are kept in this browser.
   - **The names can still be wrong.** Look at the thumbnails. Names from *Ask the AI director* come from one quick look at a
     shrunken photo and are wrong more often.
   - Its proposals are cached per photo and model. The photo's `tour:` entry records `director:`, so the command

@@ -850,7 +850,7 @@ export function createStudio(h) {
       q("#dir-sel").innerHTML = DIRS.map((x) => `<option ${x.name === d.name ? "selected" : ""}>${esc(x.name)}</option>`).join("");
       q("#dir-text").value = dirBody(d.text); q("#dir-search").value = whole ? "whole" : "parts"; q("#dir-order").value = best ? "best" : "hide";
       q("#dir-hint").textContent = `${whole ? "Composed frames from the whole photo" : "Overlooked details, searched in parts"} · ${best ? "ranked, best first" : "hardest to guess first"}`;
-      q("#treat-time").textContent = `Close, medium and wide frames · ${whole ? "about 4" : "about 8"} minutes the first time`;
+      q("#treat-time").textContent = `Close, medium and wide frames · ${whole ? "about 2" : "about 3"} minutes the first time`;
       const del = q("#dir-del"); del.hidden = !d.edited; del.textContent = d.built_in ? "Back to the original text" : "Delete this direction";
       renderStory();
     };

@@ -141,12 +141,11 @@ def _iou(a, b) -> float:
 
 
 # --- the three things the director does ----------------------------------------------------------------
-def propose(d: Director, a: Asset, master: Path, n: int, brief: str = "", aspect: float = 16 / 9, score=None) -> list[dict]:
+def propose(d: Director, a: Asset, master: Path, n: int, brief: str = "", aspect: float = 16 / 9, score=None,
+            scanned: list[dict] | None = None) -> list[dict]:
     each = max(1, n // 3)
-    larger = wider(d, a, master, aspect, score, {"medium": each, "wide": each})
-    blank = [f for f in larger if not f["name"]]
-    for f, name in zip(blank, name_boxes(d, a, master, [finished(f, a, aspect) for f in blank]) if blank else []):
-        f["name"] = name or f"{f['band']} view"
+    larger = [{k: f[k] for k in ("box", "name", "why", "compose", "band")} for f in name_scenes(
+        d, a, master, wider(a, master, aspect, score, {"medium": each, "wide": each}, scanned), aspect)]
     n = max(1, n - len(larger))
     if searches_whole(brief):
         return larger + compose(d, a, master, brief, n, aspect)
@@ -293,7 +292,7 @@ def search_key(text: str) -> dict[str, str]:
     """The parts that shape the search: changing the others doesn't need a new one."""
     key = {k: v for k, v in parse_brief(text).items() if k in ("ANY", "LOOK FOR", "SKIP", "REWARD")}
     if searches_whole(text):
-        key["SEARCH"] = "whole 4"
+        key["SEARCH"] = "whole 5"
         key["GOAL"] = parse_brief(text).get("GOAL", "")  # part of how a composed search is asked
     if best_first(text) and not searches_whole(text):
         key["ORDER"] = "best"  # these finds skip the guess test
@@ -313,10 +312,7 @@ def best_first(text: str) -> bool:
 # Frame sizes, as shares of the largest video-shaped view that fits the photo. Every search asks for each of them and
 # every version mixes them, close to wide, so the frames lead step by step into the reveal.
 BANDS: dict[str, tuple[float, float]] = {"close": (0.08, 0.25), "medium": (0.25, 0.5), "wide": (0.5, 0.85)}
-_ASK = {  # share asked for, what to see, window sizes tried
-    "medium": (35, "medium views: a subject together with its surroundings", (0.33, 0.45)),
-    "wide": (65, "wide views: whole scenes, where light, layers, lines and empty space work together", (0.6, 0.78)),
-}
+_WINDOWS = {"medium": (0.33, 0.45), "wide": (0.6, 0.78)}  # sizes tried for the larger frames
 
 
 def _fit(a: Asset, aspect: float) -> float:
@@ -334,7 +330,7 @@ def finished(it: dict, a: Asset, aspect: float) -> list[float]:
 
 
 def compose(d: Director, a: Asset, master: Path, brief: str, limit: int = 10, aspect: float = 16 / 9,
-            progress=lambda m: None) -> list[dict]:
+            progress=lambda m: None, reasons: bool = True) -> list[dict]:
     """Subjects that work as pictures on their own: from the whole photo, then (one look gives only 4 or 5) from
     overlapping halves of it, with some breathing room. Mostly close: the model draws boxes around things, whatever
     size it is asked for, so the larger frames come from `wider`."""
@@ -356,8 +352,8 @@ def compose(d: Director, a: Asset, master: Path, brief: str, limit: int = 10, as
             f"Find 5 to {max(5, limit)} frames that would each work as a photograph on its own. Look for: {b.get('LOOK FOR', REWARD)}. "
             f"Avoid: {b.get('SKIP', SKIP)}. Keep the whole subject inside, with space around it. Each frame is between one tenth "
             "and one half of the photo's width. Frames must differ and overlap little; 5 good ones are better than 10 mixed "
-            "ones. Answer only JSON, best first: [{\"bbox_2d\": [x1, y1, x2, y2], \"label\": \"2-5 words\", \"why\": "
-            "\"what holds the eye, max 12 words\"}]."), max_new=75 * max(5, limit)))
+            "ones. Answer only JSON, best first: [{\"bbox_2d\": [x1, y1, x2, y2], \"label\": \"2-5 words\""
+            + (", \"why\": \"what holds the eye, max 12 words\"}]." if reasons else "}].")), max_new=75 * max(5, limit)))
         for f in _boxes(ans, a):  # given as if the part were the whole photo: put them where the part is
             fx = [(x0 + v / a.width * (x1 - x0)) * k for v in (f["box"][0], f["box"][2])]
             fy = [(y0 + v / a.height * (y1 - y0)) * k for v in (f["box"][1], f["box"][3])]
@@ -397,50 +393,54 @@ def _worth(score, tiles: list[Image.Image]) -> list[float]:
     return total
 
 
-def wider(d: Director, a: Asset, master: Path, aspect: float, score=None, per: dict[str, int] | None = None,
+def wider(a: Asset, master: Path, aspect: float, score=None, per: dict[str, int] | None = None, scanned: list[dict] | None = None,
           progress=lambda m: None) -> list[dict]:
-    """Medium and wide frames, for every direction: the model's ideas for cropping the photo, filled up from windows of
-    those sizes all over the photo. The scorer picks, so each size is there whatever the model answers."""
+    """Medium and wide frames, for every direction: windows of those sizes all over the photo, picked by the scorer.
+    The quick scan has usually scored such windows already (`scanned`); otherwise they're scored here. (Asked for crops,
+    the model took 20 s and almost never gave one of the right size.)"""
     from .rois import shape_box
 
-    img = Image.open(master).convert("RGB")
-    k, fit = img.width / a.width, _fit(a, aspect)
+    with Image.open(master) as im:
+        k0 = im.width / a.width
+        im.draft("RGB", (1600, 1600))
+        img = im.convert("RGB")
+    img.thumbnail((1600, 1600))  # plenty for 224 px tiles, and far quicker to cut up than the full photo
+    k, fit = min(k0, img.width / a.width), _fit(a, aspect)
     out: list[dict] = []
-    for band, (pct, what, shares) in _ASK.items():
+    for band, shares in _WINDOWS.items():
         n = (per or {"medium": 4, "wide": 3})[band]
-        ans = parse_json(d.ask(_image(master), (
-            f"Suggest 4 different ways to crop this photo into {what}. Each crop is about {pct}% of the photo's width and height, in a "
-            "different part of the photo, and pleasing to look at by itself. Answer only JSON, best first: [{\"bbox_2d\": "
-            "[x1, y1, x2, y2], \"label\": \"2-5 words\", \"why\": \"what holds the eye, max 12 words\"}]."), 330))
-        cands = []
-        for f in _boxes(ans, a):  # only ideas that really are about this size; the others are boxes around things
-            size = max(f["box"][2] - f["box"][0], (f["box"][3] - f["box"][1]) * aspect) / fit
-            if 0.8 * BANDS[band][0] <= size <= 1.5 * BANDS[band][1]:
-                cands.append({**f, "compose": True, "band": band})
-        for share in shares:
-            bw, bh = share * fit, share * fit / aspect
-            nx, ny = (max(1, round((room) / (0.3 * size)) + 1) if room > 1 else 1
-                      for room, size in ((a.width - bw, bw), (a.height - bh, bh)))
-            for i in range(nx):
-                for j in range(ny):
-                    x = bw / 2 + (a.width - bw) * (i / (nx - 1) if nx > 1 else 0.5)
-                    y = bh / 2 + (a.height - bh) * (j / (ny - 1) if ny > 1 else 0.5)
-                    v = shape_box(x, y, bw, aspect, float(a.width), float(a.height))
-                    if v:
-                        cands.append({"box": [round(t, 1) for t in v], "name": "", "why": "", "compose": True, "band": band})
-        worth = _worth(score, [_tile(img, finished(c, a, aspect), k) for c in cands])
+        lo, hi = BANDS[band]
+        cands = [c for c in scanned or [] if str(c.get("source", "")).startswith("window")
+                 and lo < (c["box"][2] - c["box"][0]) / fit <= hi and band_of(c["box"][2] - c["box"][0], a, aspect) == band]
+        if len(cands) >= 2 * n:
+            boxes = [[round(float(t), 1) for t in c["box"]] for c in cands]
+            worth = _worth(lambda _: cands, boxes)
+        else:
+            boxes = []
+            for share in shares:
+                bw, bh = share * fit, share * fit / aspect
+                nx, ny = (max(1, round(room / (0.45 * size)) + 1) if room > 1 else 1
+                          for room, size in ((a.width - bw, bw), (a.height - bh, bh)))
+                for i in range(nx):
+                    for j in range(ny):
+                        x = bw / 2 + (a.width - bw) * (i / (nx - 1) if nx > 1 else 0.5)
+                        y = bh / 2 + (a.height - bh) * (j / (ny - 1) if ny > 1 else 0.5)
+                        if v := shape_box(x, y, bw, aspect, float(a.width), float(a.height)):
+                            boxes.append([round(t, 1) for t in v])
+            worth = _worth(score, [_tile(img, b, k) for b in boxes])
+        items = [{"box": b, "name": "", "why": "", "compose": True, "band": band} for b in boxes]
         got: list[dict] = []
-        for i in sorted(range(len(cands)), key=lambda i: (-(worth[i] + (0.5 if cands[i]["name"] else 0.0)), i)):
-            f = finished(cands[i], a, aspect)
+        for i in sorted(range(len(items)), key=lambda i: (-worth[i], i)):
+            f = finished(items[i], a, aspect)
             if len(got) < n and all(_iou(f, finished(o, a, aspect)) <= 0.4 for o in got):
-                got.append(cands[i])
+                got.append(items[i])
         out += got
-        progress(f"{band} frames: {len(got)} of {len(cands)} looked at ({sum(bool(g['name']) for g in got)} suggested by the model)")
+        progress(f"{band} frames: {len(got)} chosen from {len(items)}")
     return out
 
 
-def _compare(d: Director, tiles: list[Image.Image], brief: str) -> list[tuple[int, str]]:
-    """One side-by-side comparison of numbered pictures: [(index, what it does well)], best first (what it ranked)."""
+def _sheet(tiles: list[Image.Image]) -> Image.Image:
+    """The pictures side by side, each with a number."""
     cols = 2 if len(tiles) <= 4 else 3
     cw, ch = max(t.width for t in tiles) + 6, max(t.height for t in tiles) + 6
     sheet = Image.new("RGB", (cols * cw, -(-len(tiles) // cols) * ch))
@@ -454,11 +454,43 @@ def _compare(d: Director, tiles: list[Image.Image], brief: str) -> list[tuple[in
         sheet.paste(t, (x, y))
         draw.rectangle([x, y, x + 46, y + 36], fill=(220, 40, 40))
         draw.text((x + 6, y + 1), str(i + 1), fill=(255, 255, 255), font=font)
+    return sheet
+
+
+def name_scenes(d: Director, a: Asset, master: Path, items: list[dict], aspect: float) -> list[dict]:
+    """Composed frames with a name each, from one look at all of them side by side (one by one took 4-7 s per frame).
+    The model sees only what's inside each frame."""
+    if not items:
+        return []
+    img = Image.open(master).convert("RGB")
+    k = img.width / a.width
+    names: dict[int, str] = {}
+    for s in range(0, len(items), 9):
+        part = items[s:s + 9]
+        ans = parse_json(d.ask(_sheet([_tile(img, finished(it, a, aspect), k) for it in part]), (
+            f"Name what each of these {len(part)} numbered pictures shows, in 2-5 words. Say plainly what is clearly "
+            "visible in that picture; no guesses about events or places. Answer only JSON: "
+            "[{\"picture\": number, \"name\": \"...\"}]."), 24 * len(part) + 40))
+        for o in ans if isinstance(ans, list) else []:
+            try:
+                i = int(o["picture"]) - 1
+            except (KeyError, TypeError, ValueError):
+                continue
+            if 0 <= i < len(part):
+                names[s + i] = " ".join(str(o.get("name", "")).split())[:60]
+    return [_found(it, {"thing": names.get(i) or it.get("name") or f"{it.get('band')} view", "certainty": "likely", "kind": "scene"}, 4)
+            for i, it in enumerate(items)]
+
+
+def _compare(d: Director, tiles: list[Image.Image], brief: str, reasons: bool = True) -> list[tuple[int, str]]:
+    """One side-by-side comparison of numbered pictures: [(index, what it does well)], best first (what it ranked).
+    Without `reasons` only the order is asked for, which is several times quicker."""
     b = parse_brief(brief)
-    ans = parse_json(d.ask(sheet, (
+    ans = parse_json(d.ask(_sheet(tiles), (
         f"These {len(tiles)} numbered pictures are frames for a video. Compare them and rank all of them, best first. The best "
         f"has: {b.get('REWARD', REWARD)}.{' ' + b['CHOOSE'] + '.' if b.get('CHOOSE') else ''} No ties. Answer only JSON, best first: "
-        "[{\"picture\": number, \"strength\": \"what it does well, max 10 words\"}]."), 40 * len(tiles) + 40))
+        + ("[{\"picture\": number, \"strength\": \"what it does well, max 10 words\"}]." if reasons else "a list of the picture numbers, like [n, n, n].")),
+        40 * len(tiles) + 40 if reasons else 6 * len(tiles) + 20))
     out: list[tuple[int, str]] = []
     for o in ans if isinstance(ans, list) else []:
         try:
@@ -482,20 +514,17 @@ def rank_frames(d: Director, a: Asset, master: Path, items: list[dict], brief: s
     import random
 
     img = Image.open(master).convert("RGB")
-    k, cw = img.width / a.width, 500 if len(items) <= 4 else 336
+    k = img.width / a.width
     tiles = []
     for it in items:
-        f = finished(it, a, aspect)
-        t = img.crop(tuple(int(v * k) for v in f))
-        t.thumbnail((cw, cw))
-        tiles.append(t)
+        tiles.append(_tile(img, finished(it, a, aspect), k))
     places: dict[int, list[int]] = {i: [] for i in range(len(items))}
     why: dict[int, str] = {}
     rounds = rounds if len(items) > 1 else 1
     for n in range(rounds):
         perm = list(range(len(items)))
         random.Random(n).shuffle(perm)
-        got = _compare(d, [tiles[i] for i in perm], brief)
+        got = _compare(d, [tiles[i] for i in perm], brief, reasons=n == 0)
         for place, (i, text) in enumerate(got):
             places[perm[i]].append(place)
             if text:
@@ -789,16 +818,24 @@ def name_boxes(d: Director, a: Asset, master: Path, boxes: list) -> list[str]:
 
 def _scores(cache: AnalyzerCache):
     """The pipeline's aesthetic and interest scorer, on the CPU so the director stays loaded on the GPU."""
+    loaded: list = []  # once per action: loading takes a few seconds
+
     def score(tiles: list[Image.Image]) -> list[dict[str, float]]:
         from . import vision_models as vm
 
-        return vm.load_clip("cpu", cache.root).score(tiles)
+        if not loaded:
+            loaded.append(vm.load_clip("cpu", cache.root))
+        return loaded[0].score(tiles)
     return score
 
 
-def _aesthetics(cache: AnalyzerCache):
-    score = _scores(cache)
-    return lambda tiles: [x["aesthetic"] for x in score(tiles)]
+def _scanned(cache: AnalyzerCache, a: Asset, aspect: float) -> list[dict] | None:
+    """The quick scan's scored windows for this photo and video shape, if it has been scanned."""
+    from ..core.config import TourParams
+    from . import rois as roi_an
+
+    tp = TourParams()
+    return roi_an.cached_candidates(cache, a.id, aspect, use_florence=tp.use_florence, retention=tp.effective_retention)
 
 
 def run(key: str, action: str, a: Asset, master: Path, cache: AnalyzerCache, *, n: int = 6, query: str = "",
@@ -813,8 +850,9 @@ def run(key: str, action: str, a: Asset, master: Path, cache: AnalyzerCache, *, 
     with gpu_model(key, _loader(key), keep_warm=True) as (d, _):  # stays loaded for the next director action
         t1 = time.perf_counter()
         progress(f"{MODELS[key]['name']} ready after {t1 - t0:.0f} s; {action}…")
+        scores = _scores(cache)
         if action == "propose":
-            res = {"details": propose(d, a, master, n, brief, aspect, _scores(cache))}
+            res = {"details": propose(d, a, master, n, brief, aspect, scores, _scanned(cache, a, aspect))}
             cache.put(a.id, ANALYZER, VERSION, {"model": key}, res["details"])
         elif action == "find":
             res = {"found": find(d, a, master, query, progress), "query": query}
@@ -823,16 +861,21 @@ def run(key: str, action: str, a: Asset, master: Path, cache: AnalyzerCache, *, 
             seen = None if again else cache.get(a.id, EXPLORED, EXPLORED_VERSION, params)
             if seen is None:
                 if searches_whole(brief):
-                    found = compose(d, a, master, brief, aspect=aspect, progress=progress)
+                    found = compose(d, a, master, brief, aspect=aspect, progress=progress, reasons=False)
                 else:
                     found = explore(d, a, master, brief, progress)
-                seen = verify(d, a, master, found, progress, brief)
+                if searches_whole(brief):  # compositions are never dropped or moved: they only need names
+                    progress(f"naming {len(found)} frames")
+                    seen = name_scenes(d, a, master, found, aspect)
+                else:
+                    seen = verify(d, a, master, found, progress, brief)
                 cache.put(a.id, EXPLORED, EXPLORED_VERSION, params, seen)
-            # medium and wide frames, the same for every direction (only how they are rated follows it)
-            params = {"model": key, "wider": search_key(brief), "best": best_first(brief), "aspect": round(aspect, 3), "v": 2}
+            # medium and wide frames, the same for every direction
+            params = {"model": key, "wider": 4, "aspect": round(aspect, 3)}
             larger = None if again else cache.get(a.id, EXPLORED, EXPLORED_VERSION, params)
             if larger is None:
-                larger = verify(d, a, master, wider(d, a, master, aspect, _scores(cache), progress=progress), progress, brief)
+                larger = name_scenes(d, a, master, wider(a, master, aspect, scores, scanned=_scanned(cache, a, aspect), progress=progress), aspect)
+                progress(f"named {len(larger)} medium and wide frames")
                 cache.put(a.id, EXPLORED, EXPLORED_VERSION, params, larger)
             seen = seen + larger
             mine = verify(d, a, master, [{**f, "mine": True} for f in frames or []], progress, brief) if frames else []
@@ -840,7 +883,7 @@ def run(key: str, action: str, a: Asset, master: Path, cache: AnalyzerCache, *, 
                 m["name"] = f.get("name") or m["name"]
             # a wide frame around the user's close one isn't a repeat of it: compare finished frames
             pool = mine + [x for x in seen if not any(_iou(finished(x, a, aspect), m["box"]) > 0.4 for m in mine)]
-            res = {"versions": treatments(d, a, master, pool, brief, n, aspect, progress, _aesthetics(cache)), "details": pool}
+            res = {"versions": treatments(d, a, master, pool, brief, n, aspect, progress, lambda tiles: [x["aesthetic"] for x in scores(tiles)]), "details": pool}
             for v in res["versions"]:
                 for f in v["frames"]:
                     f["frame"] = finished(f, a, aspect)
