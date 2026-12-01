@@ -1,1 +1,1 @@
-{ "phase": "implementation", "command": "whole-photo", "note": "Whole photo in every video shape; awaiting user review", "timestamp": "2026-12-01T22:54:24+05:30" }
+{ "phase": "implementation", "command": "add-folder", "note": "New Add folder dialog; awaiting user review", "timestamp": "2026-12-01T23:30:29+05:30" }

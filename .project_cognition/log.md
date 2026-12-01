@@ -216,3 +216,6 @@
 - User: every shape cut some of the photo. Default tour.reveal_mode auto -> blurfill (no bars within 1% of the shape); TourSpec.reveal blur|colour|crop (Video tab: At the end, show). Padding never appears halfway through a move. Padded frames don't change a crop ending.
 - Editor: Whole photo fits inside the viewfinder (also on opening); Frame from view keeps all of the photo in it. Preview honours the padding colour.
 - 195 tests pass, 1 skipped; checked in the browser on a 2:3 photo in 9:16. Finished MP4 not exported for this.
+
+<!-- 2026-12-01T23:30:29+05:30 [implementation] [add-folder] New Add folder dialog -->
+- Windows' own folder window (own process, topmost), pasted paths, places incl. OneDrive, breadcrumbs, filter, recursive photo/clip counts with a time limit. 196 tests pass, 1 skipped; dialog checked in a browser with the Windows window simulated; the real window checked separately (opens ~3 s, on top, closes).

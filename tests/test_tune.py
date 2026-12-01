@@ -101,4 +101,38 @@ def test_music_list_and_folder_browser(tune_api, tmp_path):
     assert [d["name"] for d in r["dirs"]] == ["trip"]
     assert client.get("/api/fs", params={"path": str(tmp_path / "trip")}).json()["media_files"] == 1
     assert client.get("/api/fs", params={"path": str(tmp_path / "missing")}).status_code == 404
-    assert client.get("/api/fs").json()["dirs"]  # drives
+    assert client.get("/api/fs").json()["dirs"]  # places and drives
+    (tmp_path / "trip" / "day 2").mkdir()
+    (tmp_path / "trip" / "day 2" / "b.mp4").write_bytes(b"x")
+    r = client.get("/api/fs", params={"path": str(tmp_path)}).json()
+    assert r["dirs"][0] | {"path": ""} == {"name": "trip", "path": "", "photos": 1, "clips": 1, "more": False}  # with subfolders
+    assert (r["photos"], r["clips"], r["crumbs"][-1]["path"]) == (1, 1, str(tmp_path))
+    for typed in (f'"{tmp_path}"', f"  {tmp_path}  ", str(tmp_path / "trip" / "a.jpg")):  # pasted: quotes, spaces, a file
+        assert client.get("/api/fs", params={"path": typed}).json()["path"] in (str(tmp_path), str(tmp_path / "trip"))
+    assert client.get("/api/fs", params={"path": "trip"}).status_code == 404  # relative to nothing
+
+
+def test_windows_folder_window(tune_api, tmp_path, monkeypatch):
+    from ssshots.ui import folders
+
+    client, *_ = tune_api
+    trip = tmp_path / "Üñí trip"
+    trip.mkdir()
+    answer = "import sys; sys.stdout.buffer.write({!r}.encode('utf-8'))"
+    monkeypatch.setattr(folders, "_PICK", answer.format(str(trip).replace("\\", "/")))
+    assert client.post("/api/fs/pick", json={"start": str(tmp_path)}).json()["path"] == str(trip)
+    monkeypatch.setattr(folders, "_PICK", "pass")  # cancelled
+    assert client.post("/api/fs/pick", json={}).json()["path"] is None
+    monkeypatch.setattr(folders, "_PICK", "raise SystemExit('no screen')")
+    assert client.post("/api/fs/pick", json={}).status_code == 500
+    import threading
+    import time
+
+    monkeypatch.setattr(folders, "_PICK", "import time; time.sleep(60)")  # left open, then closed from the page
+    got = []
+    t = threading.Thread(target=lambda: got.append(folders.ask_windows()))
+    t.start()
+    time.sleep(1.0)
+    assert client.post("/api/fs/pick/close", json={}).status_code == 200
+    t.join(10)
+    assert got == [None]

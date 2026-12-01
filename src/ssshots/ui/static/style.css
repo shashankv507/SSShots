@@ -181,9 +181,26 @@ a.button { display: inline-block; border: 1px solid var(--line); border-radius: 
 .tune-live .stats { flex-wrap: wrap; gap: 14px; }
 .flips { list-style: none; margin: 0; padding: 0; font-size: 12.5px; display: grid; gap: 4px; }
 svg.chart.seek { cursor: pointer; }
-dialog.picker { width: min(620px, 92vw); max-height: 80vh; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); padding: 16px; }
+dialog.picker { width: min(820px, 94vw); max-height: 92vh; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); padding: 16px; }
 dialog.picker::backdrop { background: #0007; }
-dialog.picker .dirs { max-height: 50vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; }
+dialog.picker h1 { margin: 0 0 2px; }
+dialog.picker > .row, dialog.picker > form { margin-top: 10px; }
+#pick-path { flex: 1; min-width: 0; }
+.pick-body { display: grid; grid-template-columns: 150px 1fr; gap: 12px; margin-top: 12px; height: min(360px, 44vh); }
+.pick-places, .pick-main .dirs { list-style: none; margin: 0; padding: 4px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; }
+.pick-places button, .pick-main .dir { width: 100%; text-align: left; border: 0; background: none; padding: 7px 8px; border-radius: 5px; }
+.pick-places button:hover, .pick-main .dir:hover { background: var(--panel-2); }
+.pick-places button.on { background: var(--panel-2); box-shadow: inset 3px 0 0 var(--accent); }
+.pick-main { display: grid; grid-template-rows: auto auto 1fr; gap: 6px; min-height: 0; min-width: 0; }
+.pick-main .crumbs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 13px; min-height: 20px; }
+.pick-main .crumbs .link { padding: 0 2px; }
+.pick-main .dirs { grid-row: 3; min-height: 0; }
+.pick-main .dir { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.pick-main .dir .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-main .dir .muted { white-space: nowrap; font-size: 12px; }
+.pick-main .empty-note { padding: 8px; }
+.pick-sum { margin: 10px 0 0; } .pick-sum.warn { color: #d9a03a; }
+dialog.picker[aria-busy=true] .dirs { opacity: .5; }
 @media (max-width: 1200px) { .tune { grid-template-columns: 1fr; } .tabs { flex-direction: row; flex-wrap: wrap; position: static; } .tune-live { position: static; max-height: none; } }
 .stats { display: flex; gap: 22px; margin: 6px 0 10px; }
 .stat b { display: block; font-size: 20px; line-height: 1.15; font-variant-numeric: tabular-nums; }

@@ -64,26 +64,92 @@ $("#add-input").addEventListener("click", guard(async () => {
 }));
 
 async function pickFolder() {
-  // modal folder browser over /api/fs (folders only); resolves to a path or null
+  // resolves to a folder path, or null when cancelled
   return new Promise((resolve) => {
     const dlg = document.createElement("dialog");
-    dlg.className = "picker";
+    dlg.className = "picker"; dlg.setAttribute("aria-labelledby", "pick-title");
+    dlg.innerHTML = `<h1 id="pick-title">Add a folder of photos and clips</h1>
+      <p class="muted small-note">Subfolders are included. Your files are only read, never changed.</p>
+      <div class="row"><button id="pick-win">Browse with Windows…</button><span class="muted small-note" id="pick-wait" aria-live="polite"></span></div>
+      <form class="row nowrap" id="pick-go"><input type="text" id="pick-path" aria-label="Folder path" placeholder="or paste a folder path here" spellcheck="false" autocomplete="off">
+        <button>Go</button></form>
+      <div class="pick-body"><ul class="pick-places" aria-label="Places"></ul>
+        <div class="pick-main"><nav class="crumbs" aria-label="Where you are"></nav>
+          <input type="search" id="pick-filter" placeholder="Filter these folders" aria-label="Filter these folders">
+          <ul class="dirs" aria-label="Folders"></ul></div></div>
+      <p class="pick-sum" aria-live="polite"></p>
+      <div class="row pick-foot"><button class="primary" id="pick">Add this folder</button><button id="cancel">Cancel</button></div>`;
     document.body.appendChild(dlg);
-    const close = (v) => { dlg.close(); dlg.remove(); resolve(v); };
-    const show = guard(async (path) => {
-      const r = await api(`/api/fs?path=${encodeURIComponent(path)}`);
-      dlg.innerHTML = `<h1>Choose a folder</h1><p class="mono small-note">${esc(r.path || "This PC")}</p>
-        ${r.path ? `<p class="small-note">${r.media_files} photo/video file(s) directly in this folder</p>` : ""}
-        <ul class="list dirs">${r.parent !== null && r.path ? `<li data-p="${esc(r.parent)}">⬑ ..</li>` : ""}
-          ${r.dirs.map((d) => `<li data-p="${esc(d.path)}">📁 ${esc(d.name)}</li>`).join("") || `<li class="muted">no sub-folders</li>`}</ul>
-        <div class="row" style="margin-top:10px"><button class="primary" id="pick" ${r.path ? "" : "disabled"}>Use this folder</button>
-          <button id="cancel">Cancel</button></div>`;
-      dlg.querySelectorAll("li[data-p]").forEach((li) => li.addEventListener("click", () => show(li.dataset.p)));
-      dlg.querySelector("#pick").addEventListener("click", () => close(r.path));
-      dlg.querySelector("#cancel").addEventListener("click", () => close(null));
+    const q = (x) => dlg.querySelector(x), el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; e.textContent = text; return e; };
+    let cur = null, req = 0, waiting = false, done = false;
+    const close = (v) => {
+      if (done) return;
+      done = true; dlg.close(); dlg.remove();
+      if (waiting) api("/api/fs/pick/close", { method: "POST", body: {} }).catch(() => {});
+      if (v) localStorage.setItem("ssshots.lastFolder", v);
+      resolve(v);
+    };
+    const known = (p) => state.inputs.some((i) => i.input_dir.toLowerCase() === p.toLowerCase());
+    const n = (c, more, one, many) => `${c.toLocaleString()}${more ? "+" : ""} ${c === 1 && !more ? one : many}`;
+    const counted = (d) => (d.photos == null ? "" : [d.photos ? n(d.photos, d.more, "photo", "photos") : "", d.clips ? n(d.clips, d.more, "clip", "clips") : ""].filter(Boolean).join(" · ") || (d.more ? "" : "no photos"));
+    const rows = () => {
+      const f = q("#pick-filter").value.trim().toLowerCase(), list = cur.dirs.filter((d) => d.name.toLowerCase().includes(f));
+      q(".dirs").replaceChildren(...list.map((d) => {
+        const li = document.createElement("li"), b = el("button", "dir", "");
+        b.append(el("span", "nm", `📁 ${d.name}`), el("span", "muted", known(d.path) ? "already added" : counted(d)));
+        b.addEventListener("click", () => show(d.path)); li.append(b); return li;
+      }));
+      if (!list.length) q(".dirs").append(el("li", "muted empty-note", f ? "No folder here has that name." : "No subfolders here."));
+    };
+    const show = async (path, quiet = false) => {
+      const mine = ++req;
+      dlg.setAttribute("aria-busy", "true");
+      try {
+        const r = await api(`/api/fs?path=${encodeURIComponent(path)}`);
+        if (mine !== req || done) return true;
+        cur = r; q("#pick-path").value = r.path; q("#pick-filter").value = ""; q("#pick-filter").hidden = r.dirs.length < 8;
+        q(".pick-places").replaceChildren(...(r.places || r.dirs).map((pl) => {
+          const li = document.createElement("li"), b = el("button", pl.path === r.path ? "on" : "", pl.name); b.title = pl.path;
+          b.addEventListener("click", () => show(pl.path)); li.append(b); return li;
+        }));
+        q(".crumbs").replaceChildren(...(r.crumbs || []).flatMap((c, i) => {
+          const b = el("button", "link", c.name); b.addEventListener("click", () => show(c.path)); return i ? [el("span", "muted", "›"), b] : [b];
+        }));
+        rows(); q(".dirs").scrollTop = 0;
+        const total = (r.photos || 0) + (r.clips || 0), sum = q(".pick-sum");
+        sum.className = "pick-sum" + (r.path && (!total || r.more) ? " warn" : "");
+        sum.textContent = !r.path ? "Pick a place to start." : known(r.path) ? "This folder is already added: adding it opens it."
+          : !total ? (r.more ? "Still no photos or clips found here: this looks like a very large folder. Pick one inside it." : "No photos or clips here or in its subfolders.")
+            : r.more ? `${counted(r)} found so far, in a very large folder: checking it all could take long. A folder inside it may be better.`
+              : `${counted(r)}, including subfolders.`;
+        q("#pick").disabled = !r.path || (!total && !r.more && !known(r.path));
+        return true;
+      } catch (e) { if (!quiet && mine === req) toast(e.message, true); return false; } finally { if (mine === req) dlg.removeAttribute("aria-busy"); }
+    };
+    q("#pick-go").addEventListener("submit", (e) => { e.preventDefault(); const v = q("#pick-path").value.trim(); if (v) show(v); });
+    q("#pick-filter").addEventListener("input", rows);
+    q("#pick-win").addEventListener("click", async () => {
+      waiting = true; q("#pick-win").disabled = true; q("#pick-wait").textContent = "Choose in the Windows folder window on this computer…";
+      try {
+        const r = await api("/api/fs/pick", { method: "POST", body: { start: cur?.path || "" } });
+        waiting = false;
+        if (!done && r.path) await show(r.path);
+      } catch (e) { if (!done) toast(e.message, true); } finally {
+        waiting = false; q("#pick-win").disabled = false; q("#pick-wait").textContent = "";
+      }
     });
-    dlg.addEventListener("cancel", () => close(null));
-    dlg.showModal(); show("");
+    q("#pick").addEventListener("click", () => close(cur.path));
+    q("#cancel").addEventListener("click", () => close(null));
+    dlg.addEventListener("cancel", (e) => { e.preventDefault(); close(null); });
+    dlg.showModal();
+    // start next to the last folder added, else in Pictures
+    (async () => {
+      const last = localStorage.getItem("ssshots.lastFolder");
+      if (last && await show(last.replace(/[\\/][^\\/]+[\\/]?$/, "") + "\\", true)) return;
+      const r = await api("/api/fs").catch(() => null);
+      const first = r?.dirs.find((d) => /Pictures$/.test(d.name)) || r?.dirs[0];
+      if (!first || !(await show(first.path, true))) show("");
+    })();
   });
 }
 

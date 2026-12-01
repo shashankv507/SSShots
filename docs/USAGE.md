@@ -139,7 +139,9 @@ Every setting, grouped as **Quality filter, Detail Tour, Smart Montage, Montage 
   **Plan montage** plan with the settings shown.
 
 Other conveniences:
-- **＋ Add folder** opens a folder browser.
+- **＋ Add folder:** **Browse with Windows…** opens the usual Windows folder window (on the computer running SSShots), or
+  paste a path, or use the shortcuts (Pictures, Videos, Desktop, drives, …). Folders show how many photos and clips are in
+  them, subfolders included, since all of those are added.
 - **Activity log** has a music dropdown (tracks in `music/`).
 - **Library** sorts by capture time, which follows the trip.
 - Clicking a chart in the inspector jumps the video preview to that moment.

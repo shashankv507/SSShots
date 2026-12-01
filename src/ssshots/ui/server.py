@@ -27,7 +27,7 @@ from ..core.runs import list_runs
 from ..core.schema import MediaIndex, MediaKind
 from ..core.workspace import Workspace
 from ..ingest import proxies
-from . import edits, studio, tune
+from . import edits, folders, studio, tune
 from .jobs import JobManager
 
 STATIC = Path(__file__).parent / "static"
@@ -561,24 +561,26 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None) -> FastAPI:
     @app.get("/api/fs")
     def fs(path: str = "") -> dict:
         """Folder browser for picking input folders (this machine only; folders, not file contents)."""
-        import string
-
-        if not path:
-            drives = [f"{c}:\\" for c in string.ascii_uppercase if Path(f"{c}:\\").exists()]
-            return {"path": "", "parent": None, "dirs": [{"name": d, "path": d} for d in drives]}
-        p = Path(path)
-        if not p.is_dir():
-            raise HTTPException(404, "not a folder")
         try:
-            dirs = sorted((c for c in p.iterdir() if c.is_dir() and not c.name.startswith((".", "$"))),
-                          key=lambda c: c.name.lower())
+            return folders.listing(path)
+        except FileNotFoundError as e:
+            raise HTTPException(404, "There's no such folder") from e
         except PermissionError as e:
-            raise HTTPException(403, "no access to that folder") from e
-        media = sum(1 for c in p.iterdir() if c.is_file() and c.suffix.lower() in
-                    {".jpg", ".jpeg", ".png", ".heic", ".heif", ".mp4", ".mov", ".mkv"})
-        parent = str(p.parent) if p.parent != p else ""
-        return {"path": str(p), "parent": parent, "media_files": media,
-                "dirs": [{"name": c.name, "path": str(c)} for c in dirs[:500]]}
+            raise HTTPException(403, "Windows doesn't allow access to that folder") from e
+        except OSError as e:
+            raise HTTPException(404, "That folder can't be opened") from e
+
+    @app.post("/api/fs/pick")
+    def fs_pick(body: dict = Body(...)) -> dict:
+        try:
+            return {"path": folders.ask_windows(str(body.get("start") or ""))}
+        except RuntimeError as e:
+            raise HTTPException(500, str(e)) from e
+
+    @app.post("/api/fs/pick/close")
+    def fs_pick_close(body: dict = Body(...)) -> dict:
+        folders.close_window()
+        return {}
 
     # --- Tour Studio (UI-2) --------------------------------------------------------------------------------
     def _photo(slug: str, asset_id: str):
