@@ -70,7 +70,7 @@ def test_versions_hide_the_picture_longest_and_keep_the_users_frames(tmp_path):
              _d("telephone pole", 0.5, 2500), _d("telephone poles", 0.5, 3300), _d("my frame", 0.5, 3700, mine=True, mine_index=0)]
     fake = FakeDirector('[{"detail": 2, "why": "unexpected"}, {"detail": 99, "why": "no such"}, {"detail": 3, "why": "a life"}]')
     vs = D.treatments(fake, _A(), master, items, "hide the whole", 4)
-    assert [v["title"] for v in vs][:2] == ["From your brief", "Hardest to guess"]
+    assert [v["title"] for v in vs][:2] == ["Fits your direction", "Hardest to guess"]
     for v in vs:
         names = [f["name"] for f in v["frames"]]
         assert "my frame" in names and len([n for n in names if "pole" in n]) <= 1 and len(names) <= 4
@@ -78,7 +78,7 @@ def test_versions_hide_the_picture_longest_and_keep_the_users_frames(tmp_path):
     assert hardest[0] == "motorcycle on dirt"  # the least telling first
     assert "hide the whole" in fake.prompts[0]
     no_brief = D.treatments(fake, _A(), master, items, "", 4)
-    assert all(v["title"] != "From your brief" for v in no_brief)
+    assert all(v["title"] != "Fits your direction" for v in no_brief)
 
 
 BRIEF = """Extra for this photo.
@@ -222,25 +222,98 @@ def test_model_list_and_other_formats_in_the_editor(dapi):
         assert abs(w / h - ratio) < 0.02
 
 
-def test_the_brief_is_saved_and_cut_moves_never_travel(dapi):
+def test_directions_are_named_editable_files(dapi):
     client, ws, a, slug = dapi
-    b = client.get(f"/api/{slug}/brief").json()
-    r = client.put(f"/api/{slug}/brief", json={"brief": "Show what goes unnoticed: first pieces, then all.", "mtime": b["mtime"]})
-    assert r.status_code == 200 and client.get(f"/api/{slug}/brief").json()["brief"].startswith("Show what")
-    assert client.put(f"/api/{slug}/brief", json={"brief": "x", "mtime": "1"}).status_code == 409
+    folder = ws.project_dir / "config" / "directions"
+    old = ws.project_dir / "config" / "my_brief.txt"
+    assert not folder.exists() and not old.exists()  # a temporary project: the test never touches the real ones
+    names = lambda: {x["name"]: x for x in client.get("/api/directions").json()}  # noqa: E731
+    assert list(names()) == ["Overlooked details", "Photographer's picks"] and not folder.exists()
 
-    # for every trip: used wherever a trip has no brief of its own
-    default_file = ws.project_dir / "config" / "my_brief.txt"
-    assert not default_file.exists()  # a temporary project: the test never touches the real one
-    m = client.get(f"/api/{slug}/brief").json()["mtime"]
-    assert client.put(f"/api/{slug}/brief", json={"brief": "For all trips.", "trip_only": False, "mtime": m}).status_code == 200
-    b = client.get(f"/api/{slug}/brief").json()
-    assert b["brief"] == b["default"] == "For all trips." and not b["trip_only"]
-    client.put(f"/api/{slug}/brief", json={"brief": "Just this one.", "trip_only": True, "mtime": b["mtime"]})
-    b = client.get(f"/api/{slug}/brief").json()
-    assert (b["brief"], b["default"], b["trip_only"]) == ("Just this one.", "For all trips.", True)
-    default_file.unlink()
+    old.parent.mkdir(exist_ok=True)
+    old.write_text("GOAL: mine\nMY WORDS: essay\n", encoding="utf-8")  # the single brief from before directions
+    assert names()["Overlooked details"]["text"] == "GOAL: mine\nMY WORDS: essay" and old.exists()
+    assert D.search_key(names()["Overlooked details"]["text"]) == D.search_key("GOAL: mine\nSEARCH: parts\nORDER: hide")
 
+    assert client.put("/api/directions/Street life", json={"text": "GOAL: people\nORDER: best"}).status_code == 200
+    assert names()["Street life"]["edited"] and not names()["Street life"]["built_in"]
+    client.put("/api/directions/Photographer's picks", json={"text": "GOAL: changed"})
+    assert names()["Photographer's picks"]["text"] == "GOAL: changed"
+    client.delete("/api/directions/Photographer's picks")
+    assert "SEARCH: whole" in names()["Photographer's picks"]["text"]  # back to the original
+    client.delete("/api/directions/Street life")
+    assert "Street life" not in names()
+    for bad in ("..%5Cx", ".hidden", "a" * 60):
+        assert client.put(f"/api/directions/{bad}", json={"text": "x"}).status_code in (400, 404)
+    assert client.put("/api/directions/Empty", json={"text": "  "}).status_code == 400
+    for f in [*folder.glob("*"), old]:
+        f.unlink()
+    folder.rmdir()
+
+
+PICKS = "GOAL: Strong pictures\nLOOK FOR: light\nSKIP: clutter\nREWARD: balance\nCHOOSE: Different moods\nSEARCH: whole\nORDER: best"
+
+
+def test_picks_are_composed_from_the_whole_photo_and_ranked_side_by_side(tmp_path):
+    from PIL import Image
+
+    master = tmp_path / "m.jpg"
+    Image.new("RGB", (800, 600)).save(master)
+    d = FakeDirector('[{"bbox_2d": [100, 100, 400, 400], "label": "a", "why": "light"}, {"bbox_2d": [110, 110, 410, 410], "label": "again"},'
+                     ' {"bbox_2d": [600, 600, 900, 900], "label": "b"}, {"bbox_2d": [0, 0, 990, 990], "label": "all of it"},'
+                     ' {"bbox_2d": [500, 500, 510, 510], "label": "speck"}]')
+    found = D.compose(d, _A(), master, PICKS)
+    assert [f["name"] for f in found][:2] == ["a", "b"] and all(f["compose"] for f in found) and 2 < len(found) <= 10
+    assert found[0]["box"] == pytest.approx([400 - 72, 300 - 54, 1600 + 72, 1200 + 54], abs=1)  # with breathing room
+    assert len(d.prompts) == 3 and all(x in d.prompts[0] for x in ("experienced photographer", "Strong pictures", "light", "clutter"))
+    assert not any("overlook most" in p for p in d.prompts)
+    rest = [f["box"] for f in found[2:]]
+    assert all(0 <= b[0] < b[2] <= 4000 and 0 <= b[1] < b[3] <= 3000 for b in rest) and any(b[0] > 1600 for b in rest)
+    d = FakeDirector("[]")
+    assert D.propose(d, _A(), master, 6, PICKS) == [] and "5 to 6 frames" in d.prompts[0]
+
+    two = found[:2]
+    seen = D.verify(FakeDirector('{"thing": "dark spot", "discovery": 1}'), _A(), master, two, brief=PICKS)
+    assert [f["box"] for f in seen] == [f["box"] for f in two]  # compositions are named, not dropped or re-pointed
+
+    class Judge(FakeDirector):  # always prefers the reddest picture, wherever it is on the sheet
+        def ask(self, img, prompt, max_new=400):
+            self.prompts.append(prompt)
+            cw, ch = img.width // 2, img.height // 2
+            red = [img.getpixel(((i % 2) * cw + 120, (i // 2) * ch + 60))[0] for i in range(3)]
+            best = sorted(range(3), key=lambda i: -red[i])
+            return "[" + ", ".join('{"picture": %d, "strength": "s%d"}' % (i + 1, red[i]) for i in best) + "]"
+    im = Image.new("RGB", (800, 600))
+    boxes = {"dark": [0, 0, 1600, 900], "red": [2000, 0, 3600, 900], "mid": [0, 2000, 1600, 2900]}
+    for name, c in (("dark", (10, 0, 0)), ("red", (250, 0, 0)), ("mid", (120, 0, 0))):
+        im.paste(c, tuple(int(v / 5) for v in boxes[name]))
+    im.save(master, quality=95)
+    frames = [{**seen[0], "box": b, "name": n} for n, b in boxes.items()]
+    d = Judge("")
+    best, last = D.treatments(d, _A(), master, frames, PICKS, 3)
+    assert [f["name"] for f in best["frames"]] == ["red", "mid", "dark"] and [f["rank"] for f in best["frames"]] == [1, 2, 3]
+    assert last["frames"] == best["frames"][::-1] and all(f["spread"] == 0 for f in best["frames"]) and len(d.prompts) == 3
+    assert "balance" in d.prompts[0] and "Different moods" in d.prompts[0]
+    tall = [{**frames[0], "box": b, "name": n} for b, n in (([1000, 500, 1300, 2000], "palm"), ([1500, 500, 1800, 2000], "next palm"))]
+    (one, _) = D.treatments(FakeDirector("[]"), _A(), master, tall, PICKS, 5)
+    assert [f["name"] for f in one["frames"]] == ["palm"]  # separate boxes, but the same view once video-shaped
+    # the aesthetic scorer counts for half; a frame the two disagree about is marked
+    pulled = D.rank_frames(Judge(""), _A(), master, frames, PICKS, 16 / 9, score=lambda tiles: [9.0, 1.0, 5.0])
+    assert {f["name"]: f["rank"] for f in pulled} == {"red": 1, "mid": 2, "dark": 3}  # 0+2, 1+1, 2+0: a tie, the comparison decides
+    assert not any(f["unsure"] for f in pulled)
+    five = [{**frames[0], "name": str(i)} for i in range(5)]
+    odd = D.rank_frames(FakeDirector("[]"), _A(), master, five, PICKS, 16 / 9, score=lambda tiles: [0, 1, 2, 3, 4])
+    assert [f["unsure"] for f in sorted(odd, key=lambda f: f["name"])] == [True, False, False, False, True]
+    alone = D.rank_frames(Judge(""), _A(), master, frames, PICKS, 16 / 9, score=lambda tiles: 1 / 0)
+    assert [f["name"] for f in alone] == ["red", "mid", "dark"]  # no scorer: the comparisons alone
+    short = D.rank_frames(FakeDirector('[{"picture": 1}]'), _A(), master, frames, PICKS, 16 / 9)
+    assert sorted(f["name"] for f in short) == ["dark", "mid", "red"]  # whatever it leaves out is kept
+    f = D.frame_for([0, 0, 1600, 1200], _A(), 16 / 9, tight=True)
+    assert f[2] - f[0] == pytest.approx(1200 * 16 / 9, abs=2)  # the composition itself, in the video's shape
+
+
+def test_cut_moves_never_travel(dapi):
+    client, ws, a, slug = dapi
     frames = [{"box": [100, 100, 1300, 775]}, {"box": [2600, 2200, 3800, 2875]}]
     spec = {"mode": "manual", "frames": frames, "moves": "cut", "reveal_s": 8}
     p = client.post(f"/api/{slug}/tour/{a.id}/path", json={"aspect": "16:9", "spec": spec}).json()

@@ -8,6 +8,7 @@ between (a hand edit, another tab), the write is refused with `Conflict` instead
 from __future__ import annotations
 
 import io
+import re
 from pathlib import Path
 
 from ruamel.yaml import YAML
@@ -136,28 +137,59 @@ def set_tour_spec(path: Path, asset_id: str, spec: dict | None, expected_mtime: 
     return _dump(path, data)
 
 
-def default_brief(project_dir: Path) -> str:
-    """The user's brief for every trip (config/my_brief.txt: local, not in git)."""
-    p = project_dir / "config" / "my_brief.txt"
-    return p.read_text(encoding="utf-8-sig").strip() if p.exists() else ""
+# --- directions: named briefs for the AI director, as text files the user owns (config/directions, not in git) ---
+BUILT_IN = {
+    "Overlooked details": """GOAL: Show small, overlooked pieces of this photo before revealing the whole of it
+LOOK FOR: an object, a living thing, a trace of people, an abstract pattern, something out of place
+SKIP: plain vegetation, ground, sky, water, bare poles and wires, and anything blurry
+REWARD: people, a story, something surprising or beautiful
+CHOOSE: Pick details that differ from each other
+SEARCH: parts
+ORDER: hide""",
+    "Photographer's picks": """GOAL: Show the strongest photographs hidden inside this photo, each able to stand alone as a picture that holds the eye
+LOOK FOR: a clear subject set apart from its surroundings; light or shadow that shapes the scene; leading lines or a natural frame; repetition, symmetry or texture; strong or contrasting colour; a person or animal in a telling moment; layers that give depth
+SKIP: clutter with no clear subject; subjects cut off at the edge; flat or hazy areas; blur; plain sky, ground or vegetation
+REWARD: one clear subject, pleasing light and a balanced composition that makes you keep looking
+CHOOSE: Prefer frames a photographer would print, and frames that differ in subject, mood and scale
+SEARCH: whole
+ORDER: best""",
+}
+DIRECTION_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 '&()_-]{0,49}")
 
 
-def set_default_brief(project_dir: Path, text: str) -> None:
-    p = project_dir / "config" / "my_brief.txt"
-    p.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write_text(p, text.strip() + "\n")
+def _directions_dir(project_dir: Path) -> Path:
+    return project_dir / "config" / "directions"
 
 
-def set_brief(path: Path, text: str, expected_mtime: str | int | None) -> str:
-    """Write (or with empty text, remove) the trip's brief for the AI director."""
-    _check(path, expected_mtime)
-    data = _load(path, OVERRIDES_HEADER)
-    if text.strip():
-        data["brief"] = text.strip()
-    else:
-        data.pop("brief", None)
-    Overrides.model_validate(_plain(data))
-    return _dump(path, data)
+def list_directions(project_dir: Path) -> list[dict]:
+    """Built-in directions and the user's own (a file with a built-in's name replaces it)."""
+    d = _directions_dir(project_dir)
+    old = project_dir / "config" / "my_brief.txt"
+    if old.exists() and not d.exists():  # the single brief from before directions: kept, under a name
+        d.mkdir(parents=True)
+        atomic_write_text(d / "Overlooked details.txt", old.read_text(encoding="utf-8-sig"))
+    texts = dict(BUILT_IN)
+    own = {p.stem: p.read_text(encoding="utf-8-sig").strip() for p in sorted(d.glob("*.txt"))} if d.exists() else {}
+    texts.update(own)
+    return [{"name": n, "text": t, "built_in": n in BUILT_IN, "edited": n in own} for n, t in texts.items()]
+
+
+def save_direction(project_dir: Path, name: str, text: str) -> None:
+    if not DIRECTION_NAME.fullmatch(name) or name != name.strip():
+        raise ValueError("a name has up to 50 letters, digits, spaces and - _ & ' ( )")
+    if not text.strip() or len(text) > 6000:
+        raise ValueError("a direction has 1 to 6000 characters")
+    d = _directions_dir(project_dir)
+    list_directions(project_dir)  # carry the old single brief over first
+    d.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(d / f"{name}.txt", text.strip() + "\n")
+
+
+def delete_direction(project_dir: Path, name: str) -> None:
+    """Remove the user's file (a built-in goes back to its original text)."""
+    if not DIRECTION_NAME.fullmatch(name):
+        raise ValueError("no such direction")
+    (_directions_dir(project_dir) / f"{name}.txt").unlink(missing_ok=True)
 
 
 def set_order(path: Path, order: list[str], expected_mtime: str | int | None) -> str:

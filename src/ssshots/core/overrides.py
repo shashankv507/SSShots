@@ -103,7 +103,7 @@ class TourSpec(BaseModel):
     director: str | None = None  # AI director model whose proposals for this photo join the suggestions
     story: str = ""  # the director's story for the current frame order (shown so you can judge it)
     story_model: str | None = None
-    brief: str = ""  # what this photo's video should do, on top of the trip's brief
+    brief: str = ""  # what this photo's video should do, on top of the chosen direction
 
     @field_validator("dismissed", mode="before")
     @classmethod
@@ -126,7 +126,6 @@ class Overrides(BaseModel):
     roi: dict[str, list[Box]] = {}  # legacy: read as manual tour frames
     duration: dict[str, float] = {}
     order: list[str] = []
-    brief: str = ""  # the user's idea for the trip's detail tours; guides the AI director
     tour: dict[str, TourSpec] = {}
 
     @field_validator("tour")

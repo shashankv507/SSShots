@@ -147,7 +147,7 @@ selecting several photos in the Library (**Make a detail tour…**, or **Change 
 
 
 The panel on the right has three tabs:
-- **Choose** (what should the video show?): *From my brief*, *Find something* and *Suggest frames*, one open at a
+- **Choose** (what should the video show?): *Make versions*, *Find something* and *Suggest frames*, one open at a
   time. The AI model is at the bottom.
 - **Frame:** the selected frame, and the shape of new frames. Selecting or drawing a frame opens it.
 - **Video** (how does it move?): what the camera sees, pace, reveal, order and the tour's photos. Playing opens it.
@@ -217,24 +217,27 @@ The panel on the right has three tabs:
     30 s). They go to the suggestions; hover a card to read its reason.
   - **Find…:** type what you want ("the boat", "people on the bridge"); it's added as a frame, named by what you
     typed. Small things need a search of the full-resolution parts (15–30 s once loaded). It looks again up close and says so when the match looks like something else.
-  - **Make versions from my brief:** write what the video should do (*Your brief*: used for every trip and kept in
-    `config/my_brief.txt`, outside Git; tick *Only for this trip* to save it as that trip's `brief:` in `overrides.yaml`;
-    *Options* has an optional extra per photo).
-    The brief works best in short parts, each starting a line: `GOAL:`, `LOOK FOR:`, `SKIP:`, `REWARD:`, `CHOOSE:` and
-    `MY WORDS:`. LOOK FOR and SKIP guide the search, REWARD the rating of each find, GOAL and CHOOSE the selection;
-    MY WORDS is only for you. Changing GOAL or CHOOSE doesn't need a new search. Plain text works too.
+  - **Direction** (top of *Choose*): what the director looks for. It drives *Make versions* and *Ask the AI director*,
+    and is remembered per trip. Two come built in: *Overlooked details* (small things, searched in parts at full
+    resolution, hardest to guess first) and *Photographer's picks* (composed frames from the whole photo, ranked).
+    **New…** copies the current one under a new name; **Edit this direction** changes its text, how it searches and how
+    it orders. They are text files in `config/directions`, outside Git, with one part per line start: `GOAL:`,
+    `LOOK FOR:`, `SKIP:`, `REWARD:`, `CHOOSE:`, `MY WORDS:` (only for you), `SEARCH:` (`parts` or `whole`) and `ORDER:`
+    (`hide` or `best`). LOOK FOR and SKIP guide the search, REWARD the rating, GOAL and CHOOSE the selection. Changing
+    GOAL or CHOOSE of a direction that searches in parts doesn't need a new search.
+  - **Make versions** with *ORDER: best* compares the finished frames side by side three times, adds an aesthetic
+    scorer, and ranks them (#1, #2, …): *Best first* and *Best last*. A **?** marks a place that wasn't steady. With *ORDER: hide*:
 
-    It then:
     1. searches the photo in 12 full-resolution parts for things people would overlook;
     2. looks at each one again up close, without being told its first name, and drops smudges and dull things;
     3. tests what each gives away: shown only that piece, what does it think the whole photo is?
-    4. makes up to three versions: *From your brief*, *Hardest to guess*, *What the others left out*. The least
+    4. makes up to three versions: *Fits your direction*, *Hardest to guess*, *What the others left out*. The least
        telling details come first and the whole photo last.
 
     Each version shows its frames; click one to see it on the photo, and *Why these* for the reasons. **How close**
     trades mystery against sharpness. **Use this** puts it in the video (Cut moves,
     an 8 s reveal); **Undo** goes back. Your own frames stay in every version unless you untick that. The first
-    search of a photo takes about 6 minutes; it's cached for the same brief and model. Versions are kept in this browser.
+    search of a photo takes about 6 minutes; it's cached for the same direction and model. Versions are kept in this browser.
   - **The names can still be wrong.** Look at the thumbnails. Names from *Ask the AI director* come from one quick look at a
     shrunken photo and are wrong more often.
   - Its proposals are cached per photo and model. The photo's `tour:` entry records `director:`, so the command
@@ -313,7 +316,6 @@ Create `out/<folder>-<hash>/overrides.yaml`. It's read by `analyze` (bans) and `
 ban: ["*IMG_0042*", "3fa9c1"]        # path globs or content-id prefixes (>= 6 hex characters): never use
 pin: ["3fa9c1@12.5-16.0", "b77e02"]   # montage: always include (a clip range, or a whole file/photo)
 order: ["b77e02", "3fa9c1"]            # montage: these files swap into each other's places in this sequence (Timeline drag)
-brief: "..."                          # your idea for the detail tours; guides the AI director
 tour:                                 # Detail Tour choices per photo (the UI writes these for you)
   "4c3027cef26f":
     mode: assist                      # auto | assist (default: suggestions play) | manual (only frames you kept)
@@ -325,7 +327,7 @@ tour:                                 # Detail Tour choices per photo (the UI wr
     arrive: hold                      # at each frame: push (default) | hold | pull
     moves: glide                      # between frames: swoop (default) | glide | cut
     reveal_s: 8                       # seconds of the final zoom-out (default: tour.reveal_s)
-    brief: "..."                      # this photo's addition to the trip's brief
+    brief: "..."                      # this photo's addition to the chosen direction
     surround: blur                    # around frames of another shape: photo (default) | blur | colour
     surround_colour: "#203040"        # the fill for surround: colour
     director: qwen3-vl-4b             # the AI director whose proposals for this photo join the suggestions

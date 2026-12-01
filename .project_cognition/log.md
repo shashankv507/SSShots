@@ -184,3 +184,9 @@
 - Also fixed: sharpness checks were matched by position (wrong frame after add/remove), slower replies could overwrite newer ones, version "mine" frames were matched by stale index.
 - Migration on opening an old tour: own frames identical (6 tours, 37 frames checked with saves intercepted), AI frames to the tray, mode manual. CLI automatic tours unchanged.
 - 177 tests; browser flow at 1431x735 with saves and AI jobs intercepted.
+
+<!-- 2026-12-01T19:38:29+05:30 [implementation] [directions] AI director directions: named, editable prompts in one dropdown; Photographer's picks -->
+- Directions (config/directions, gitignored; two built in) drive Make versions and Ask the AI director. SEARCH parts|whole and ORDER hide|best make the hard-coded rules part of the prompt. The user's brief was carried over byte for byte as Overlooked details; per-trip brief storage removed (unused).
+- Picks: compose from whole photo + two overlapping halves, breathing room, repeats judged on the finished video-shaped frames, ranked by three shuffled side-by-side comparisons averaged with the CLIP aesthetic scorer (CPU).
+- Real runs (4 photos): 5-10 frames each, all named correctly by eye; ~40-60 s think once searched. Ranking by the VLM alone is unstable (a frame moved up to 9 of 10 places between comparisons); blending fixed the orders that looked wrong, unsteady places are marked "?". Reasons sometimes criticise or describe another frame. The doubtful: n=4 photos, judged by one pair of eyes.
+- User's app was closed with permission (no jobs running). 179 tests; interface check with model simulated.
