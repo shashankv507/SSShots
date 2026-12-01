@@ -168,22 +168,34 @@ def suggest(ws: Workspace, a: Asset, spec: TourSpec, aspect: str | None) -> dict
 
 
 def more(ws: Workspace, a: Asset, aspect: str | None, have: list, removed: list, n: int) -> dict:
-    """The next `n` best frames of the quick scan that the user doesn't have yet and hasn't removed. The scan's order is
-    fixed (well-spaced frames first, then closer ones), so asking again continues the list and never reshuffles it."""
-    def known(box) -> bool:
-        return any(roi_an.iou(box, h) >= 0.45 or dt._overlap_small(box, h) >= 0.8 for h in have) \
-            or any(roi_an.iou(box, r) >= 0.5 for r in removed)
+    """The next `n` best frames of the quick scan that the user doesn't have yet and hasn't removed, close, medium and
+    wide taking turns. The scan's order is fixed, so asking again continues the list and never reshuffles it."""
+    from ..analyzers.director import BANDS, band_of
 
-    found, ready = [], False
-    for close in (False, True):
-        _, t, ready = _tour(ws, a, TourSpec(mode="auto", ai_frames=10_000, ai_close=close), aspect)
-        for c in t.details:
-            if not known(c["box"]) and not any(roi_an.iou(c["box"], f["box"]) >= 0.45 for f in found):
-                found.append(_public(c))
+    style = style_for(aspect)
+    tp, (out_w, out_h), master = style.tour, style.output_size(), master_of(ws, a)
+    ratio = out_w / out_h
+    cands = roi_an.cached_candidates(ws.cache(), a.id, ratio, use_florence=tp.use_florence, retention=tp.effective_retention)
+    groups: dict[str, list[dict]] = {band: [] for band in BANDS}
+    for band in BANDS:  # chosen size by size, so close frames don't keep wide ones out
+        own = [c for c in cands or [] if band_of(c["box"][2] - c["box"][0], a, ratio) == band]
+        for close in (False, True):
+            spec = TourSpec(mode="auto", ai_frames=10_000, ai_close=close)
+            for c in dt.photo_tour(a, spec, own, master, out_w, ratio, tp, None).details:
+                size = band_of(c["box"][2] - c["box"][0], a, ratio)  # widened until sharp: not always the size it started as
+                if not any(roi_an.iou(c["box"], f["box"]) >= 0.45 for f in groups[size]):
+                    groups[size].append({**_public(c), "band": size})
+    order: list[dict] = []
+    for k in range(max((len(g) for g in groups.values()), default=0)):
+        for band in BANDS:
+            if k < len(groups[band]) and not any(roi_an.iou(groups[band][k]["box"], f["box"]) >= 0.45 for f in order):
+                order.append(groups[band][k])
+    found = [c for c in order if not any(roi_an.iou(c["box"], h) >= 0.45 for h in have)
+             and not any(roi_an.iou(c["box"], r) >= 0.5 for r in removed)]
     caps = roi_an.cached_captions(ws.cache(), a.id)
     for c in found:
         c["caption"] = caps.get(roi_an.box_key(c["box"]))
-    return {"ai_ready": ready, "frames": found[:n], "left": max(0, len(found) - n)}
+    return {"ai_ready": cands is not None, "frames": found[:n], "left": max(0, len(found) - n)}
 
 
 def path(ws: Workspace, a: Asset, spec: TourSpec, aspect: str | None) -> dict:

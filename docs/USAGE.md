@@ -198,10 +198,15 @@ The panel on the right has three tabs:
   - **Back to the default pace** undoes all of these.
 - **In the video** (the strip) holds exactly what plays, in order. **✕** takes a frame out and puts it back in the
   suggestions; **Delete** (*Frame* tab) removes it for good.
+- **Frame sizes:** every search looks for **close** (up to a quarter of the largest view in the video's shape),
+  **medium** (up to half) and **wide** (up to 85%) frames, whatever the direction. Every version, and every tour made
+  automatically, includes each size that was found and runs close to wide into the reveal. A close frame and the wide
+  one around it can both be in. Sizes share the number of frames you ask for, so ask for at least three.
+  The quick scan's close frames stop where they'd turn soft, so a lower-resolution photo may have none.
 - **Suggestions** (the tray below it) never play until you add them, and the tray only changes when you act:
   - **＋ Add** moves a card into the video, **✕** removes that one card, and nothing takes its place. Click a card to see
-    it on the photo. Each card says where it came from: *Quick*, *Director*, *Found*, *Yours* (taken out) or *Removed*.
-  - **Suggest 5 frames** (*Choose → Suggest frames*) adds the next best ones of a quick scan (the first time a photo is
+    it on the photo. Each card says where it came from: its size (*Close*, *Medium*, *Wide*), *Director*, *Found*, *Yours* (taken out) or *Removed*.
+  - **Suggest 5 frames** (*Choose → Suggest frames*) adds the next best ones of a quick scan, the sizes taking turns (the first time a photo is
     scanned takes about half a minute). It never repeats what you have or removed, and says when there are no more.
     **Ask the AI director** and **Find** put their results here too. **Bring back removed** restores removed cards.
   - The tray is kept per photo in this browser; **Undo** covers it.
@@ -225,19 +230,20 @@ The panel on the right has three tabs:
     `LOOK FOR:`, `SKIP:`, `REWARD:`, `CHOOSE:`, `MY WORDS:` (only for you), `SEARCH:` (`parts` or `whole`) and `ORDER:`
     (`hide` or `best`). LOOK FOR and SKIP guide the search, REWARD the rating, GOAL and CHOOSE the selection. Changing
     GOAL or CHOOSE of a direction that searches in parts doesn't need a new search.
-  - **Make versions** with *ORDER: best* compares the finished frames side by side three times, adds an aesthetic
-    scorer, and ranks them (#1, #2, …): *Best first* and *Best last*. A **?** marks a place that wasn't steady. With *ORDER: hide*:
+  - **Make versions** with *ORDER: best* compares the finished frames of each size side by side three times, adds
+    an aesthetic scorer, and ranks them (#1, #2, …; the best of each size first): *Close to wide* and *Best first*. A **?** marks a place that wasn't steady. With *ORDER: hide*:
 
-    1. searches the photo in 12 full-resolution parts for things people would overlook;
+    1. searches the photo in 12 full-resolution parts for things people would overlook, then the whole photo for
+       medium and wide frames;
     2. looks at each one again up close, without being told its first name, and drops smudges and dull things;
     3. tests what each gives away: shown only that piece, what does it think the whole photo is?
-    4. makes up to three versions: *Fits your direction*, *Hardest to guess*, *What the others left out*. The least
-       telling details come first and the whole photo last.
+    4. makes up to three versions: *Fits your direction*, *Hardest to guess*, *What the others left out*. Each
+       runs close to wide, the least telling first within a size, the whole photo last.
 
     Each version shows its frames; click one to see it on the photo, and *Why these* for the reasons. **How close**
     trades mystery against sharpness. **Use this** puts it in the video (Cut moves,
     an 8 s reveal); **Undo** goes back. Your own frames stay in every version unless you untick that. The first
-    search of a photo takes about 6 minutes; it's cached for the same direction and model. Versions are kept in this browser.
+    search of a photo takes about 4 minutes (ORDER: best) to 8 minutes; it's cached for the same direction and model. Versions are kept in this browser.
   - **The names can still be wrong.** Look at the thumbnails. Names from *Ask the AI director* come from one quick look at a
     shrunken photo and are wrong more often.
   - Its proposals are cached per photo and model. The photo's `tour:` entry records `director:`, so the command

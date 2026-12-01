@@ -50,10 +50,12 @@ def test_proposals_become_photo_pixels_without_repeats(tmp_path):
     fake = FakeDirector('[{"bbox_2d": [100, 200, 300, 400], "label": "red house", "why": "colour"},'
                         ' {"bbox_2d": [102, 201, 299, 398], "label": "red house again"},'
                         ' {"bbox_2d": [900, 900, 1000, 1000], "label": "boat", "why": "life"}]')
-    got = D.propose(fake, _A(), master, 5)
+    everything = D.propose(fake, _A(), master, 9)
+    assert {g["band"] for g in everything if g.get("compose")} == {"medium", "wide"} and all(g["name"] for g in everything)
+    got = [g for g in everything if not g.get("compose")]
     assert [g["name"] for g in got] == ["red house", "boat"]  # the near-identical repeat is dropped
     assert got[0]["box"] == [400.0, 600.0, 1200.0, 1200.0] and got[0]["why"] == "colour"  # 0-1000 grid -> pixels
-    assert "5 most interesting" in fake.prompts[0]
+    assert "most interesting" in fake.prompts[-1] and "wide views" in fake.prompts[1]  # wide and medium frames are asked for too
 
 
 def _d(name, hides, x, kind="object", worth=3, **kw):
@@ -269,8 +271,20 @@ def test_picks_are_composed_from_the_whole_photo_and_ranked_side_by_side(tmp_pat
     assert not any("overlook most" in p for p in d.prompts)
     rest = [f["box"] for f in found[2:]]
     assert all(0 <= b[0] < b[2] <= 4000 and 0 <= b[1] < b[3] <= 3000 for b in rest) and any(b[0] > 1600 for b in rest)
-    d = FakeDirector("[]")
-    assert D.propose(d, _A(), master, 6, PICKS) == [] and "5 to 6 frames" in d.prompts[0]
+
+    for aspect in (16 / 9, 9 / 16, 1.0):  # medium and wide frames exist whatever the model says, at their size
+        fit = min(4000, 3000 * aspect)
+        for answer in ("[]", "no idea", '[{"bbox_2d": [500, 500, 520, 520], "label": "a thing"}]'):
+            large = D.wider(FakeDirector(answer), _A(), master, aspect, lambda ts: [{"aesthetic": 1.0, "interest": 1.0} for _ in ts])
+            assert [f["band"] for f in large].count("wide") >= 1 and [f["band"] for f in large].count("medium") >= 2
+            assert not any(f["name"] for f in large)  # a box around a thing isn't a wide view
+            for f in large:
+                x0, y0, x1, y1 = D.finished(f, _A(), aspect)
+                lo, hi = D.BANDS[f["band"]]
+                assert lo * fit - 2 <= x1 - x0 <= hi * fit + 2 and x0 >= 0 and y0 >= 0 and x1 <= 4000 and y1 <= 3000
+    asked = D.wider(FakeDirector('[{"bbox_2d": [0, 0, 650, 650], "label": "valley"}]'), _A(), master, 16 / 9)
+    assert "valley" in [f["name"] for f in asked if f["band"] == "wide"]
+    assert D.wider(FakeDirector("[]"), _A(), master, 16 / 9, lambda ts: 1 / 0)  # no scorer: still there
 
     two = found[:2]
     seen = D.verify(FakeDirector('{"thing": "dark spot", "discovery": 1}'), _A(), master, two, brief=PICKS)
@@ -290,7 +304,7 @@ def test_picks_are_composed_from_the_whole_photo_and_ranked_side_by_side(tmp_pat
     im.save(master, quality=95)
     frames = [{**seen[0], "box": b, "name": n} for n, b in boxes.items()]
     d = Judge("")
-    best, last = D.treatments(d, _A(), master, frames, PICKS, 3)
+    last, best = D.treatments(d, _A(), master, frames, PICKS, 3)
     assert [f["name"] for f in best["frames"]] == ["red", "mid", "dark"] and [f["rank"] for f in best["frames"]] == [1, 2, 3]
     assert last["frames"] == best["frames"][::-1] and all(f["spread"] == 0 for f in best["frames"]) and len(d.prompts) == 3
     assert "balance" in d.prompts[0] and "Different moods" in d.prompts[0]
@@ -310,6 +324,38 @@ def test_picks_are_composed_from_the_whole_photo_and_ranked_side_by_side(tmp_pat
     assert sorted(f["name"] for f in short) == ["dark", "mid", "red"]  # whatever it leaves out is kept
     f = D.frame_for([0, 0, 1600, 1200], _A(), 16 / 9, tight=True)
     assert f[2] - f[0] == pytest.approx(1200 * 16 / 9, abs=2)  # the composition itself, in the video's shape
+
+
+def _c(name, band, box, hides=0.5, **kw):
+    return {"name": name, "band": band, "box": box, "compose": True, "kind": "nothing", "hides": hides, "worth": 3, "certainty": "likely", "guess": "g", **kw}
+
+
+SIZES = [_c("tree", "close", [0, 0, 600, 338]), _c("hut", "close", [3300, 0, 3900, 338]), _c("cart", "close", [0, 2500, 600, 2838]),
+         _c("lane", "medium", [1200, 0, 2600, 788]), _c("pond", "medium", [2400, 2000, 3900, 2844]), _c("valley", "wide", [300, 500, 3300, 2188])]
+
+
+@pytest.mark.parametrize("brief", ["GOAL: hide it\nCHOOSE: variety", PICKS])
+def test_every_version_mixes_all_sizes_from_close_to_wide(tmp_path, brief):
+    from PIL import Image
+
+    master = tmp_path / "m.jpg"
+    Image.new("RGB", (800, 600)).save(master)
+    for n in (3, 5):  # the model asks for close frames only: the other sizes are still in
+        versions = D.treatments(FakeDirector('[{"detail": 1}, {"detail": 2}, {"detail": 3}]'), _A(), master, SIZES, brief, n)
+        for v in versions[:2]:
+            assert {f["band"] for f in v["frames"]} == set(D.BANDS) and len(v["frames"]) <= n, v["title"]
+        order = [list(D.BANDS).index(f["band"]) for f in versions[0]["frames"]]
+        assert order == sorted(order)
+    few = D.treatments(FakeDirector('[{"detail": 1}]'), _A(), master, SIZES, brief, 8)[0]
+    assert len(few["frames"]) >= 5  # the model picking a single frame doesn't make a one-frame version
+    mine = {**_c("my own", None, [2000, 1000, 2600, 1338]), "mine": True, "compose": False}
+    for v in D.treatments(FakeDirector("[]"), _A(), master, [mine, *SIZES], brief, 4)[:2]:
+        assert "my own" in [f["name"] for f in v["frames"]]
+
+
+def test_a_close_frame_and_the_wide_one_around_it_are_both_kept():
+    inside = [_c("man", "close", [1000, 1000, 1600, 1338]), _c("man in his valley", "wide", [300, 500, 3300, 2188])]
+    assert len(D._sized(inside, _A(), 16 / 9)) == 2 and len(D._distinct(D._sized(inside, _A(), 16 / 9))) == 2
 
 
 def test_cut_moves_never_travel(dapi):

@@ -250,13 +250,24 @@ def test_small_subject_grows_to_budget_instead_of_being_dropped():
     assert (cx, cy) == pytest.approx((3200, 3000 + 400 / (16 / 9) / 2), abs=1)  # still centred on the subject
 
 
-def test_nested_detail_is_rejected():
-    a, tp = _asset(), TourParams()
-    big, inner = _cand(0, 0, 4000, 2.0), _cand(200, 200, 1800, 1.0)  # 1.5x zoom, and a 3.3x detail inside it
-    # IoU is only 0.20 (passes max_iou 0.25), but the inner view lies 100% inside: only overlap/smaller catches it
-    assert roi_iou(big["box"], inner["box"]) < TourParams().max_iou
+def test_nested_detail_is_rejected_within_a_size_only():
+    # same size (49% and 27%, both medium), one inside the other: a repeat that only overlap/smaller catches
+    a, tp = _asset(), TourParams(max_iou=0.5, min_center_dist=0.0)
+    big, inner = _cand(0, 0, 2950, 2.0), _cand(200, 200, 1600, 1.0)
+    assert roi_iou(big["box"], inner["box"]) < tp.max_iou
     sel, rej = dt.select_details(a, [big, inner], 6000, 1920, 16 / 9, tp)
     assert len(sel) == 1 and rej[0]["reason"] == "overlaps"
+    # a wide view (67%) around a medium one (30%): two steps of the same reveal
+    wide, inside = _cand(0, 0, 4000, 2.0), _cand(200, 200, 1800, 1.0)
+    sel, _ = dt.select_details(a, [wide, inside], 6000, 1920, 16 / 9, TourParams())
+    assert len(sel) == 2
+
+
+def test_automatic_tours_take_a_frame_of_each_size():
+    a, tp = _asset(), TourParams(n_details=3)
+    close = [_cand(x, 0, 1540, 5.0) for x in (0, 2000, 4000)]  # the best-scoring three are all close
+    sel, _ = dt.select_details(a, [*close, _cand(0, 2000, 2400, 1.0), _cand(1900, 500, 4000, 0.5)], 6000, 1920, 16 / 9, tp)
+    assert sorted(round(s["box"][2] - s["box"][0]) for s in sel) == [1540, 2400, 4000]
 
 
 def test_detected_person_with_average_scores_makes_the_tour():

@@ -181,6 +181,16 @@ def select_details(asset: Asset, cands: list[dict], master_w: int, out_w: int, a
         c["score"] = round(sum(tp.weights[k] * metrics[k][i] for k in tp.weights) + bonus, 4)
     pool.sort(key=lambda c: (-c["score"], c["box"]))
 
+    from ..analyzers.director import BANDS, band_of
+
+    def size(c: dict) -> str:
+        return band_of(c["box"][2] - c["box"][0], asset, aspect)
+
+    # close, medium and wide take turns, best of each first, so the tour leads up to the reveal in steps
+    groups = {band: [c for c in pool if size(c) == band] for band in BANDS}
+    turn = {id(c): k for g in groups.values() for k, c in enumerate(g)}
+    pool.sort(key=lambda c: (turn[id(c)], list(BANDS).index(size(c))))
+
     selected: list[dict] = list(user)
     rejected: list[dict] = []
     if spec is not None and spec.ai_frames is not None:  # the user chose how many AI frames to add
@@ -209,10 +219,11 @@ def select_details(asset: Asset, cands: list[dict], master_w: int, out_w: int, a
             reason = "low_resolution"
         elif c["zoom"] < tp.min_zoom:
             reason = "too_wide"
-        elif any(roi_an.iou(c["box"], s["box"]) >= tp.max_iou
-                 or _overlap_small(c["box"], s["box"]) >= tp.max_overlap_small for s in selected):
+        # a wide frame around a close one isn't a repeat of it: nesting and nearness only count within a size
+        elif any(roi_an.iou(c["box"], s["box"]) >= tp.max_iou or (
+                size(s) == size(c) and _overlap_small(c["box"], s["box"]) >= tp.max_overlap_small) for s in selected):
             reason = "overlaps"
-        elif any(math.dist(_centre(c), _centre(s)) < tp.min_center_dist * diag for s in selected):
+        elif any(size(s) == size(c) and math.dist(_centre(c), _centre(s)) < tp.min_center_dist * diag for s in selected):
             reason = "too_close"
         if reason is None and len(selected) < target:
             c["view"] = (*_centre(c), bw)
@@ -483,6 +494,10 @@ def tour_item(t: PhotoTour, item_id: str, start: int, xfade: int, aspect: float,
     tp = spec_params(tp, t.spec)
     full = full_view(t.asset, aspect, t.mode, t.details)
     ordered = order_with_spec(t.details, full, t.spec, tp.rho)
+    if not any(d["source"] == "user" for d in ordered):  # chosen automatically: close to wide, into the reveal
+        from ..analyzers.director import BANDS, band_of
+
+        ordered.sort(key=lambda d: list(BANDS).index(band_of(d["box"][2] - d["box"][0], t.asset, aspect)))
     rests: list = []
     keys, n = build_camera(t.asset, ordered, full, aspect, t.mode, tp, fps, duration_override, rests=rests,
                            arrive=t.spec.arrive if t.spec else "push", moves=t.spec.moves if t.spec else "swoop",

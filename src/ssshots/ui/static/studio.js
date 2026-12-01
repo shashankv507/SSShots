@@ -131,7 +131,7 @@ export function createStudio(h) {
           <summary><strong>Suggest frames</strong><span>Ideas to add or ignore; nothing plays until you add it</span></summary>
           <div class="tool-body">
             <button class="primary wide" id="more-quick">Suggest 5 frames</button>
-            <p class="small-note muted center" id="more-note">From a quick scan for sharp, interesting areas</p>
+            <p class="small-note muted center" id="more-note">Close, medium and wide, from a quick scan</p>
             <button class="wide" id="dir-propose" title="A quick look at the shrunken photo. Names can be wrong: check the pictures.">Ask the AI director for 6 ideas, in this direction</button>
             <p class="small-note muted center">About 30 s, plus loading the first time</p>
             <button class="link small-note" id="bring-back" hidden></button>
@@ -434,7 +434,7 @@ export function createStudio(h) {
         if (job.status !== "done") { note.textContent = `That didn't work: ${job.error}`; return; }
         r = await ask();
       }
-      const k = addToTray(r.frames.map((c) => ({ ...trayItem("Quick", c.box, c.caption || c.label, ""), unnamed: !c.caption })), st);
+      const k = addToTray(r.frames.map((c) => ({ ...trayItem(SIZE[c.band] || "Quick", c.box, c.caption || c.label, ""), unnamed: !c.caption })), st);
       if (st !== S) return;
       note.textContent = k ? `${k} added to the suggestions${r.left ? `; ${r.left} more to see` : "; that was the last of them"}` : "The scan has nothing more for this photo. Try the AI director, or draw your own.";
       nameTray();
@@ -848,8 +848,8 @@ export function createStudio(h) {
       const whole = dirPart(d.text, "SEARCH").startsWith("whole"), best = dirPart(d.text, "ORDER").startsWith("best");
       q("#dir-sel").innerHTML = DIRS.map((x) => `<option ${x.name === d.name ? "selected" : ""}>${esc(x.name)}</option>`).join("");
       q("#dir-text").value = dirBody(d.text); q("#dir-search").value = whole ? "whole" : "parts"; q("#dir-order").value = best ? "best" : "hide";
-      q("#dir-hint").textContent = `${whole ? "Composed frames from the whole photo" : "Small details, searched in parts"} · ${best ? "ranked, best first" : "hardest to guess first"}`;
-      q("#treat-time").textContent = whole ? "About 3 minutes the first time, then 1" : "About 6 minutes the first time, then cached";
+      q("#dir-hint").textContent = `${whole ? "Composed frames from the whole photo" : "Overlooked details, searched in parts"} · ${best ? "ranked, best first" : "hardest to guess first"}`;
+      q("#treat-time").textContent = `Close, medium and wide frames · ${whole ? "about 4" : "about 8"} minutes the first time`;
       const del = q("#dir-del"); del.hidden = !d.edited; del.textContent = d.built_in ? "Back to the original text" : "Delete this direction";
       renderStory();
     };
@@ -976,9 +976,11 @@ export function createStudio(h) {
     try { return JSON.parse(localStorage.getItem(versionsKey(S.id, n)) || (n === "Overlooked details" && localStorage.getItem(versionsKey(S.id))) || "null"); } catch { return null; }
   };
   // an idea from the director: a composed frame (with its rank), or a subject to frame sharply
-  const ideaItem = (x, i, st = S) => (x.compose ? trayItem(`#${i + 1}`, fitShape(x.box), x.name, x.why) : trayItem("Director", sharpFrame(x.box, st), x.name, x.why));
-  function fitShape(b) {  // the video's shape around a composed frame (as director.frame_for, tight)
-    const w = Math.min(Math.max(b[2] - b[0], (b[3] - b[1]) * A()), W(), H() * A()), cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+  const ideaItem = (x, i, st = S) => (x.compose ? trayItem(SIZE[x.band] || `#${i + 1}`, fitShape(x.box, x.band), x.name, x.why) : trayItem("Director", sharpFrame(x.box, st), x.name, x.why));
+  const SIZE = { close: "Close", medium: "Medium", wide: "Wide" }, BANDS = { close: [0.08, 0.25], medium: [0.25, 0.5], wide: [0.5, 0.85] };
+  function fitShape(b, band) {  // the video's shape around a composed frame, held to its size (as director.frame_for, tight)
+    const fit = Math.min(W(), H() * A()), [lo, hi] = BANDS[band] || [0, 1];
+    const w = Math.min(Math.max(Math.min(Math.max(b[2] - b[0], (b[3] - b[1]) * A()), fit), lo * fit), hi * fit), cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
     return clampBox([cx - w / 2, cy - w / A() / 2, cx + w / 2, cy + w / A() / 2]);
   }
 
@@ -986,7 +988,7 @@ export function createStudio(h) {
   const closeW = () => +(localStorage.getItem("ssshots.close") || 480);
   function versionFrame(f) {
     if (f.mine) return f.box;
-    if (f.compose) return fitShape(f.box);
+    if (f.compose) return fitShape(f.box, f.band);
     const [x0, y0, x1, y1] = f.box, w = Math.min(Math.max((x1 - x0) * 2, (y1 - y0) * 2 * A(), closeW()), W(), H() * A());
     const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
     return clampBox([cx - w / 2, cy - w / A() / 2, cx + w / 2, cy + w / A() / 2]);
@@ -1027,7 +1029,7 @@ export function createStudio(h) {
       ${list.map((v, k) => `<article class="version ${v.title === used ? "used" : ""}">
         <header><strong>${esc(v.title)}</strong><button class="small" data-apply="${k}">${v.title === used ? "Use again" : "Use this"}</button></header>
         <div class="vstrip">${v.frames.map((f, n) => `<div class="vcell"><button class="vpic" data-v="${k}" data-n="${n}" title="${esc(f.name)}${f.mine ? " (yours)" : ""}${f.unsure ? "; its place in the ranking isn't steady" : ""}: show on the photo">
-          <img alt="" loading="lazy" src="${thumbUrl(versionFrame(f))}"><span>${f.rank ? `#${f.rank}${f.unsure ? "?" : ""}` : `${n + 1}.`} ${esc(f.name)}</span></button>
+          <img alt="" loading="lazy" src="${thumbUrl(versionFrame(f))}"><span>${f.rank ? `#${f.rank}${f.unsure ? "?" : ""}` : `${n + 1}.`} ${f.band ? `<b>${f.band}</b> ` : ""}${esc(f.name)}</span></button>
           <button class="mini vadd" data-vadd="${k}" data-n="${n}" title="Add only this frame to the video" aria-label="Add ${esc(f.name)} to the video">＋</button></div>`).join("")}</div>
         <details class="more-opts"><summary>Why these</summary><p class="small-note">${esc(v.why)}</p>
           <ol>${v.frames.map((f) => `<li><strong>${esc(f.name)}</strong>${f.mine ? " (yours)" : ""}${f.note ? `: ${esc(f.note)}` : ""}</li>`).join("")}</ol></details>

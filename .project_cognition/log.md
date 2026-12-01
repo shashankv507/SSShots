@@ -193,3 +193,11 @@
 
 <!-- 2026-12-01T19:44:13+05:30 [implementation] [cache-fix] Static pages sent with no-cache -->
 - User could not find the new dropdown although the running app served it; pages had no cache rule, so a browser could keep an old script. UI tests pass.
+
+<!-- 2026-12-01T21:12:48+05:30 [implementation] [frame-sizes] Every search covers close, medium and wide frames; versions run close to wide -->
+- User: general logic, not per direction. Bands = share of the largest video-shaped view: close 8-25%, medium 25-50%, wide 50-85%. Applies to Make versions, Ask director, quick scan, automatic tours. Best last replaced by Close to wide; ranking is within a size.
+- Tried first: asking the VLM for each size. It kept boxing objects (2 frames, no wide on DSC06267). Now its crop ideas plus a window grid chosen by CLIP aesthetic + interest; object search unchanged for close.
+- Real runs, judged by eye: Picks on 4 photos (8-10 frames, all three sizes each), Overlooked on 2 (5 and 10 frames). Weak: same-place names repeat, some sky-heavy wide frames, criticising reasons, cut subjects. First search ~4 min measured (Picks); Overlooked first search not re-measured.
+- select_details: nesting/nearness only count within a size (test_nested updated accordingly).
+- Incident: closing the user's app with taskkill /T also closed Chrome (its child). Also: CUDA_VISIBLE_DEVICES= (empty) does not hide the GPU on Windows, so earlier "CPU" test runs used it; use -1.
+- Full suite: 181 passed, 1 failed (the old nesting rule), 1 skipped; after updating that test the affected files pass (58). Full suite not rerun after.
