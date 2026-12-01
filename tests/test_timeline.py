@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import time
 
@@ -33,17 +34,57 @@ def test_apply_order_swaps_only_listed_files_into_their_slots():
     assert [c.asset.id[:2] for c in same] == ["00", "01", "02"]
 
 
-def test_archive_render_keeps_three_copies_with_their_plans(tmp_path):
+@pytest.mark.parametrize("name, kept", [("preview", 3), ("final", 5)])
+def test_archive_keeps_three_previews_and_every_export(tmp_path, name, kept):
     for k in range(5):
         for suffix in (".mp4", "_plan.json", "_report.txt"):
-            p = tmp_path / f"final{suffix}"
+            p = tmp_path / f"{name}{suffix}"
             p.write_text(str(k))
             os.utime(p, (1_700_000_000 + k * 60,) * 2)
-        assert ops.archive_render(tmp_path, "final") is not None
-        assert (tmp_path / "final.mp4").exists()  # copied, so a failed render still leaves the current video
+        assert ops.archive_render(tmp_path, name) is not None
+        assert (tmp_path / f"{name}.mp4").exists()  # copied, so a failed render still leaves the current video
     hist = sorted(p.name for p in (tmp_path / "history").iterdir())
-    assert len(hist) == 9 and sum(n.endswith("_final.mp4") for n in hist) == 3
-    assert ops.archive_render(tmp_path, "preview") is None
+    assert len(hist) == 3 * kept and sum(n.endswith(f"_{name}.mp4") for n in hist) == kept
+    assert ops.archive_render(tmp_path, "other") is None
+
+
+def _fake_export(d, name, when, src="a" * 32, report=True):
+    d.mkdir(parents=True, exist_ok=True)
+    plan = {"meta": {"fps": 30, "width": 1920, "height": 1080}, "video_track": [{"src": src, "start_f": 0, "dur_f": 90}]}
+    for suffix, text in ((".mp4", "video"), ("_plan.json", json.dumps(plan)), *([("_report.txt", "ok")] if report else [])):
+        p = d / f"{name}{suffix}"
+        p.write_text(text)
+        os.utime(p, (when, when))
+
+
+def test_every_export_is_listed_and_deleted_one_by_one(tmp_path):
+    from ssshots.core.workspace import Workspace
+    from ssshots.ui.server import create_app
+
+    (tmp_path / "in").mkdir()
+    ws = Workspace(tmp_path, tmp_path / "in")
+    tour, montage, t = ws.stream_dir("detail_tour"), ws.stream_dir("smart_montage"), 1_700_000_000
+    for k, src in enumerate("abc"):  # three tours of three photos, then a montage
+        _fake_export(tour, "final", t + 60 * k, src * 32)
+        ops.archive_render(tour, "final")
+    _fake_export(montage, "final", t + 600)  # from before exports had their own copies
+    c = TestClient(create_app(tmp_path, [ws.input_dir]))
+    url = f"/api/{ws.out_dir.name}/exports"
+    got = c.get(url).json()
+    assert [x["stream"] for x in got] == ["smart_montage"] + ["detail_tour"] * 3 and len({x["file"] for x in got}) == 4
+    assert all(x["seconds"] == 3.0 and x["size"] == "1920x1080" for x in got)
+    newest, middle = got[1], got[2]
+    assert c.delete(f"{url}/detail_tour/{middle['id']}").status_code == 200
+    assert [x["id"] for x in c.get(url).json()] == [got[0]["id"], newest["id"], got[3]["id"]]
+    assert (tour / "final.mp4").exists()  # another export is the working video
+    assert c.delete(f"{url}/detail_tour/{newest['id']}").status_code == 200
+    ops.archive_render(tour, "final")  # what the next export does first: a deleted one must not come back
+    assert [x["id"] for x in c.get(url).json()] == [got[0]["id"], got[3]["id"]]
+    assert c.delete(f"{url}/detail_tour/{newest['id']}").status_code == 404
+    for bad in ("detail_tour/..%5C..%5Cx", "detail_tour/final", "media_index/20260101-000000"):
+        assert c.delete(f"{url}/{bad}").status_code in (400, 404)
+    _fake_export(tour, "final", t + 900, report=False)  # still rendering, or failed
+    assert ops.archive_render(tour, "final") is None and len(c.get(url).json()) == 2
 
 
 @pytest.fixture(scope="module")

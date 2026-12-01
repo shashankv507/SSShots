@@ -158,22 +158,63 @@ def director(ws: Workspace, photo: str, action: str, *, model: str | None = None
     return OpResult(res, rec.path, res)
 
 
-HISTORY_KEEP = 3
+HISTORY_KEEP = 3  # previews and other working renders; final exports are kept until the user deletes them
+
+
+def _stamp(video: Path) -> str:
+    from datetime import datetime
+
+    return datetime.fromtimestamp(video.stat().st_mtime).strftime("%Y%m%d-%H%M%S")
+
+
+def _complete(video: Path) -> bool:
+    """A render is complete once its report is written: ffmpeg writes the video in place, so one that is still running
+    or that failed has no report as new as the video."""
+    report = video.with_name(f"{video.stem}_report.txt")
+    return video.exists() and report.exists() and report.stat().st_mtime >= video.stat().st_mtime - 1
+
+
+def exports(ws: Workspace) -> list[dict]:
+    """Every finished final export, newest first: {id, stream, video, plan, report} (plan/report may be missing)."""
+    out: dict[tuple[str, str], Path] = {}
+    for stream in ("detail_tour", "smart_montage"):
+        d = ws.stream_dir(stream)
+        for v in (d / "history").glob("*_final.mp4"):
+            out[stream, v.name.removesuffix("_final.mp4")] = v
+        if _complete(d / "final.mp4"):  # exported before every export got its own copy
+            out.setdefault((stream, _stamp(d / "final.mp4")), d / "final.mp4")
+    rows = []
+    for (stream, stamp), v in out.items():
+        side = {k: v.with_name(f"{v.stem}_{k}{ext}") for k, ext in (("plan", ".json"), ("report", ".txt"))}
+        rows.append({"id": stamp, "stream": stream, "video": v, **{k: p if p.exists() else None for k, p in side.items()}})
+    return sorted(rows, key=lambda r: (r["id"], r["stream"]), reverse=True)
+
+
+def delete_export(ws: Workspace, stream: str, export_id: str) -> None:
+    """Delete one export (video, plan, report) for good; the working video too when it's the same one."""
+    if not any(e["stream"] == stream and e["id"] == export_id for e in exports(ws)):
+        raise FileNotFoundError("no such export")
+    d = ws.stream_dir(stream)
+    bases = [d / "history" / f"{export_id}_final"]
+    if (d / "final.mp4").exists() and _stamp(d / "final.mp4") == export_id:
+        bases.append(d / "final")
+    for base in bases:  # the video first: if it's in use, nothing has been deleted yet
+        for suffix in (".mp4", "_plan.json", "_report.txt"):
+            Path(f"{base}{suffix}").unlink(missing_ok=True)
 
 
 def archive_render(stream_dir: Path, name: str, keep: int = HISTORY_KEEP) -> Path | None:
     """Copy the current `<name>.mp4` (+ its report and plan) to `history/<timestamp>_<name>*` so renders can be
-    compared (a copy, so a failed render still leaves the current video in place); keep the newest `keep` per
-    name. Returns the archived video path, if there was one."""
+    compared (a copy, so a failed render still leaves the current video in place). The newest `keep` per name are
+    kept, except `final`: exports are never removed. Returns the archived video path, if there was one."""
     import shutil
-    from datetime import datetime
 
     video = stream_dir / f"{name}.mp4"
-    if not video.exists():
+    if not _complete(video):
         return None
     hist = stream_dir / "history"
     hist.mkdir(exist_ok=True)
-    stamp = datetime.fromtimestamp(video.stat().st_mtime).strftime("%Y%m%d-%H%M%S")
+    stamp = _stamp(video)
     moved = None
     for suffix in (".mp4", "_report.txt", "_plan.json"):
         src = stream_dir / f"{name}{suffix}"
@@ -181,6 +222,8 @@ def archive_render(stream_dir: Path, name: str, keep: int = HISTORY_KEEP) -> Pat
             dst = hist / f"{stamp}_{name}{suffix}"
             shutil.copy2(src, dst)
             moved = moved or dst
+    if name == "final":
+        return moved
     olds = sorted(hist.glob(f"*_{name}.mp4"), reverse=True)[keep:]
     for old in olds:
         prefix = old.name.removesuffix(".mp4")
@@ -207,6 +250,8 @@ def render(ws: Workspace, stream: str, *, name: str = "final", height: int | Non
         # only after success, so a failed render never leaves a snapshot that doesn't match the video
         (ws.stream_dir(stream) / f"{name}_plan.json").write_text(plan_text, encoding="utf-8")
         report = write_render_report(p, r, ws.stream_dir(stream) / f"{name}_report.txt")
+        if name == "final":
+            archive_render(ws.stream_dir(stream), name)  # its own copy from now on, whatever is exported next
         worst = min((s.min_ratio for s in r.items.values()), default=float("inf"))
         budget = float(p.meta.params.get("min_native_ratio", 1.0)) * p.meta.height / r.height
         summary = {"stream": stream, "output": str(out), "report": str(report), "size": f"{r.width}x{r.height}",

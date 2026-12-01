@@ -486,7 +486,8 @@ function videoCharts(d) {
 
 // ---------- Videos (home) ----------------------------------------------------------------------------------
 async function viewVideos() {
-  const [cards, assets] = await Promise.all([api(`/api/${state.slug}/videos`), api(`/api/${state.slug}/assets`)]);
+  const [cards, assets, exported] = await Promise.all([api(`/api/${state.slug}/videos`), api(`/api/${state.slug}/assets`),
+    api(`/api/${state.slug}/exports`).catch(() => null)]);  // null: the running app is older than this page
   if (!assets.length) {
     main.innerHTML = `<h1>Your videos</h1><div class="next-step"><p><strong>First, check this trip's photos and clips.</strong>
       SSShots measures sharpness, shake and exposure, finds duplicates and listens for speech; then it can make videos from the best of them.</p>
@@ -520,10 +521,34 @@ async function viewVideos() {
         <p class="links">${isM ? "" : `<a href="#/media/select" title="Choose different photos for the tour">Change photos</a>`}
           <a href="#/compare/${esc(v.stream)}">Compare versions</a></p></div></article>`;
   };
+  const file = (p) => `/api/${state.slug}/file?path=${encodeURIComponent(p)}`;
+  const exportCard = (x, n) => `<article class="vcard export" data-n="${n}">
+      <div class="vthumb"><video controls preload="${x.thumb ? "none" : "metadata"}" ${x.thumb ? `poster="/api/${state.slug}/thumb/${esc(x.thumb)}"` : ""} src="${file(x.file)}${x.thumb ? "" : "#t=1"}"></video></div>
+      <div class="vbody"><h2>${esc(x.title)}</h2>${x.subtitle ? `<p class="muted">${esc(x.subtitle)}</p>` : ""}
+        <p class="small-note">${x.seconds ? `${x.seconds} s · ` : ""}${x.size ? `${esc(x.size.replace("x", "×"))} · ` : ""}${x.mb} MB · ${when(x.exported)}</p>
+        <div class="row"><a class="button" href="${file(x.file)}" download="${esc(x.download)}">Download</a>
+          <button data-del-export>Delete</button></div>
+        <p class="links">${x.photos.length ? `<a href="#/edit/tour/${esc(x.photos[0])}" data-again title="Opens these photos with their frames as they are now">Edit these photos</a>` : ""}
+          ${x.report ? `<a href="${file(x.report)}" target="_blank" rel="noopener">Report</a>` : ""}</p></div></article>`;
+  const library = exported === null ? `<p class="hint">Restart <code>ssshots ui</code> to see your exports here.</p>`
+    : exported.length ? `<div class="vgrid exports">${exported.map(exportCard).join("")}</div>`
+      : `<p class="hint">Nothing exported yet. <strong>Export final</strong> saves a video here.</p>`;
   main.innerHTML = `<div class="page-head"><h1>Your videos</h1><span class="muted">${esc(state.inputs.find((i) => i.slug === state.slug)?.input_dir || "")}</span></div>
+    <h2 class="vhead">In progress</h2>
     <div class="vgrid">${cards.map(card).join("")}</div>
-    <p class="hint" style="margin-top:14px">Each trip has one montage and one detail tour. Earlier versions are kept so you can compare them.
-      Photos and clips are in the <a href="#/media">Library</a>.</p>`;
+    <p class="hint" style="margin-top:14px">Make as many videos as you like: choose other photos, or change the montage, and export again. Every export is kept below.
+      Photos and clips are in the <a href="#/media">Library</a>.</p>
+    <h2 class="vhead">Exports${exported?.length ? ` <span class="muted">${exported.length} · ${(exported.reduce((t, x) => t + x.mb, 0)).toFixed(0)} MB</span>` : ""}</h2>${library}`;
+  main.querySelectorAll(".export [data-again]").forEach((a) => a.addEventListener("click", () => {
+    localStorage.setItem(`ssshots.tour.${state.slug}`, JSON.stringify(exported[a.closest(".vcard").dataset.n].photos));
+  }));
+  main.querySelectorAll("[data-del-export]").forEach((b) => b.addEventListener("click", guard(async () => {
+    const el = b.closest(".vcard"), x = exported[el.dataset.n];
+    if (!confirm(`Delete this ${x.title.toLowerCase()}${x.subtitle ? ` (${x.subtitle})` : ""}, exported ${when(x.exported)}? The video file is removed for good. Your photos and frames stay.`)) return;
+    const v = el.querySelector("video"); v.pause(); v.removeAttribute("src"); v.load();  // let go of the file first
+    b.disabled = true;
+    try { await api(`/api/${state.slug}/exports/${x.stream}/${x.id}`, { method: "DELETE" }); toast("Export deleted"); } finally { viewVideos(); }
+  })));
   const byStream = Object.fromEntries(cards.map((v) => [v.stream, v]));
   main.querySelectorAll("[data-edit]").forEach((a) => a.addEventListener("click", () => {
     const v = byStream[a.dataset.edit];  // the tour editor works on the tour's photo set
@@ -546,7 +571,7 @@ async function viewVideos() {
     const j = await waitJob((await submitJob("plan", params, { profile: false })).id);
     if (j.status === "done") {
       const r = await waitJob((await submitJob(kind, { stream: v.stream })).id);
-      if (r.status === "done") toast(kind === "render" ? "Final video ready" : "Preview updated");
+      if (r.status === "done") toast(kind === "render" ? "Exported: it's in Exports below" : "Preview updated");
     }
     if (location.hash === "#/videos" || location.hash === "" || location.hash === "#/") viewVideos();
   })));

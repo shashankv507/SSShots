@@ -274,6 +274,11 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None) -> FastAPI:
             pm = plan_path.stat().st_mtime
             srcs = list(dict.fromkeys(i["src"] for i in plan["video_track"]))
             renders = {n: (d / f"{n}.mp4").stat().st_mtime for n in ("final", "preview") if (d / f"{n}.mp4").exists()}
+            if s == "detail_tour":  # a tour of other photos isn't this one's video: it's in the exports
+                for n in list(renders):
+                    made = _json_or_none(d / f"{n}_plan.json")
+                    if made and list(dict.fromkeys(i["src"] for i in made["video_track"])) != srcs:
+                        del renders[n]
             last = next((r for r in runs if r.get("command") == f"plan-{s}" and r.get("status") == "ok"), None)
             digest = ((last or {}).get("summary") or {}).get("overrides_digest")
             # plans from before fingerprints can't tell; file times would raise false alarms (the file is shared)
@@ -304,6 +309,49 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None) -> FastAPI:
                      "edit": "#/edit/montage" if s == "smart_montage" else (f"#/edit/tour/{srcs[0]}" if srcs else "#/edit/tour")}
             out.append(card)
         return out
+
+    @app.get("/api/{slug}/exports")
+    def exports_list(slug: str) -> list[dict]:
+        """Every final export of the trip, newest first."""
+        from datetime import datetime as _dt
+
+        from ..ops import exports as all_exports
+
+        ws = reg.get(slug)
+        idx = _index(ws)
+        by = idx.by_id() if idx else {}
+        out = []
+        for e in all_exports(ws):
+            plan = _json_or_none(e["plan"]) if e["plan"] else None
+            track = plan["video_track"] if plan else []
+            srcs = list(dict.fromkeys(i["src"] for i in track))
+            tour = e["stream"] == "detail_tour"
+            names = [by[x].path if x in by else x[:8] for x in srcs]
+            stat = e["video"].stat()
+            out.append({
+                "id": e["id"], "stream": e["stream"], "title": "Detail tour" if tour else "Montage",
+                "subtitle": ("" if not plan else ", ".join(names[:3]) + (f" +{len(names) - 3}" if len(names) > 3 else "") if tour
+                             else f"{len(srcs)} photos and clips"),
+                "file": str(e["video"].relative_to(ws.out_dir)).replace("\\", "/"),
+                "report": str(e["report"].relative_to(ws.out_dir)).replace("\\", "/") if e["report"] else None,
+                "download": "_".join(["DetailTour" if tour else "Montage", *([Path(names[0]).stem] if tour and names else []), e["id"]]) + ".mp4",
+                "exported": _dt.fromtimestamp(stat.st_mtime).isoformat(timespec="seconds"), "mb": round(stat.st_size / 1e6, 1),
+                "seconds": round(max((i["start_f"] + i["dur_f"] for i in track), default=0) / plan["meta"]["fps"], 1) if plan else None,
+                "size": f"{plan['meta']['width']}x{plan['meta']['height']}" if plan else None,
+                "thumb": srcs[0] if srcs and srcs[0] in by else None, "photos": [x for x in srcs if x in by] if tour else []})
+        return out
+
+    @app.delete("/api/{slug}/exports/{stream}/{export_id}")
+    def exports_delete(slug: str, stream: str, export_id: str) -> dict:
+        from ..ops import delete_export
+
+        if stream not in STREAMS or not re.fullmatch(r"\d{8}-\d{6}", export_id):
+            raise HTTPException(400, "not an export")
+        try:
+            delete_export(reg.get(slug), stream, export_id)
+        except PermissionError as e:
+            raise HTTPException(409, "The video is open somewhere (a player or an export): close it and try again") from e
+        return {"deleted": export_id}
 
     @app.get("/api/{slug}/file")
     def out_file(slug: str, path: str):

@@ -1,1 +1,1 @@
-{ "phase": "implementation", "command": "frame-sizes", "note": "Frames of all sizes in every search; awaiting user review", "timestamp": "2026-12-01T21:12:48+05:30" }
+{ "phase": "implementation", "command": "exports", "note": "Exports library and zero-second frames; awaiting user review", "timestamp": "2026-12-01T21:40:38+05:30" }

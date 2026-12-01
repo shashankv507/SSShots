@@ -608,7 +608,7 @@ export function createStudio(h) {
       if (job.status !== "done") return;
       job = await waitJob((await submitJob(kind, { stream: "detail_tour" })).id);
       if (job.status !== "done") return;
-      toast(`${kind === "render" ? "Final video" : "Preview"} ready: watch it in Videos`);
+      toast(`${kind === "render" ? "Final video" : "Preview"} ready: ${kind === "render" ? "saved in Videos → Exports" : "watch it in Videos"}`);
       if (S) showStatus(api, state.slug, "detail_tour");
     });
   }

@@ -104,7 +104,11 @@ Open it with **Edit** on the montage card. The plan is laid out under the latest
     each other's places and everything else stays in time order. **Reset order** goes back to chronological order.
 - **▶ Update preview** keeps the settings the montage was made with (music, length, profile; shown under
   **Made with**), so only your edits change. **Export final** does the same at full quality.
-- **Compare versions:** every render keeps the previous 3 per name in `out/<input>/<stream>/history/`, each with
+- **Exports** (*Videos* page): every **Export final** is kept as its own video until you delete it there, so one trip can
+  have many detail tours (of one or several photos) and many montages. **Download** saves a copy, **Delete** removes the
+  file for good (photos and frames stay), **Edit these photos** reopens a tour's photos with their frames as they are now.
+  *In progress* above it holds the montage and the tour you're working on.
+- **Compare versions:** all exports and the previous 3 previews are in `out/<input>/<stream>/history/`, each with
   the plan that made it.
   - Pick any two and play them in sync, with one seek bar and sound from either side.
   - The comparison lists the shots only in A, only in B, and those that moved.

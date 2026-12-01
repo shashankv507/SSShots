@@ -201,3 +201,8 @@
 - select_details: nesting/nearness only count within a size (test_nested updated accordingly).
 - Incident: closing the user's app with taskkill /T also closed Chrome (its child). Also: CUDA_VISIBLE_DEVICES= (empty) does not hide the GPU on Windows, so earlier "CPU" test runs used it; use -1.
 - Full suite: 181 passed, 1 failed (the old nesting rule), 1 skipped; after updating that test the affected files pass (58). Full suite not rerun after.
+
+<!-- 2026-12-01T21:40:38+05:30 [implementation] [exports] Every final export is kept and listed on the Videos page; 0 s per frame -->
+- User: changing the tour photo replaced the exported tour. Now each successful final render gets its own copy in <stream>/history, never pruned; GET/DELETE /api/{slug}/exports; unfinished renders (no report as new as the video) are never listed or archived. The tour card no longer shows another photo's video.
+- Seconds at each frame: minimum 0 (passes through); cuts keep 0.4 s to avoid flicker; 0 is saved (0 == False dropped it before).
+- Not done: one working montage and one working tour per trip remain; an export can't restore its frames or montage plan.
