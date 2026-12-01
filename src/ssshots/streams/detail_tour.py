@@ -358,7 +358,9 @@ def build_camera(asset: Asset, details: list[dict], full: View, aspect: float, m
         prev = dwell_end
     reveal_at = len(segments)  # a reveal length the user set is exact: the speed limits don't stretch it
     segments.append((full, move_ease, tp.reveal_s if exact_reveal else max(tp.reveal_s, vwn_length(prev, full, tp.rho) / tp.move_rate)))
-    segments.append(((full[0], full[1], full[2] * 0.985), "linear", tp.end_hold_s))
+    # a slow creep in, except when the whole photo is on screen: creeping would cut its edges again
+    whole = full[2] >= 0.99 * max(float(asset.width), asset.height * aspect)
+    segments.append(((full[0], full[1], full[2] * (1.0 if whole else 0.985)), "linear", tp.end_hold_s))
 
     fitted = []
     cur = start

@@ -264,6 +264,7 @@ def test_the_reveal_shows_the_whole_photo_in_every_shape(tour, aspect):
     r = path()
     peak = max(c[2] for c in r["frames"])  # the widest view: contains the photo both ways
     assert r["reveal_mode"] == "blurfill" and peak >= 4000 - 2 and peak * y / x >= 3000 - 2 and r["pad_colour"] is None
+    assert r["frames"][-1][2] == pytest.approx(peak, abs=2)  # to the very last frame
     first_moves = r["frames"][: int(len(r["frames"]) * 0.3)]
     frames_w = max(F["box"][2] - F["box"][0] for F in (F_A, F_B)) * 1.061  # (a wide frame in a tall video is padded itself)
     assert max(c[2] for c in first_moves) <= max(min(4000, 3000 * x / y), frames_w) + 1  # else none before the reveal
