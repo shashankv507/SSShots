@@ -85,3 +85,21 @@ def test_dependencies_doc_covers_every_declared_package():
     names = [re.split(r"[<>=!~\[ ]", d, maxsplit=1)[0].lower() for d in declared]
     missing = [n for n in names if n not in text and n.replace("-", "_") not in text]
     assert not missing, f"docs/DEPENDENCIES.md does not mention: {missing}"
+
+
+def test_committed_schemas_are_current(tmp_path):
+    from ssshots.core.schema import export_json_schemas
+
+    for f in export_json_schemas(tmp_path):
+        assert (DOCS / "schema" / f.name).read_text(encoding="utf-8") == f.read_text(encoding="utf-8"), \
+            f"docs/schema/{f.name} is stale: run `uv run ssshots schema`"
+
+
+def test_usage_doc_covers_every_tour_choice():
+    """Every key a photo's `tour:` entry (and a frame in it) can have is shown in the overrides.yaml example."""
+    from ssshots.core.overrides import Overrides, TourFrame, TourSpec
+
+    text = (DOCS / "USAGE.md").read_text(encoding="utf-8")
+    example = text[text.index("### overrides.yaml"):text.index("## Music")]
+    missing = [k for m in (Overrides, TourSpec, TourFrame) for k in m.model_fields if f"{k}:" not in example]
+    assert not missing, f"docs/USAGE.md's overrides.yaml example doesn't show: {missing}"

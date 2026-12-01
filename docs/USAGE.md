@@ -48,11 +48,12 @@ uv run ssshots ui --input D:\Trips\Goa  # also show a folder that hasn't been an
 ```
 
 It's an optional layer: the pipeline stays fully automatic and the CLI keeps working. UI jobs run the same code as
-the CLI and write the same plans, renders and run records. The UI writes only `overrides.yaml` and `labels.yaml`,
-keeping your comments. If a file changed somewhere else, it never silently overwrites your hand edits for the same photo.
+the CLI and write the same plans, renders and run records. Your choices go to `overrides.yaml` and `labels.yaml` (keeping
+your comments), settings profiles to `config/styles/` and directions to `config/directions/`. Your photos and clips are
+only read. After updating SSShots, restart it and reload the page. If a file changed somewhere else, it never silently overwrites your hand edits for the same photo.
 
-The UI opens on **Videos**: one card per video of the trip (a montage and a detail tour), each saying whether
-it's up to date. **Edit** opens the video's editor; **Library** holds the photos and clips. Tools for tuning and
+The UI opens on **Videos**: *In progress* has a card for the montage and the detail tour you're working on, each saying
+whether it's up to date; *Exports* below lists every finished video. **Edit** opens the video's editor; **Library** holds the photos and clips. Tools for tuning and
 checking the pipeline are under **⚙ Settings & diagnostics**. Each screen has one highlighted (blue) button: the
 usual next step.
 
@@ -74,7 +75,7 @@ excluding a file marks both.
 
 | Screen | What it shows / does |
 |---|---|
-| **Videos** (home) | A card per video: player, length, status, **Edit**, the next step (**▶ Update preview** or **Export final**; both keep the settings the video was made with), **Compare versions**, and for the tour **Change photos**. A video not made yet offers **Make a montage** / **Choose photos…**. |
+| **Videos** (home) | **Exports:** every finished video; see [Exports](#exports). **In progress:** a card for the montage and one for the detail tour: player, length, status, **Edit**, the next step (**▶ Update preview** or **Export final**; both keep the settings the video was made with), **Compare versions**, and for the tour **Change photos**. A video not made yet offers **Make a montage** / **Choose photos…**. |
 | **Library** | Every photo and clip with its verdict and reasons. Filter by Kept, Rejected, Photos, Clips, a reason, or name; sort by capture time. With no files checked yet, it offers **Check photos & clips** (the analysis). **Make a montage** plans one (with the first track in `music/`) and opens it; **Make a detail tour…** lets you click photos in the order to visit them, then opens the tour editor. Click a file for the inspector: preview, quality curves against the limits, sound, metadata, every decision about it, and your choices: **Always include**, **Exclude**, and **Your verdict** (a label for tuning). |
 | **Detail tour editor** | Frame the details of a photo by hand, with AI help; see [Detail Tour](#detail-tour). |
 | **Montage editor** | The montage as picture, clip-sound and music lanes under its video: always include, exclude, reorder. See [Montage timeline](#montage-timeline). |
@@ -82,7 +83,7 @@ excluding a file marks both.
 | ⚙ **Activity log** | Every run from the CLI or the UI: per-stage timings, files recomputed vs. cached, GPU models with peak memory, settings, log and errors. Buttons run any single step (check, plan, preview, render, evaluate labels) with extra `key=value` settings. |
 | ⚙ **Decision log** | Every keep/reject/select/skip decision from `logs/*.jsonl`, filterable by stage and verdict, searchable by file, reason or metric. |
 | ⚙ **Compare videos** | Two renders side by side; see [Montage timeline](#montage-timeline). |
-| ⚙ **Files & render reports** | Every output file of each video, and the render reports. |
+| ⚙ **Files & render reports** | Every output file of the videos in progress, and the render reports. |
 | ⚙ **System check** | Machine checks (`doctor`) on demand, the encoder in use, and all known folders. |
 | **Status** (top right) | What's running ("Making preview…"); click for the queue and live logs. One job runs at a time (one model on the GPU). A failed job shows its error. |
 
@@ -104,15 +105,25 @@ Open it with **Edit** on the montage card. The plan is laid out under the latest
     each other's places and everything else stays in time order. **Reset order** goes back to chronological order.
 - **▶ Update preview** keeps the settings the montage was made with (music, length, profile; shown under
   **Made with**), so only your edits change. **Export final** does the same at full quality.
-- **Exports** (*Videos* page): every **Export final** is kept as its own video until you delete it there, so one trip can
-  have many detail tours (of one or several photos) and many montages. **Download** saves a copy, **Delete** removes the
-  file for good (photos and frames stay), **Edit these photos** reopens a tour's photos with their frames as they are now.
-  *In progress* above it holds the montage and the tour you're working on.
 - **Compare versions:** all exports and the previous 3 previews are in `out/<input>/<stream>/history/`, each with
   the plan that made it.
   - Pick any two and play them in sync, with one seek bar and sound from either side.
   - The comparison lists the shots only in A, only in B, and those that moved.
   - Renders made before this feature have no plan snapshot, so they can be watched but not diffed shot by shot.
+
+### Exports
+
+Every **Export final** is kept as its own video on the *Videos* page until you delete it, so one trip can have many detail
+tours (of one or several photos) and many montages.
+
+- **Download** saves a copy, **Report** opens the render report.
+- **Delete** removes the video file for good (not to the Recycle Bin); your photos and frames stay.
+- **Edit these photos** (tours) reopens the photos with their frames **as they are now**, which may differ from the export.
+  An old montage can't be reopened for editing.
+- Only one tour and one montage are in progress at a time: choosing other photos replaces the tour in progress, but not
+  its exports or the frames saved with each photo.
+- An export that failed or is still running isn't listed. The newest export of each kind is stored twice (as
+  `final.mp4` and in `history/`).
 
 ### Settings
 
@@ -151,9 +162,8 @@ Other conveniences:
 Open it with **Edit** on the detail tour card, **Make a detail tour** on a photo in the Library inspector, or by
 selecting several photos in the Library (**Make a detail tour…**, or **Change photos** on the card).
 
-
 The panel on the right has three tabs:
-- **Choose** (what should the video show?): *Make versions*, *Find something* and *Suggest frames*, one open at a
+- **Choose** (what should the video show?): the AI director's *Direction*, then *Make versions*, *Find something* and *Suggest frames*, one open at a
   time. The AI model is at the bottom.
 - **Frame:** the selected frame, and the shape of new frames. Selecting or drawing a frame opens it.
 - **Video** (how does it move?): what the camera sees, pace, reveal, order and the tour's photos. Playing opens it.
@@ -173,20 +183,21 @@ The panel on the right has three tabs:
   and pan until it shows what you want, then **＋ Frame from view** (or **V**) makes exactly that a frame.
   Clicking a frame in the strip, or **Zoom to it**, fits that frame into the viewfinder.
 - **Zoom and pan** with the mouse wheel and drag, as in a map (the photo streams in tiles cut from the same master
-  the renderer uses). **Whole photo** resets the view.
+  the renderer uses). **Whole photo** shows all of it (inside the viewfinder, when that's on).
 - **Selecting frames:** only the selected frame is drawn bold, with resize handles, on top of the others. The
   others are faint outlines; click a frame's number tag on the photo, or its card in the strip, to select it.
 - **Draw a frame:** **＋ Draw frame** (or **F**), then drag. Frames can have **any shape**: the camera frames each
   one with the smallest video-shaped view that shows it whole. Tick **Draw new frames in the video's shape** for
   video-shaped frames instead. Drag a frame to move it, drag a corner to resize, **Delete** removes the selected one.
-- **＋ Frame from view** (or **V**): zoom and pan until the view shows what you want, then make exactly that view a
-  frame. With the lock on, it becomes the largest video-shaped frame inside the view.
+- **＋ Frame from view** with the viewfinder off uses everything you see. With *Draw new frames in the video's shape* on,
+  it becomes the largest video-shaped frame inside the view.
 - **Around a frame that doesn't match the video's shape** (*Frame* tab):
   - **Photo** (default): the rest of the photo around it. Only if the view runs past the photo's edges (e.g. a
     full-height tower in a landscape video) is that part filled with a blur of the photo.
   - **Blur:** everything outside the frame is blurred and dimmed while the camera rests there. It fades in on
     arrival and out before moving on.
-  - **Colour:** the same, filled with a colour you pick (also used past the photo's edges).
+  - **Colour:** the same, filled with a colour you pick. It's also used past the photo's edges, unless *At the end, show*
+    says otherwise, and it's the same colour as the ending's.
 
   The strip thumbnails and *What the camera sees* show the result.
 - **The whole photo as a frame:** **Whole photo** fits all of it in the viewfinder; **＋ Frame from view** then makes a frame
@@ -202,9 +213,10 @@ The panel on the right has three tabs:
     back**. A frame can differ: select it, then *Here the camera…*.
   - **Between frames:** **Swoop** (zoom out while travelling, then back in, which shows where the next detail is) or
     **Glide** (a straight move, no zooming out) or **Cut** (a half-second dissolve with no travel, so nothing gives
-    away where the frames are until the reveal).
+    away where the frames are until the reveal; at 0 seconds per frame the dissolves are shorter).
   - **At the end, show:** **Whole + blur** (the default: all of the photo, blur where its shape differs from the
-    video's), **Whole + colour**, or **Crop to fill** (no padding, but the photo's edges are cut off).
+    video's), **Whole + colour**, or **Crop to fill** (no padding, but the photo's edges are cut off). The whole photo is
+    held still at the end. Moves between frames never show padding.
   - **Final reveal:** exactly how long the zoom-out to the whole photo takes; a longer one also rests longer at the end.
   - **Back to the default pace** undoes all of these.
 - **In the video** (the strip) holds exactly what plays, in order. **✕** takes a frame out and puts it back in the
@@ -218,7 +230,7 @@ The panel on the right has three tabs:
   - **＋ Add** moves a card into the video, **✕** removes that one card, and nothing takes its place. Click a card to see
     it on the photo. Each card says where it came from: its size (*Close*, *Medium*, *Wide*), *Director*, *Found*, *Yours* (taken out) or *Removed*.
   - **Suggest 5 frames** (*Choose → Suggest frames*) adds the next best ones of a quick scan, the sizes taking turns (the first time a photo is
-    scanned takes about half a minute). It never repeats what you have or removed, and says when there are no more.
+    scanned takes about half a minute; scanning first also makes the director's searches quicker). It never repeats what you have or removed, and says when there are no more.
     **Ask the AI director** and **Find** put their results here too. **Bring back removed** restores removed cards.
   - The tray is kept per photo in this browser; **Undo** covers it.
   - Tours from before this: your own frames are unchanged. Frames the AI used to add by itself move to the tray and no
@@ -229,42 +241,43 @@ The panel on the right has three tabs:
     (about 1.8 GB, simpler picks, repeats itself more). Larger models take longer but give better results.
   - **Timing:** loading takes about 30 s the first time. Later director actions reuse the loaded model, until
     another AI step needs the GPU. A model not yet downloaded is fetched on first use (8.9 or 4.3 GB).
-  - **Ask the AI director** (*Suggest frames*): it proposes the photo's most interesting details, each with a name and a reason (about
-    30 s). They go to the suggestions; hover a card to read its reason.
+  - **Ask the AI director** (*Suggest frames*): it proposes frames of all three sizes following the direction, each with a
+    name (about 30–40 s once loaded). They go to the suggestions; hover a close frame's card for its reason.
   - **Find…:** type what you want ("the boat", "people on the bridge"); it's added as a frame, named by what you
     typed. Small things need a search of the full-resolution parts (15–30 s once loaded). It looks again up close and says so when the match looks like something else.
-  - **Direction** (top of *Choose*): what the director looks for. It drives *Make versions* and *Ask the AI director*,
-    and is remembered per trip. Two come built in: *Overlooked details* (small things, searched in parts at full
+  - **Direction** (top of *Choose*): what the director looks for. It drives *Make versions* and *Ask the AI director*
+    (not *Find*), and is remembered per trip in this browser. Two come built in: *Overlooked details* (small things, searched in parts at full
     resolution, hardest to guess first) and *Photographer's picks* (composed frames from the whole photo, ranked).
     **New…** copies the current one under a new name; **Edit this direction** changes its text, how it searches and how
     it orders. They are text files in `config/directions`, outside Git, with one part per line start: `GOAL:`,
     `LOOK FOR:`, `SKIP:`, `REWARD:`, `CHOOSE:`, `MY WORDS:` (only for you), `SEARCH:` (`parts` or `whole`) and `ORDER:`
     (`hide` or `best`). LOOK FOR and SKIP guide the search, REWARD the rating, GOAL and CHOOSE the selection. Changing
-    GOAL or CHOOSE of a direction that searches in parts doesn't need a new search.
+    GOAL or CHOOSE of a direction that searches in parts doesn't need a new search. Medium and wide frames are looked for
+    the same way whatever the direction says.
   - **Make versions** with *ORDER: best* compares the finished frames of each size side by side three times (reasons come from the first), adds
     an aesthetic scorer, and ranks them (#1, #2, …; the best of each size first): *Close to wide* and *Best first*. A **?** marks a place that wasn't steady. With *ORDER: hide*:
 
-    1. searches the photo in 12 full-resolution parts for things people would overlook, then the whole photo for
-       medium and wide frames;
+    1. searches the photo in 12 full-resolution parts for things people would overlook;
     2. looks at each one again up close, without being told its first name, and drops smudges and dull things;
     3. tests what each gives away: shown only that piece, what does it think the whole photo is?
-    4. makes up to three versions: *Fits your direction*, *Hardest to guess*, *What the others left out*. Each
+    4. adds medium and wide frames, picked across the photo by the aesthetic and interest scorer (these aren't tested);
+    5. makes up to three versions: *Fits your direction*, *Hardest to guess*, *What the others left out*. Each
        runs close to wide, the least telling first within a size, the whole photo last.
 
     Each version shows its frames; click one to see it on the photo, and *Why these* for the reasons. **How close**
-    trades mystery against sharpness. **Use this** puts it in the video (Cut moves,
-    an 8 s reveal); **Undo** goes back. Your own frames stay in every version unless you untick that. The first
-    search of a photo takes about 2 to 3 minutes; it's cached for the same direction and model. Versions are kept in this browser.
-  - **The names can still be wrong.** Look at the thumbnails. Names from *Ask the AI director* come from one quick look at a
-    shrunken photo and are wrong more often.
-  - Its proposals are cached per photo and model. The photo's `tour:` entry records `director:`, so the command
-    line uses them too.
+    (details only) trades mystery against sharpness. **Use this** puts it in the video; with *ORDER: hide* that also sets
+    Cut moves and an 8 s reveal, with *ORDER: best* it keeps your pace. **Undo** goes back. Your own frames stay in every version unless you untick that. The first
+    search of a photo takes about 2 to 3 minutes plus loading; later ones reuse it, for the same direction and model (and,
+    for medium and wide frames, the same video format). *Options → Search the photo again* starts over. Versions are kept in
+    this browser.
+  - **Check the frames yourself.** Names can be wrong, most often from *Ask the AI director*, and frames of the same place
+    get similar names. Some reasons criticise their own frame, some wide frames are mostly sky, and a subject can be cut
+    off. Trust the top few ranks more than the rest.
 - **Watch without rendering:** the yellow line is the camera path; the slider (or ▶) shows the real video frame at
   any moment under *What the camera sees*, and the tour length updates as you edit.
 - **Other choices:**
   - **Order:** **My order** (the frame strip; reordering switches to it) or **Shortest path** (the smoothest
     camera path).
-  - **Video shape:** landscape 16:9 or portrait 9:16.
 - **Photos in this tour** (*Video* tab): the tour's photos in play order, joined with crossfades. Click one to edit
   its frames, ✕ leaves it out, **Add more photos…** / **Change photos…** goes to the Library.
 - **▶ Update preview** makes a quick 540p video; **Export final** the full-quality one. Both say when they're ready.
@@ -286,14 +299,20 @@ The panel on the right has three tabs:
     │   └── rois/<id>.json          per toured photo: chosen and rejected detail boxes with scores
     ├── logs/<stage>.jsonl          every decision with its reason (quality, montage selection, ...)
     ├── report/index.html           contact sheet
-    ├── overrides.yaml              your hand edits (create it yourself; see below)
+    ├── runs/<time>-<command>.json  every run: stages, timings, models, settings, log
+    ├── overrides.yaml              your choices (the UI writes it, or create it yourself; see below)
     └── detail_tour/ | smart_montage/
         ├── edit_plan.json          the edit: every shot, camera move and sound piece; editable
-        ├── preview.mp4, preview_report.txt
-        └── final.mp4, final_report.txt
+        ├── preview.mp4, preview_report.txt, preview_plan.json    (the plan that made it)
+        ├── final.mp4, final_report.txt, final_plan.json
+        └── history/                every export, and the previous 3 previews, each with its report and plan
+config/
+├── default_style.yaml              the settings
+├── styles/<name>.yaml              your profiles
+└── directions/<name>.txt           your AI director directions (outside Git)
 ```
 
-Model weights download on first use to `~/.cache/huggingface` (Florence-2, CLIP) and `~/panns_data` (PANNs);
+Model weights download on first use to `~/.cache/huggingface` (Florence-2, CLIP, the AI director) and `~/panns_data` (PANNs);
 see [DEPENDENCIES.md](DEPENDENCIES.md).
 
 ## Reading the contact sheet
@@ -327,7 +346,7 @@ You have three levels of control, from lightest to heaviest:
 
 ### overrides.yaml
 
-Create `out/<folder>-<hash>/overrides.yaml`. It's read by `analyze` (bans) and `plan`.
+`out/<folder>-<hash>/overrides.yaml` is written by the UI, or create it yourself. It's read by `analyze` (bans) and `plan`.
 
 ```yaml
 ban: ["*IMG_0042*", "3fa9c1"]        # path globs or content-id prefixes (>= 6 hex characters): never use
@@ -335,23 +354,25 @@ pin: ["3fa9c1@12.5-16.0", "b77e02"]   # montage: always include (a clip range, o
 order: ["b77e02", "3fa9c1"]            # montage: these files swap into each other's places in this sequence (Timeline drag)
 tour:                                 # Detail Tour choices per photo (the UI writes these for you)
   "4c3027cef26f":
-    mode: assist                      # auto | assist (default: suggestions play) | manual (only frames you kept)
+    mode: manual                      # auto | assist (default: AI frames fill up) | manual (only your frames; what the UI saves)
     order: keep                       # keep (your order) | auto (shortest camera path)
-    ai_frames: 8                      # how many AI frames to suggest (no fixed maximum); default: tour.n_details
+    ai_frames: 8                      # auto/assist: how many AI frames (no fixed maximum); default: tour.n_details
     ai_close: true                    # let suggestions sit closer together (more fit)
     speed: 1.5                        # camera speed factor, 0.25-10 (2 = twice as fast: a shorter video)
-    dwell_s: 2.0                      # seconds at each frame (default: tour.dwell_s)
+    dwell_s: 2.0                      # seconds at each frame (default: tour.dwell_s); 0 passes through
     arrive: hold                      # at each frame: push (default) | hold | pull
     moves: glide                      # between frames: swoop (default) | glide | cut
     reveal_s: 8                       # seconds of the final zoom-out (default: tour.reveal_s)
+    reveal: blur                      # the ending: blur | colour (whole photo, padded) | crop; default: tour.reveal_mode
     brief: "..."                      # this photo's addition to the chosen direction
     surround: blur                    # around frames of another shape: photo (default) | blur | colour
-    surround_colour: "#203040"        # the fill for surround: colour
-    director: qwen3-vl-4b             # the AI director whose proposals for this photo join the suggestions
+    surround_colour: "#203040"        # the fill for surround: colour and reveal: colour
+    director: qwen3-vl-4b             # auto/assist: also use this AI director's cached proposals (set by hand)
     story: "Hardest to guess: ..."    # the director's version in use (shown in the editor, not in the video)
+    story_model: qwen3-vl-4b          # which director model made it
     frames:                           # source pixels x1, y1, x2, y2
       - {box: [1646, 611, 3400, 1597], label: village, dwell_s: 3.0, arrive: push}   # a frame may override arrive
-      - {box: [459, 4958, 3570, 6708], label: person, keep_soft: true}   # kept although below the budget
+      - {box: [459, 4958, 3570, 6708], label: person, keep_soft: true, note: "why it's here"}   # kept although below the budget
     dismissed: [[3500, 1750, 5250, 2736]]   # AI suggestions never to use again
 roi:                                  # older form, still read as manual frames
   "9d02ee": [[1200, 800, 2400, 1475]]
@@ -376,8 +397,11 @@ Put tracks in `music/` (git-ignored) and record their licence in `music/README.m
 | `doctor`: `enc:h264_nvenc WARN driver too old: needs >= 610` | The FFmpeg 9 build needs NVIDIA driver ≥ 610. Renders use the CPU encoder (libx264) automatically. Update the driver to get GPU encoding; nothing else changes. |
 | `no photo has 2+ detail regions within the pixel budget` | The photo is too low-resolution for the output size. Use a higher-resolution photo, `--set resolution=540p`, or `--set tour.min_native_ratio=0.7`. |
 | Tour moves feel slow | `--set tour.max_pan_speed=0.25` (and/or `tour.dwell_s`), re-plan, re-render. |
+| A new button or screen is missing, or saving fails after an update | Restart `ssshots ui` and press Ctrl+F5: the page is newer than the running app. |
+| The AI director is very slow, or `VRAM` errors | Another program is using the GPU, or a second SSShots is open. Close it; the 4 GB card holds one director model. |
+| **Browse with Windows…** does nothing visible | The window opens on the computer running SSShots. Use the list, or paste the path. |
 | A montage repeats near-identical shots | Lower `montage.near_duplicate` (e.g. 0.92). |
 | Montage shorter than the target | Not enough usable material. Check rejections on the contact sheet; lower quality thresholds. |
 | `music file not found` | `music=` paths are relative to the project folder (`music/<file>`), or absolute. |
 | First `plan` is slow | One-time model downloads (Florence-2 ~0.5 GB, CLIP ~0.6 GB, PANNs ~0.33 GB). Later runs use the cache. |
-| Out of disk | Delete `.cache/` (rebuilt on demand) or old `out/<folder>-*` folders. |
+| Out of disk | Delete exports you don't need (*Videos* page), `.cache/` (rebuilt on demand), or old `out/<folder>-*` folders (they hold your `overrides.yaml` and exports). |

@@ -22,7 +22,7 @@ Everything in this folder except this README and `labels.yaml` is git-ignored, s
 ```powershell
 uv run ssshots analyze samples           # index + contact sheet (out/samples-*/report/index.html)
 uv run ssshots eval init samples         # writes samples/labels.yaml pre-filled with predictions
-# edit samples/labels.yaml: fix every verdict you disagree with (keep | reject | reject:<reason>)
+# edit samples/labels.yaml (or set "Your verdict" in the UI's Library): fix every verdict you disagree with (keep | reject | reject:<reason>)
 uv run ssshots eval quality samples      # agreement; G1 passes at >= 90%
 uv run ssshots eval quality samples --sweep quality.jitter_max=0.004:0.016:0.002
 ```

@@ -143,7 +143,7 @@ def load_profile(project_dir: Path, name: str) -> dict[str, Any]:
 def save_profile(project_dir: Path, name: str, values: dict[str, Any]) -> dict:
     diff = changed(values)
     p = _profile_path(project_dir, name)
-    header = (f"# SSShots style profile '{name}' (saved from the Tune screen). Only settings that differ from\n"
+    header = (f"# SSShots style profile '{name}' (saved from the Settings screen). Only settings that differ from\n"
               f"# config/default_style.yaml. Use with: uv run ssshots plan <folder> --style {p.relative_to(project_dir).as_posix()}\n")
     body = yaml.safe_dump(nest(diff), sort_keys=True, allow_unicode=True) if diff else "{}\n"
     atomic_write_text(p, header + body)

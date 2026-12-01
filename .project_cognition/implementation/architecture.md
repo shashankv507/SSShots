@@ -1,13 +1,40 @@
 ---
 active_plan: plan_002
-updated: 2026-11-29
-state: plan-002-ui-4-built
+updated: 2026-12-01
+state: plan-002-built-and-extended
 ---
 # Architecture: Current State
 
-**Status:** PLAN_001 (MVP) built; PLAN_002 UI-1 (foundation: `ssshots ui`, jobs, run records, Runs/Media/Decisions/Outputs/Status) built; UI-1..UI-4 built (runs, media, Tour Studio, Tune, Timeline + render comparison). PLAN_002 complete pending user review.
-`samples/` plus labels; **gate G2** needs a visual judder check of a tour of a real high-res photo.
-Target design: `plans/plan_001.md`.
+**Status:** PLAN_001 (MVP) and PLAN_002 (UI-1..UI-4) are built, then extended at the user's request: workflow-based UI,
+tour controls, video formats, AI director, directions, frame sizes, whole-photo framing, exports, folder dialog.
+**Open:** gate G1 (the user's labels). Gate G2 was met on real photos. User guide: `docs/USAGE.md`.
+
+## Key design points (AI director, directions, frame sizes)
+- **One approach, many directions.** A direction is a text file of parts; `parse_brief` gives each step only its own parts.
+  SEARCH (parts|whole) and ORDER (hide|best) switch between the two search and ordering methods.
+- **The model's word is checked.** Details are named again from a blind full-resolution close-up and re-pointed; a guess
+  test measures what each gives away. Its self-rated clarity and 1–5 ratings proved useless.
+- **The model can't search by size** (it boxes objects whatever it's asked), so close frames come from its search and
+  medium/wide ones from windows picked by the CLIP aesthetic + interest scorer (reusing the quick scan's scores).
+  Bands are shares of the largest video-shaped view: close 8–25%, medium 25–50%, wide 50–85% (`director.BANDS`).
+- **Ranking** is within a size: three shuffled side-by-side comparisons averaged (one comparison moved a frame up to 9 of
+  10 places), half the weight to the aesthetic scorer; `unsure` marks disagreement.
+- **Searches are cached** by photo, model and only the direction parts that shape them (`search_key`); medium/wide by photo,
+  model and aspect. Change the cache key's number when a search changes.
+- The director is kept warm between its own actions; any other model's pass unloads it first.
+
+## Key design points (Detail Tour framing and the editor)
+- The strip is exactly what plays (`mode: manual`); suggestions live in a tray in the browser and never play by themselves.
+- The reveal shows the whole photo by default (`blurfill`); padding appears only where a frame or the reveal asks for it
+  (`camera_frames` caps the view halfway through a move). The whole photo is held still at the end.
+- A frame may have any shape; the camera uses the smallest video-shaped view that contains it, padded if necessary.
+- Nesting and nearness rules count only between frames of one size; automatic tours take sizes in turn, close to wide.
+- With cuts each frame stays at least 0.4 s (`MIN_CUT_REST_S`), so 0 seconds per frame never flickers.
+
+## Key design points (exports)
+- ffmpeg writes `final.mp4` in place, so a render counts as complete only when its report is at least as new as the video.
+- Each complete final gets its own copy in `history/` right away and is never pruned; previews keep 3. Export id = timestamp
+  of the video; deleting an export also removes `final.mp4` when it's the same one, so it can't come back.
 
 ## Key design points (Phase 5)
 - Sound is planned, not improvised: every clip-sound piece and the music (with its gain envelope) are AudioItems in
@@ -31,6 +58,7 @@ Target design: `plans/plan_001.md`.
 | Module | Role |
 |---|---|
 | `core/tools.py` | Binary lookup (PATH + winget dirs), UTF-8 subprocess runner |
+| `doctor.py` | Machine checks (tools, codecs, GPU, packages, disk) for `ssshots doctor` and the UI's System check |
 | `core/capabilities.py` | Probes encoders (real test encode), filters, HLG tonemap → `.cache/capabilities.json` |
 | `core/ffmpeg.py` | `ffmpeg()` (filter graphs via `-/filter_complex <file>`), `ffprobe_json()`, `encoder_args()` (NVENC or libx264 from capabilities), `BT709_SETPARAMS` |
 | `core/hashing.py` | Asset id = xxh3_128(size + first/last 4 MiB); `FileRegistry` (size, mtime_ns) fast path in `.cache/files.json` |
@@ -39,9 +67,10 @@ Target design: `plans/plan_001.md`.
 | `core/config.py` | `StyleConfig` (strict pydantic) from `config/default_style.yaml` ← user style ← dotted overrides |
 | `core/timebase.py` | Rational rates, frame↔second conversion, `ProxyMap` (proxy↔source time) |
 | `core/schema.py` | `Asset`, `Window`, `ROI`, `MediaIndex`, `EditPlan` (`VideoItem`, `AudioItem`, `CameraKey`), JSON Schema export |
-| `core/overrides.py` | `overrides.yaml` (ban/pin/roi/duration/order), parsed as strings so id prefixes are kept intact |
+| `core/overrides.py` | `overrides.yaml` (ban/pin/order/tour/roi/duration), parsed as strings so id prefixes are kept intact |
 | `core/decisions.py` | `DecisionLog` JSONL per stage; `read_decisions` |
-| `core/models.py` | `gpu_model()`: one model resident at a time, peak VRAM logged, 3.5 GB hard limit |
+| `core/models.py` | `gpu_model()`: one model resident at a time, peak VRAM logged, 3.5 GB hard limit; `keep_warm` leaves the AI director loaded until another model's pass |
+| `analyzers/director.py` | AI director (Qwen3-VL 4B/2B, 4-bit): directions (`parse_brief`, `search_key`), `explore` + `verify` (parts), `compose` (whole), `wider` (medium/wide windows), `name_scenes`, `rank_frames`, `treatments` (versions), `propose`, `find`, `name_boxes` |
 | `core/workspace.py` | Paths: shared `.cache/`, per-input `out/<slug>/` (media_index, logs, overrides, streams) |
 | `ingest/scanner.py` | Discover → identify (parallel hashing) → incremental `assets.json`; duplicate-file and moved-file handling |
 | `ingest/metadata.py` | Batched exiftool + ffprobe + PIL header: display dims/rotation, HDR, bit depth, VFR (packet spacing), audio, origins, device id, GPS, `time_utc` with source + confidence |
@@ -56,8 +85,8 @@ Target design: `plans/plan_001.md`.
 | `analyzers/vision_models.py` | Florence-2-base (fp16) object boxes; CLIP ViT-B-32 + LAION aesthetic head; prompt lists |
 | `analyzers/rois.py` | Detail candidates in output aspect (windows, saliency peaks, Florence boxes) scored by detail/saliency/interest/aesthetic + effective-resolution factor k; cached per photo + aspect |
 | `renderers/camera.py` | Eases, `VWNPath` (van Wijk–Nuij), `sample`, `clamp_view`, `camera_frames`, `motion_stats` |
-| `streams/detail_tour.py` | Photo choice, `select_details` (budget/overlap/zoom), `order_details` (shortest vWN path), `build_camera` (speed-limited), plan + `media_index/rois/<id>.json` |
-| `renderers/frames.py` | `PhotoFrameRenderer`: trilinear pyramid, sub-pixel cubic warp, blurfill composite; threaded `render_photo_item` |
+| `streams/detail_tour.py` | Photo choice, `user_frame` (any shape, sharpness), `select_details` (budget/overlap/zoom, sizes in turn), `order_details` (shortest vWN path), `build_camera` (speed-limited; push/hold/pull, swoop/glide/cut), reveal mode and padding, mattes and dissolves, plan + `media_index/rois/<id>.json` |
+| `renderers/frames.py` | `PhotoFrameRenderer`: trilinear pyramid, sub-pixel cubic warp, blur or colour composite past the photo's edges, mattes around free-shape frames, dissolves at cuts; threaded `render_photo_item` |
 | `renderers/render_plan.py` | Per-item intermediates → one-graph assembly (xfade/concat) → output; `render_report` |
 | `core/ffmpeg.py` `FrameWriter` | Raw BGR pipe → H.264 with explicit BT.709 RGB→YUV |
 | `analyzers/embeddings.py` | CLIP embeddings: 1 per photo, 1 per second of video (window = mean of its samples); aesthetic + interest |
@@ -67,23 +96,25 @@ Target design: `plans/plan_001.md`.
 | `analyzers/audio_tags.py` | PANNs CNN14 per-second AudioSet tags → ambient `interest` (featured minus nuisance classes) |
 | `streams/montage_audio.py` | `safe_span` (speech-safe cuts), `snap_to_beats`, `sync_items` (J/L-cuts, fades, dull-sound gain), `music_envelope` (ducking), `music_item` |
 | `renderers/audio_mix.py` | Decode → gain/fades/envelope in numpy → sum → two-pass loudnorm + limiter → mux (video copied) |
-| `ops.py` | Shared analyze / plan / render operations used by the CLI **and** UI jobs (one code path, one run record each) |
+| `ops.py` | Shared analyze / plan / render / suggest / caption / director operations, and the exports list (`exports`, `delete_export`), used by the CLI **and** UI jobs (one code path, one run record each) |
 | `core/runs.py` | Run records `out/<input>/runs/<ts>-<command>.json`: stages, recompute counts, GPU models + peaks, summary, log, errors |
-| `ui/server.py` | FastAPI app (127.0.0.1): inputs registry, assets/inspector, thumbs and seekable proxies, decisions, runs, outputs (stale-render check), guarded edits, jobs + SSE; path-traversal guard |
+| `ui/server.py` | FastAPI app (127.0.0.1): inputs registry, assets/inspector, thumbs and seekable proxies, decisions, runs, videos, exports, outputs (stale-render check), directions, folder browser, guarded edits, jobs + SSE; path-traversal guard; pages sent with `no-cache` |
+| `ui/folders.py` | Add folder: places, listing with time-limited recursive photo/clip counts, Windows' folder window (Tk in its own process) |
 | `ui/jobs.py` | Single-worker job queue (keeps one GPU model at a time) over `ops`, live logs incl. pipeline warnings |
-| `ui/edits.py` | Round-trip (comment-preserving) edits of `overrides.yaml` (ban/pin) and `labels.yaml`, mtime-guarded (409 on conflict), validated before write |
-| `ui/static/` | No-build frontend (index.html, app.js, style.css): Runs, Media + inspector (SVG charts, ROI overlay), Decisions, Outputs, Status, Jobs drawer |
-| `ui/studio.py` | Tour Studio: DZI tiles from the master, per-frame budget/overlap checks (planner's `user_frame`), AI suggestions from cached candidates (never runs a model inline), side-effect-free camera-path preview, single-frame renders |
-| `ui/static/studio.js` + `vendor/openseadragon.min.js` | Studio frontend: deep zoom, aspect-locked draw/move/resize, suggestions accept/dismiss, frames list (labels, dwell, fix/keep-soft, reorder), mode/order, path overlay, scrub, photo strip |
-| `core/overrides.py` `TourSpec` | `tour:` per photo: mode auto/assist/manual, order keep/auto, frames (box, dwell_s, label, keep_soft), dismissed; legacy `roi:` = manual |
+| `ui/edits.py` | Round-trip (comment-preserving) edits of `overrides.yaml` (ban/pin/order/tour) and `labels.yaml`, guarded by a version stamp (409 on conflict), validated before write; directions in `config/directions/` (built-ins restorable) |
+| `ui/static/` | No-build frontend (index.html, app.js, style.css): Videos with exports, Library + inspector (SVG charts, ROI overlay), folder dialog; under ⚙ Activity log, Decision log, Files, System check; jobs drawer |
+| `ui/static/edit.js` | What the two editors share (header, status) |
+| `ui/studio.py` | Tour Studio: DZI tiles from the master, per-frame budget/overlap checks (planner's `user_frame`), AI suggestions from cached candidates (`more`: sizes take turns; never runs a model inline), side-effect-free camera-path preview, single-frame renders |
+| `ui/static/studio.js` + `vendor/openseadragon.min.js` | Detail tour editor: deep zoom, viewfinder, free-shape or locked frames, strip + suggestions tray, undo/autosave, tabs Choose (direction, versions, find, suggest) / Frame / Video (pace, ending, order, photos), path overlay, scrub |
+| `core/overrides.py` `TourSpec` | `tour:` per photo: mode auto/assist/manual, order keep/auto, frames (box, dwell_s, label, keep_soft, arrive, note), pace (speed, dwell_s, arrive, moves, reveal_s), ending (`reveal`), surround + colour, brief, story, dismissed; legacy `roi:` = manual |
 | `core/config_meta.py` | Single source for every setting's description, "when to change", cost (verdict/plan/analysis) and slider range; Tune tabs |
 | `docs_gen.py` | Generates docs/CONFIGURATION.md from the model + config_meta (`ssshots docs`); a test fails if stale |
 | `ui/tune.py` | Tune backend: settings schema, profiles in config/styles/ (only non-default keys), live re-score via `analyze(write=False)` with flips vs index + label agreement, sweeps |
 | `ui/static/tune.js` | Tune screen: sectioned forms with cost badges and reset, live effect, sweep chart, profiles; app.js also: folder picker, music dropdown, Media sort, chart click-to-seek |
 | `ui/static/timeline.js` | Timeline: picture/clip-sound/music lanes with beats and playhead over the latest render; pin/ban/drag-reorder into overrides.yaml; re-plan with the last plan's settings; side-by-side render comparison with shot diff |
-| `ops.archive_render` | Before each render: copies `<name>.mp4/_report.txt/_plan.json` to `history/` (newest 3 per name); the plan snapshot is written only after a successful render |
+| `ops.archive_render` | Before each render: copies `<name>.mp4/_report.txt/_plan.json` to `history/` (newest 3 per name; every `final` is kept, and copied right after a successful render too); the plan snapshot is written only after a successful render |
 | `streams/smart_montage.apply_order` | `overrides.yaml order:` — listed files swap into each other's slots; the rest stays chronological |
-| `cli.py` | `doctor`, `scan`, `analyze`, `report`, `eval init`, `eval quality`, `plan --stream detail_tour\|smart_montage`, `preview`, `render`, `schema` |
+| `cli.py` | `doctor`, `scan`, `analyze`, `report`, `eval init`, `eval quality`, `plan --stream detail_tour\|smart_montage`, `preview`, `render`, `ui`, `docs`, `schema` |
 | `tests/fixtures/make.py` | Synthetic media cropped from a photo-like texture with known motion: steady, smooth pan, shake, blur, pocket, portrait, VFR, HLG, two shots, rotation metadata, burst, EXIF-rotated + dated, HEIC, 12 MP, tiny |
 
 ## Key design points (Phase 2)
@@ -92,8 +123,10 @@ Target design: `plans/plan_001.md`.
 - **Shot cuts** use histogram distance (shake-invariant) instead of PySceneDetect.
 
 ## Conventions
+- Older names in code comments: Tour Studio = Detail tour editor, Tune = Settings, Media = Library, Runs = Activity log.
 - Timeline = integer frames at plan fps. Source in/out = source seconds (µs-rounded), origin = first video PTS.
 - Every verdict goes through `DecisionLog` (reports are generated from it).
+- Tests off the GPU need `CUDA_VISIBLE_DEVICES=-1` (an empty value doesn't hide it on Windows).
 - SDR video chains end with `BT709_SETPARAMS`; FFmpeg 9 ignores output `-color_*` flags.
 
 ## Machine facts (verified)

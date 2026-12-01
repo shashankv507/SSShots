@@ -5,11 +5,16 @@ following an **Idea Stream**. It runs entirely on a Windows laptop with a 4 GB G
 local models: no cloud, no subscriptions, no accounts.
 
 **Streams available now:**
-- **Zoom & Pan Detail Tour:** finds the interesting details in a high-resolution photo (including people and
-  animals), glides between them without ever showing soft upscaled pixels, then pulls back to reveal the whole photo.
+- **Zoom & Pan Detail Tour:** finds close, medium and wide frames in a high-resolution photo, moves between them
+  (swoop, glide or cut), then pulls back to reveal the whole photo, padded with blur where its shape differs from the
+  video's. Choose the frames yourself, let the AI suggest them, or both; frames that would look soft are marked.
 - **Smart Mixed Montage:** picks the best, most varied shots from photos and video clips across the whole trip.
   It skips shaky, blurry and pocket footage, cuts on the music's beat, keeps clip sound with J/L-cuts, dips the
   music under speech and ambient sound, and normalises loudness to −14 LUFS.
+
+**A local web UI** (`uv run ssshots ui`) covers the whole journey: add a folder, check its photos and clips, edit tours and
+montages, and export as many videos as you like. An optional **AI director** (a vision-language model on your GPU) looks
+at a photo and proposes frames following a *direction* you choose or write.
 
 Every keep/reject decision has a written reason (contact sheet, decision logs, render reports). Edit decisions
 are a plain JSON plan you can inspect or change before rendering.
@@ -21,6 +26,7 @@ winget install Gyan.FFmpeg astral-sh.uv OliverBetz.ExifTool yt-dlp.yt-dlp
 uv sync --extra ml                 # Python 3.12 + CUDA PyTorch + models' libraries
 uv run ssshots doctor              # check tools, codecs, GPU
 
+uv run ssshots ui                  # everything in the browser, or step by step from the command line:
 uv run ssshots analyze samples     # index + quality filter -> out/samples-*/report/index.html
 uv run ssshots plan samples --stream detail_tour
 uv run ssshots render samples --stream detail_tour
@@ -28,13 +34,14 @@ uv run ssshots plan samples --stream smart_montage --set target_duration_s=60 --
 uv run ssshots render samples --stream smart_montage
 ```
 
-Model weights (~1.4 GB in total) download on first use.
+Model weights (~1.4 GB in total) download on first use. The AI director's model (8.9 GB, or 4.3 GB for the smaller one)
+downloads only when you first use it.
 
 ## Documentation
 
 | Document | Contents |
 |---|---|
-| [docs/USAGE.md](docs/USAGE.md) | Workflow, every command, output locations, contact sheet, tuning with labels, `overrides.yaml`, troubleshooting |
+| [docs/USAGE.md](docs/USAGE.md) | Workflow, every command, the UI (Videos, exports, editors, AI director), output locations, contact sheet, tuning with labels, `overrides.yaml`, troubleshooting |
 | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Every setting: default, effect, when to change it |
 | [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) | System tools, Python packages, models (size, GPU memory, licence), storage, hardware |
 | [config/default_style.yaml](config/default_style.yaml) | The settings themselves, commented |
@@ -48,11 +55,14 @@ Model weights (~1.4 GB in total) download on first use.
 
 ## Status
 
-The MVP pipeline (PLAN_001 Phases 0–5) is complete: 111 tests (`uv run pytest`). It has been validated on 30 real
+The MVP pipeline (PLAN_001 Phases 0–5) and the local UI (PLAN_002) are built, and the UI has been extended since with the
+AI director, directions, frame sizes, whole-photo framing and the exports list (see the
+[project log](.project_cognition/log.md)). `uv run pytest` runs about 200 tests. The pipeline has been used on 30 real
 33 MP photos with a CC BY music track.
 
 Still open:
-- Gate G1 needs your labels and some real phone clips, to validate the video half of the quality filter, clip
-  sound and speech handling on real footage.
-- GPU video encoding waits on an NVIDIA driver update (CPU encoding is used meanwhile).
-- PLAN_002 (local UI): The local UI is built (`uv run ssshots ui`), opening on your Videos (a card per video with its status and next step); one editor layout for the Detail Tour (hand-picked pan & zoom frames as a slide strip, autosave, undo) and the Montage (timeline with always-include/exclude/reorder); a quality-checked Library with an inspector; Settings (live effect, profiles), activity and decision logs, render comparison and system checks sit under one menu.
+- Gate G1 needs your corrected labels, to validate the quality filter (its video half especially), clip sound and
+  speech handling on real footage.
+- The AI director's names, reasons and rankings are helpful but not reliable: check the frames yourself. Its quality has
+  only been judged by eye, on a handful of photos.
+- GPU video encoding waits on an NVIDIA driver update (≥ 610); the CPU encodes meanwhile.

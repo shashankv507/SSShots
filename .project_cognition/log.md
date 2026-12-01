@@ -219,3 +219,8 @@
 
 <!-- 2026-12-01T23:30:29+05:30 [implementation] [add-folder] New Add folder dialog -->
 - Windows' own folder window (own process, topmost), pasted paths, places incl. OneDrive, breadcrumbs, filter, recursive photo/clip counts with a time limit. 196 tests pass, 1 skipped; dialog checked in a browser with the Windows window simulated; the real window checked separately (opens ~3 s, on top, closes).
+
+<!-- 2026-12-01T23:47:41+05:30 [documentation] [update-docs] all project documentation -->
+- Checked README, docs/, architecture, plan 002, problem statement, samples/music READMEs against code and machine; updated all but music/README. Regenerated CONFIGURATION.md and the JSON schemas (edit_plan was stale).
+- New tests: committed schemas are current; every overrides.yaml tour key is documented. All document links checked.
+- Not created: .project_cognition/docs/<feature>.md (docs/USAGE.md already holds that). Historical files (requirements, current-analysis, proposed-approach, plan 001) left as they are.

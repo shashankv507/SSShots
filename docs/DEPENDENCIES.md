@@ -42,6 +42,8 @@ Python **3.12** (via `uv python install 3.12`). Install: `uv sync --extra ml`.
 | fastapi | 0.165.0 | Local UI: web API (`ssshots ui`) |
 | uvicorn | 0.55.0 | Local UI: web server (127.0.0.1 only) |
 | ruamel-yaml | 0.19.1 | Local UI: edits `overrides.yaml` / `labels.yaml` without losing your comments |
+| bitsandbytes | 0.50.2 | Loads the AI director's model in 4 bits so it fits the 4 GB GPU |
+| accelerate | 1.16.0 | Places the 4-bit model on the GPU while loading |
 
 ### AI/audio (`ml` extra)
 
@@ -50,8 +52,6 @@ Python **3.12** (via `uv python install 3.12`). Install: `uv sync --extra ml`.
 | torch (CUDA 12.6 build) | 2.14.1+cu126 | Runs every model, on the GPU when available |
 | open_clip_torch | 4.2.2 | CLIP ViT-B-32: "interesting" and aesthetic scores, embeddings for variety and pairing |
 | transformers | 5.24.1 | Florence-2 object detection and captions; Qwen3-VL (AI director); native classes, no remote code |
-| bitsandbytes | 0.50.2 | Loads the AI director's model in 4 bits so it fits the 4 GB GPU |
-| accelerate | 1.16.0 | Places the 4-bit model on the GPU while loading |
 | silero-vad | 6.3 | Speech detection (cut protection, music ducking) |
 | librosa | 1.0.1 | Beat tracking, onsets, resampling |
 | panns_inference | 0.1.1 | Ambient sound tagging (PANNs CNN14); pulls in torchlibrosa 0.1.0 |
@@ -68,10 +68,12 @@ downloads at run time. One third-party library is vendored there:
 
 | Library | Version | Used for | Licence |
 |---|---|---|---|
-| OpenSeadragon | 5.0.1 | Deep zoom in the Tour Studio | BSD-3-Clause (`ui/static/vendor/OPENSEADRAGON-LICENSE.txt`) |
+| OpenSeadragon | 5.0.1 | Deep zoom in the Detail tour editor | BSD-3-Clause (`ui/static/vendor/OPENSEADRAGON-LICENSE.txt`) |
 
 Browser checks during development drove the installed Edge with Playwright, run ad hoc
 (`uv run --with playwright ...`). It is not a project dependency.
+
+The **Browse with Windows…** button uses Tk, which comes with Python (no extra package).
 
 Installed transitively and worth knowing: torchvision 0.29.2 (with torch), torchlibrosa 0.1.0 (with panns_inference).
 
@@ -84,7 +86,7 @@ Downloaded automatically on first use. No accounts or tokens are needed.
 | Florence-2-base | Object boxes for tour details (people, buildings…) | Hugging Face `florence-community/Florence-2-base` | ~0.46 GB | 0.61 GB (fp16) | `~/.cache/huggingface` | MIT |
 | CLIP ViT-B-32 (OpenAI weights) | Interest + aesthetic scoring, embeddings | Hugging Face `timm/vit_base_patch32_clip_224.openai` (via open_clip) | ~0.6 GB | 1.04 GB (with the aesthetic head) | `~/.cache/huggingface` | MIT |
 | LAION aesthetic predictor v1 (ViT-B/32 linear head) | Aesthetic score | GitHub `LAION-AI/aesthetic-predictor` | 3 KB | (part of CLIP) | `.cache/models/` | MIT |
-| Qwen3-VL-4B-Instruct (AI director, default) | Detail tour: proposes named details with reasons, finds what you ask for, searches for overlooked details and makes versions from your brief, names suggestions | Hugging Face `Qwen/Qwen3-VL-4B-Instruct` | 8.9 GB | 3.2 GB (4-bit) | `~/.cache/huggingface` | Apache 2.0 |
+| Qwen3-VL-4B-Instruct (AI director, default) | Detail tour: proposes frames, finds what you ask for, searches a photo following a direction, names and ranks frames, makes versions | Hugging Face `Qwen/Qwen3-VL-4B-Instruct` | 8.9 GB | 3.3 GB (4-bit) | `~/.cache/huggingface` | Apache 2.0 |
 | Qwen3-VL-2B-Instruct (AI director, faster) | Same, lighter: simpler picks, repeats itself more | Hugging Face `Qwen/Qwen3-VL-2B-Instruct` | 4.3 GB | 1.8 GB (4-bit) | `~/.cache/huggingface` | Apache 2.0 |
 | Silero VAD | Speech segments | bundled in the `silero-vad` package | (none) | CPU | package | MIT |
 | PANNs CNN14 (`Cnn14_mAP=0.431.pth`) + AudioSet labels | Ambient sound tags | Zenodo record 3987831; Google AudioSet CSV | ~0.33 GB | 0.61 GB | `~/panns_data` | Code MIT; AudioSet ontology CC BY 4.0 |
@@ -107,12 +109,14 @@ Why CLIP **B-32** rather than B-16: LAION publishes its aesthetic head only for 
 
 | Location | Typical size | Notes |
 |---|---|---|
-| `.cache/` | ~250 MB for 30 photos + test media | Preview copies, ~10 MB photo masters (6144 px JPEG q97), measurements. Safe to delete. |
-| `out/` | ~160 MB | Renders and reports. |
-| Model caches | ~1.4 GB | Shared across projects. |
+| `.cache/` | ~600 MB for 45 files + test media | Preview copies, ~10 MB photo masters (6144 px JPEG q97), measurements. Safe to delete. |
+| `out/` | ~25–90 MB per export | Renders and reports. Exports are kept until you delete them. |
+| Model caches | ~1.4 GB, plus 8.9 GB (4B) and/or 4.3 GB (2B) for the AI director | Shared across projects. |
 
 ## Hardware assumptions
 
-- 4 GB NVIDIA GPU (models peak at ≤ 1.04 GB each, loaded one at a time); everything also runs on CPU, slower.
+- 4 GB NVIDIA GPU, models loaded one at a time: the analysis models peak at ≤ 1.04 GB each, the AI director at 3.3 GB, so
+  close other programs that use the GPU while it works. The analysis also runs on the CPU, slower; the AI director isn't
+  practical there.
 - Rendering uses the CPU encoder until the NVIDIA driver is updated (see above). Measured: a 60 s 1080p montage of
   33 MP photos renders in ~90 s; a 45 s detail tour in ~60 s.

@@ -41,7 +41,7 @@ quality:                  # Phase 2 filters; tune with `ssshots eval quality`
 
 tour:                     # Zoom & Pan Detail Tour
   # what to visit
-  n_details: 3            # details per photo (2-5)
+  n_details: 3            # frames per photo when automatic (2-5); close, medium and wide take turns
   max_photos: 1           # photos per tour when --photo is not given (joined with crossfades)
   use_florence: true      # Florence-2 object boxes as extra detail candidates (GPU, ~0.6 GB)
   weights: {detail: 0.35, interest: 0.35, aesthetic: 0.2, saliency: 0.1}  # detail ranking (z-scored per photo)
@@ -56,8 +56,8 @@ tour:                     # Zoom & Pan Detail Tour
   min_zoom: 1.4           # a detail must be at least this much tighter than the full view
   # spacing between details
   max_iou: 0.25           # max overlap (intersection over union)
-  max_overlap_small: 0.4  # max overlap measured against the smaller box: no detail nested inside another
-  min_center_dist: 0.12   # min distance between detail centres, fraction of the image diagonal
+  max_overlap_small: 0.4  # max overlap against the smaller box, within one frame size
+  min_center_dist: 0.12   # min distance between centres of frames of one size, fraction of the diagonal
   # camera timing and motion
   dwell_s: 2.5            # time on each detail (with a slow push-in)
   drift: 0.06             # push-in during a dwell, fraction of the view width

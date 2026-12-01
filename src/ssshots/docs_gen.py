@@ -23,7 +23,7 @@ INTRO = """\
 
 Every tunable lives in [`config/default_style.yaml`](../config/default_style.yaml). Defaults are defined in code
 (`src/ssshots/core/config.py`) and **must match** that file; `tests/test_docs.py` fails if a setting is missing
-from either the YAML or this page, or if the YAML disagrees with the code. The **Tune** screen of the UI
+from either the YAML or this page, or if the YAML disagrees with the code. The **Settings** screen of the UI
 (`ssshots ui`) shows the same descriptions and lets you try settings live.
 
 ## How settings are applied
@@ -32,7 +32,7 @@ Later layers win:
 
 1. `config/default_style.yaml`
 2. your own style file: `--style my_style.yaml` (only the keys you want to change; nested sections merge).
-   Profiles saved from the Tune screen are style files in `config/styles/`.
+   Profiles saved from the Settings screen are style files in `config/styles/`.
 3. single keys on the command line: `--set tour.n_details=4 --set audio_mode=music` (dotted paths; values are YAML)
 
 Unknown keys are **errors**, not silently ignored, so a typo can't quietly do nothing.
@@ -50,7 +50,7 @@ SECTION_TEXT = {
     "": ("## Output & general", ""),
     "quality": ("## `quality`: the keep/reject filter",
                 "Measured on low-res proxies; sharpness numbers refer to those proxies (1024 px photos, 960 px video).\n"
-                "Tune against your own labels with the Tune screen or `ssshots eval quality --sweep`."),
+                "Tune against your own labels with the Settings screen or `ssshots eval quality --sweep`."),
     "tour": ("## `tour`: Zoom & Pan Detail Tour", ""),
     "montage": ("## `montage`: Smart Mixed Montage", ""),
     "audio": ("## `audio`: montage sound",

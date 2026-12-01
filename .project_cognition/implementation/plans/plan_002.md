@@ -15,6 +15,15 @@ supersedes: PLAN_001
 | UI-3 Tune | **Built**: gate U3 met (threshold change re-scored in ~0.12 s with nothing written; saved profile gives a byte-identical plan via --style) |
 | UI-4 Montage + Renders | **Built**: timeline lanes, pin/ban/reorder (order override now honoured by the planner), re-plan with the plan's own settings, render history (3 per name) + side-by-side comparison with shot diff |
 
+**Built after the plan, at the user's request** (details in `log.md`, use in `docs/USAGE.md`):
+- UI reorganised by journey: Videos (in progress + every export), Library, two editors with one layout, ⚙ for the rest;
+  the plan's Runs/Media/Tour Studio/Tune are now Activity log/Library/Detail tour editor/Settings.
+- Detail tour: frames of any shape with blur/colour around, seven video formats, viewfinder, pace controls (swoop, glide,
+  cut; 0 s per frame), close/medium/wide frames, whole-photo reveal, suggestions tray instead of assist mode.
+- AI director (Qwen3-VL) with editable directions, versions, ranking and find.
+- Exports kept and deletable one by one; new Add folder dialog.
+- uPlot wasn't needed (charts are inline SVG).
+
 ## Objective
 Add an optional local UI on top of the fully automatic pipeline (problem statement v2):
 1. **Observe:** runs, stages, timings, cache use, GPU memory, every decision and its reason, renders and reports.

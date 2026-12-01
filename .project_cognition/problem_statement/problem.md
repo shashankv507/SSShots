@@ -41,3 +41,11 @@ The pipeline keeps running fully automatically, and a local UI adds:
     user may keep it as drawn when it matters to the story.
   - The default mode is AI-assisted: AI suggestions the user accepts or edits.
   - Frame order is the user's: keep and reorder the chosen frames, or switch to automatic ordering.
+
+## Clarified since v2 (2026-11-30 to 2026-12-01, user)
+- **AI proposes, the user decides:** nothing plays until the user adds it; suggestions don't change by themselves.
+- **Directions:** what the AI looks for is text the user can choose, edit or add (kept on this computer, outside Git).
+- Frames of **all sizes** belong in every search and lead up to the reveal.
+- The reveal shows the **whole photo** in any video shape.
+- One project yields **many videos**; every export is kept until the user deletes it.
+- The UI follows the user's workflow, in plain language.

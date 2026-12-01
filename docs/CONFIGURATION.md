@@ -5,7 +5,7 @@
 
 Every tunable lives in [`config/default_style.yaml`](../config/default_style.yaml). Defaults are defined in code
 (`src/ssshots/core/config.py`) and **must match** that file; `tests/test_docs.py` fails if a setting is missing
-from either the YAML or this page, or if the YAML disagrees with the code. The **Tune** screen of the UI
+from either the YAML or this page, or if the YAML disagrees with the code. The **Settings** screen of the UI
 (`ssshots ui`) shows the same descriptions and lets you try settings live.
 
 ## How settings are applied
@@ -14,7 +14,7 @@ Later layers win:
 
 1. `config/default_style.yaml`
 2. your own style file: `--style my_style.yaml` (only the keys you want to change; nested sections merge).
-   Profiles saved from the Tune screen are style files in `config/styles/`.
+   Profiles saved from the Settings screen are style files in `config/styles/`.
 3. single keys on the command line: `--set tour.n_details=4 --set audio_mode=music` (dotted paths; values are YAML)
 
 Unknown keys are **errors**, not silently ignored, so a typo can't quietly do nothing.
@@ -49,7 +49,7 @@ Per-file hand edits (ban a file, force one in, fix a detail box, change a durati
 ## `quality`: the keep/reject filter
 
 Measured on low-res proxies; sharpness numbers refer to those proxies (1024 px photos, 960 px video).
-Tune against your own labels with the Tune screen or `ssshots eval quality --sweep`.
+Tune against your own labels with the Settings screen or `ssshots eval quality --sweep`.
 
 | Key | Default | Cost | What it does | When to change |
 |---|---|---|---|---|
@@ -83,17 +83,17 @@ Tune against your own labels with the Tune screen or `ssshots eval quality --swe
 
 | Key | Default | Cost | What it does | When to change |
 |---|---|---|---|---|
-| `n_details` | `3` | 🔁 re-plan | Details visited per photo (2–5). | Longer or shorter tours. |
+| `n_details` | `3` | 🔁 re-plan | Frames chosen per photo when the tour is automatic (2–5). Close, medium and wide take turns, so 3 gives one of each. | Longer or shorter tours. |
 | `max_photos` | `1` | 🔁 re-plan | Photos per tour when `--photo` isn't given; joined with crossfades. | Multi-photo tours. |
 | `min_native_ratio` | `0.8` | 🔁 re-plan | Sharpness budget: each detail keeps at least 0.8 source pixels per output pixel after the effective-resolution factor. A 12 MP photo allows ~2.6× zoom at 1080p; 33 MP about 4×. | Lower (0.7) for more zoom at slight softness. |
 | `effective_retention` | `0.8` | 🧠 re-analysis | How the effective-resolution factor *k* is measured: the largest down/up-scale that keeps this share of the crop's detail. Soft or over-processed photos get k > 1 (less zoom). | Rarely. |
 | `min_zoom` | `1.4` | 🔁 re-plan | A detail must be at least this much tighter than the full view, or it isn't a detail. | Rarely. |
-| `max_iou` | `0.25` | 🔁 re-plan | Max overlap between details (intersection over union). | Allow closer details. |
-| `max_overlap_small` | `0.4` | 🔁 re-plan | Max overlap measured against the smaller box, so one detail can't sit inside another. | Rarely. |
-| `min_center_dist` | `0.12` | 🔁 re-plan | Minimum distance between detail centres (fraction of the diagonal). | Rarely. |
+| `max_iou` | `0.25` | 🔁 re-plan | Max overlap between automatically chosen frames (intersection over union). | Allow closer details. |
+| `max_overlap_small` | `0.4` | 🔁 re-plan | Max overlap measured against the smaller box, between frames of the same size (a close frame inside a wide one is fine). | Rarely. |
+| `min_center_dist` | `0.12` | 🔁 re-plan | Minimum distance between the centres of frames of the same size (fraction of the diagonal). | Rarely. |
 | `detector_bonus` | `0.4` | 🔁 re-plan | Bonus for boxes around a detected object. | Detector picks feel too weak/strong. |
 | `subject_bonus` | `1.0` | 🔁 re-plan | Larger bonus for people and animals (often the point of the photo). | Tours ignore or over-focus on people. |
-| `director_bonus` | `1.5` | 🔁 re-plan | Bonus for details the AI director (a vision-language model, run from the Detail tour editor) proposed; its first pick gets the most. | Director picks should mix more (lower) or less (higher) with the other suggestions. |
+| `director_bonus` | `1.5` | 🔁 re-plan | Bonus for frames the AI director proposed, when a photo's `tour:` entry names a `director:`; its first pick gets the most. | Director picks should mix more (lower) or less (higher) with the other suggestions. |
 | `subject_labels` | see the YAML | 🔁 re-plan | Florence-2 labels that count as living subjects. | Add labels your photos produce. |
 | `dwell_s` | `2.5` | 🔁 re-plan | Time on each detail. | Pacing. |
 | `drift` | `0.06` | 🔁 re-plan | Slow push-in while dwelling (fraction of view width). | Stiller or livelier dwells. |
@@ -103,7 +103,7 @@ Tune against your own labels with the Tune screen or `ssshots eval quality --swe
 | `max_pan_speed` | `0.15` | 🔁 re-plan | On-screen pan limit in view widths per second. Low values prevent judder on fine detail; moves between distant details can take 10–20 s at 0.15. | **Main pacing knob**: 0.25 is noticeably brisker. |
 | `max_zoom_rate` | `0.5` | 🔁 re-plan | Zoom-speed limit (0.5 ≈ 1.65× per second). | Pacing. |
 | `rho` | `1.2` | 🔁 re-plan | How far moves between distant details zoom out on the way (van Wijk–Nuij path; 1.42 is the paper's value). | Flatter (lower) or swoopier (higher) moves. |
-| `reveal_mode` | `blurfill` | 🔁 re-plan | Final full view: `crop` (fill the frame, cropping the photo), `blurfill` (whole photo over a blurred background), `auto` (blurfill when a crop would hide too much, e.g. portrait photo in 16:9). | Preference. |
+| `reveal_mode` | `blurfill` | 🔁 re-plan | Final full view: `blurfill` (whole photo over a blurred background; no bars if it already has the video's shape), `crop` (fill the frame, cutting the photo's edges), `auto` (blurfill only when a crop would hide too much). The editor's *At the end, show* sets it per photo. | Preference. |
 | `auto_crop_min_area` | `0.75` | 🔁 re-plan | In `auto`, crop only if the crop keeps this share of the photo. | Rarely. |
 | `establishing_s` | `0.0` | 🔁 re-plan | If > 0, open on the whole photo first for this long. | "Whole, then details" storytelling. |
 | `crossfade_s` | `0.8` | 🔁 re-plan | Dissolve between photos in a multi-photo tour. | Preference. |

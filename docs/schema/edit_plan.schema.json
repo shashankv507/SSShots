@@ -134,6 +134,95 @@
       "title": "CameraKey",
       "type": "object"
     },
+    "Dissolve": {
+      "additionalProperties": false,
+      "description": "A short dissolve inside a photo item, where the camera jumps to another view.",
+      "properties": {
+        "f": {
+          "description": "first item frame of the new view",
+          "minimum": 1,
+          "title": "F",
+          "type": "integer"
+        },
+        "fade_f": {
+          "minimum": 1,
+          "title": "Fade F",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "f",
+        "fade_f"
+      ],
+      "title": "Dissolve",
+      "type": "object"
+    },
+    "Matte": {
+      "additionalProperties": false,
+      "description": "While the camera rests on a frame whose shape differs from the video's, everything outside the frame is\ncovered (blurred or a solid colour); it fades in on arrival and out before the camera leaves.",
+      "properties": {
+        "f0": {
+          "description": "item frame where the matte starts fading in",
+          "minimum": 0,
+          "title": "F0",
+          "type": "integer"
+        },
+        "f1": {
+          "description": "item frame where it has faded out",
+          "minimum": 0,
+          "title": "F1",
+          "type": "integer"
+        },
+        "fade_f": {
+          "default": 8,
+          "minimum": 1,
+          "title": "Fade F",
+          "type": "integer"
+        },
+        "box": {
+          "description": "the chosen frame, source px",
+          "maxItems": 4,
+          "minItems": 4,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Box",
+          "type": "array"
+        },
+        "style": {
+          "default": "blur",
+          "enum": [
+            "blur",
+            "colour"
+          ],
+          "title": "Style",
+          "type": "string"
+        },
+        "colour": {
+          "default": "#000000",
+          "title": "Colour",
+          "type": "string"
+        }
+      },
+      "required": [
+        "f0",
+        "f1",
+        "box"
+      ],
+      "title": "Matte",
+      "type": "object"
+    },
     "PlanMeta": {
       "additionalProperties": false,
       "properties": {
@@ -289,6 +378,34 @@
           },
           "title": "Camera",
           "type": "array"
+        },
+        "mattes": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Matte"
+          },
+          "title": "Mattes",
+          "type": "array"
+        },
+        "dissolves": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Dissolve"
+          },
+          "title": "Dissolves",
+          "type": "array"
+        },
+        "fill_colour": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fill Colour"
         },
         "stabilize": {
           "default": false,

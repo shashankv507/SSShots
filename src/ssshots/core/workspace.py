@@ -8,7 +8,8 @@
         media_index/assets.json
         logs/<stage>.jsonl             decisions
         overrides.yaml                 hand edits (created on demand)
-        <stream>/edit_plan.json, preview.mp4, final.mp4, render_report.txt
+        runs/<time>-<command>.json     run records
+        <stream>/edit_plan.json, {preview,final}.mp4 with _report.txt and _plan.json, history/ (every export)
 """
 
 from __future__ import annotations
