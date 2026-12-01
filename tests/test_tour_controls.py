@@ -292,3 +292,33 @@ def test_the_whole_photo_can_be_a_frame(tour):
     px = Image.open(io.BytesIO(got.content)).getpixel((20, 10))
     assert px[0] > 230 and px[1] < 30  # padded with the chosen colour
     assert client.get(f"/api/{slug}/tour/{a.id}/frame", params={"cx": 1, "cy": 1, "w": 100, "pad": "red"}).status_code == 400
+
+
+F_C = {"box": [300, 1900, 2000, 2856]}
+
+
+@pytest.mark.parametrize("moves", ["glide", "swoop"])
+@pytest.mark.parametrize("speed", [1.0, 4.0])
+def test_zero_seconds_never_stops_at_a_frame(tour, moves, speed):
+    """Regression: at 0 seconds each move still eased down to a standstill at every frame."""
+    client, ws, a, slug = tour
+    r = _path(client, slug, a, frames=[F_A, F_B, F_C], dwell_s=0, moves=moves, speed=speed)
+    cam = np.array(r["frames"])
+    v = np.hypot(*np.diff(cam[:, :2], axis=0).T) / cam[:-1, 2] + np.abs(np.diff(np.log(cam[:, 2])))  # on-screen motion
+    centres = [((F["box"][0] + F["box"][2]) / 2, (F["box"][1] + F["box"][3]) / 2, F["box"][2] - F["box"][0]) for F in (F_B, F_C)]
+    for cx, cy, w in centres:  # passes exactly through each frame, still moving
+        k = int(np.argmin(np.hypot(cam[:, 0] - cx, cam[:, 1] - cy) / w + np.abs(np.log(cam[:, 2] / w))))
+        assert abs(cam[k, 0] - cx) < 3 and abs(cam[k, 1] - cy) < 3 and abs(cam[k, 2] - w) < 3
+        assert v[max(0, k - 8):k + 8].min() > 0.15 * np.median(v[v > 1e-6])
+    assert np.abs(np.diff(v[3:-3])).max() < 0.35 * v.max()  # no jerks
+    pan = np.hypot(*np.diff(cam[:, :2], axis=0).T) / ((cam[:-1, 2] + cam[1:, 2]) / 2) * r["fps"]
+    assert pan.max() <= 0.15 * speed * 1.08  # the speed limit still holds
+    assert _path(client, slug, a, frames=[F_A, F_B, F_C], dwell_s=1, moves=moves, speed=speed)["duration_s"] > r["duration_s"] + 2.5
+
+
+def test_a_frame_with_its_own_seconds_still_rests_between_flowing_ones(tour):
+    client, ws, a, slug = tour
+    r = _path(client, slug, a, frames=[F_A, F_B | {"dwell_s": 2, "arrive": "hold"}, F_C], dwell_s=0, moves="glide", reveal_s=4)
+    cam = np.array(r["frames"])
+    still = (np.abs(np.diff(cam, axis=0)).max(1) < 1e-6).sum() / r["fps"]
+    assert 2.0 <= still <= 2.0 + 2.0 + 0.4  # its 2 s, plus the hold on the whole photo at the end

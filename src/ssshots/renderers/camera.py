@@ -80,6 +80,64 @@ def vwn_length(a: Sequence[float], b: Sequence[float], rho: float = RHO) -> floa
     return VWNPath((a[0], a[1]), a[2], (b[0], b[1]), b[2], rho).length
 
 
+# --- one flowing move through several views ------------------------------------------
+def flow(views: Sequence[Sequence[float]], frames: Sequence[int], fps: float, pan_at_view: float, swoop: bool,
+         rho: float = RHO, max_w: float = math.inf) -> np.ndarray:
+    """(sum(frames) + 1, 3) camera states through `views` without stopping at any of them: at rest only at both ends,
+    and exactly on view k after frames[0] + ... + frames[k - 1] frames. Between views it glides, or swoops along the van
+    Wijk-Nuij path (no wider than `max_w` unless a view is). `pan_at_view`: view widths/s it may pan while on a view."""
+    knots: list[tuple[float, float, float]] = []  # cx, cy, log w
+    times: list[float] = []
+    slopes: list[np.ndarray | None] = []  # None: one of the views (decided below)
+    t = 0.0
+    for k, v in enumerate(views):
+        knots.append((v[0], v[1], math.log(v[2])))
+        times.append(t)
+        slopes.append(None)
+        if k + 1 == len(views):
+            break
+        nxt, dur = views[k + 1], frames[k] / fps
+        if swoop:  # points along the path, with the path's own velocity there
+            path = VWNPath((v[0], v[1]), v[2], (nxt[0], nxt[1]), nxt[2], rho)
+            cap = math.log(max(max_w, v[2], nxt[2]))
+
+            def at(u: float) -> np.ndarray:
+                x, y, w = path.at(u)
+                return np.array([x, y, min(math.log(w), cap)])
+
+            for u in (0.25, 0.5, 0.75):
+                knots.append(tuple(at(u)))
+                times.append(t + u * dur)
+                slopes.append((at(u + 0.02) - at(u - 0.02)) / (0.04 * dur))
+        t += dur
+    p, ts = np.array(knots), np.array(times)
+    d = np.diff(ts)
+    sec = np.diff(p, axis=0) / d[:, None]
+    m = np.zeros_like(p)
+    for i in range(1, len(p) - 1):
+        if slopes[i] is not None:
+            m[i] = slopes[i]
+            continue
+        a, b = sec[i - 1], sec[i]
+        mean = (a * d[i] + b * d[i - 1]) / (d[i - 1] + d[i])
+        n = math.hypot(mean[0], mean[1])
+        if n > 1e-9:  # keep panning through the view, at a speed that suits its zoom
+            m[i, :2] = mean[:2] * min(1.0, math.hypot(*a[:2]) / n, math.hypot(*b[:2]) / n, pan_at_view * math.exp(p[i, 2]) / n)
+        if a[2] * b[2] > 0:  # zooming the same way on both sides: carry on; else the view is the turning point
+            m[i, 2] = 2 * a[2] * b[2] / (a[2] + b[2])
+    out = np.empty((sum(frames) + 1, 3))
+    j = 0
+    for f in range(len(out)):
+        x = f / fps
+        while j < len(d) - 1 and x >= ts[j + 1] - 1e-9:
+            j += 1
+        u = min(1.0, max(0.0, (x - ts[j]) / d[j]))
+        out[f] = ((1 + 2 * u) * (1 - u) ** 2 * p[j] + u * (1 - u) ** 2 * d[j] * m[j]
+                  + u * u * (3 - 2 * u) * p[j + 1] + u * u * (u - 1) * d[j] * m[j + 1])
+    out[:, 2] = np.exp(out[:, 2])
+    return out
+
+
 # --- sampling keys into per-frame camera states ------------------------------------
 def interpolate(a: CameraKey, b: CameraKey, t: float, rho: float = RHO) -> tuple[float, float, float]:
     e = EASES[b.ease](min(1.0, max(0.0, t)))

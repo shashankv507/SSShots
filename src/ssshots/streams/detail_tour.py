@@ -16,6 +16,7 @@ import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
 from PIL import Image
 
 from ..analyzers import rois as roi_an
@@ -27,7 +28,7 @@ from ..core.overrides import Overrides, TourFrame, TourSpec
 from ..core.schema import ROI, Asset, CameraKey, Dissolve, EditPlan, Matte, MediaIndex, MediaKind, PlanMeta, Transition, VideoItem
 from ..core.workspace import Workspace
 from ..ingest.proxies import ensure_photo_master
-from ..renderers.camera import camera_frames, motion_stats, vwn_length
+from ..renderers.camera import camera_frames, clamp_view, flow, motion_stats, vwn_length
 
 STREAM = "detail_tour"
 View = tuple[float, float, float]  # cx, cy, w (source px)
@@ -314,6 +315,38 @@ def _fit_duration(start: View, end: View, ease: str, dur_s: float, asset: Asset,
     return dur_s
 
 
+RAMP_S = 0.3
+
+
+def _fit_flow(views: list[View], durs: list[float], fixed: list[bool], swoop: bool, asset: Asset, aspect: float, mode: str,
+              tp: TourParams, fps: int) -> list[float]:
+    """Stretch each part of a flowing move (see camera.flow) until its peak pan speed and zoom rate are within limits,
+    and it takes at least RAMP_S to reach them (a short move between neighbours would jolt: nothing eases it any more)."""
+    durs = list(durs)
+    ramp = (tp.max_pan_speed + tp.max_zoom_rate) / RAMP_S
+    for _ in range(16):
+        n = [max(2, round(s * fps)) for s in durs]
+        cam = clamp_view(_flow(views, n, swoop, asset, aspect, tp, fps), float(asset.width), float(asset.height), aspect, mode)
+        v = np.hypot(*np.diff(cam[:, :2], axis=0).T) / cam[:-1, 2] + np.abs(np.diff(np.log(cam[:, 2])))
+        jolt = np.abs(np.diff(v)) * fps * fps
+        worst, f = 1.0, 0
+        for k, c in enumerate(n):
+            st = motion_stats(cam[f:f + c + 1], fps)
+            part = jolt[f:f + c - 2]  # within this part: the next one may be a reveal of fixed length
+            f += c
+            factor = max(st["pan"] / tp.max_pan_speed, st["zoom"] / tp.max_zoom_rate, math.sqrt(part.max(initial=0.0) / ramp))
+            if factor > 1.0 and not fixed[k]:
+                durs[k] *= factor * 1.02
+                worst = max(worst, factor)
+        if worst <= 1.0:
+            break
+    return durs
+
+
+def _flow(views: list[View], n: list[int], swoop: bool, asset: Asset, aspect: float, tp: TourParams, fps: int):
+    return flow(views, n, fps, 0.6 * tp.max_pan_speed, swoop, tp.rho, min(float(asset.width), asset.height * aspect))
+
+
 MIN_CUT_REST_S = 0.4  # with cuts each frame stays at least this long: shorter would be a flicker, not a dissolve
 
 
@@ -362,21 +395,56 @@ def build_camera(asset: Asset, details: list[dict], full: View, aspect: float, m
     whole = full[2] >= 0.99 * max(float(asset.width), asset.height * aspect)
     segments.append(((full[0], full[1], full[2] * (1.0 if whole else 0.985)), "linear", tp.end_hold_s))
 
+    # moves with no rest between them become one flowing move: {first segment: (its moves, their start view)}
+    flows: dict[int, tuple[list[int], View]] = {}
+    si, cur = 0, start
+    while si < len(segments):
+        if segments[si][1] == move_ease and moves != "cut":
+            run = [si]
+            while run[-1] + 2 < len(segments) and segments[run[-1] + 1][2] == 0 and run[-1] + 1 in rest_of \
+                    and segments[run[-1] + 2][1] == move_ease:
+                run.append(run[-1] + 2)
+            if len(run) > 1:
+                flows[si] = (run, cur)
+            cur, si = segments[run[-1]][0], run[-1] + 1
+        else:
+            cur, si = segments[si][0], si + 1
+    in_flow = {k for first, (run, _) in flows.items() for k in range(first, run[-1] + 1)}
+    flow_durs: dict[int, float] = {}
+    for run, view in flows.values():
+        durs = _fit_flow([view, *(segments[k][0] for k in run)], [segments[k][2] for k in run],
+                         [exact_reveal and k == reveal_at for k in run], move_ease == "vwn", asset, aspect, mode, tp, fps)
+        flow_durs |= dict(zip(run, durs))
+
     fitted = []
     cur = start
     for si, (target, ease, dur) in enumerate(segments):
-        fitted.append((target, ease, dur if ease == "hold" or (exact_reveal and si == reveal_at) else _fit_duration(cur, target, ease, dur, asset, aspect, mode, tp, fps)))
+        fitted.append((target, ease, flow_durs.get(si, 0.0)) if si in in_flow else (target, ease, dur if ease == "hold" or (exact_reveal and si == reveal_at) else _fit_duration(cur, target, ease, dur, asset, aspect, mode, tp, fps)))
         cur = target
     if duration_override:
         total = sum(d for _, _, d in fitted)
         scale = duration_override / total
         if scale < 1:  # never speed past the limits: only allow slowing down
             scale = 1.0
-        fitted = [(t, e, d if e == "hold" else d * scale) for t, e, d in fitted]
+        fitted = [(t, e, d if e == "hold" else d * scale) for t, e, d in fitted]  # (flowing moves too)
 
     keys = [CameraKey(f=0, cx=start[0], cy=start[1], w=start[2], ease="linear")]
     f = 0
     for si, (target, ease, dur) in enumerate(fitted):
+        if si in flows:  # the whole flowing move, as one key per frame
+            run, view = flows[si]
+            n = [max(2, round(fitted[k][2] * fps)) for k in run]
+            cam = _flow([view, *(fitted[k][0] for k in run)], n, move_ease == "vwn", asset, aspect, tp, fps)
+            keys += [CameraKey(f=f + j, cx=round(float(c[0]), 3), cy=round(float(c[1]), 3), w=round(float(c[2]), 3), ease="linear")
+                     for j, c in enumerate(cam) if j]
+            at = f
+            for k, c in zip(run, n):
+                at += c
+                if rests is not None and k + 1 in rest_of and k != run[-1]:
+                    rests.append((rest_of[k + 1], at, at))
+            f += sum(n)
+        if si in in_flow:
+            continue
         f0 = f
         f += max(1, round(dur * fps))
         keys.append(CameraKey(f=f, cx=round(target[0], 3), cy=round(target[1], 3), w=round(target[2], 3), ease=ease))

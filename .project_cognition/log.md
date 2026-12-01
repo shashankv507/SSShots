@@ -224,3 +224,8 @@
 - Checked README, docs/, architecture, plan 002, problem statement, samples/music READMEs against code and machine; updated all but music/README. Regenerated CONFIGURATION.md and the JSON schemas (edit_plan was stale).
 - New tests: committed schemas are current; every overrides.yaml tour key is documented. All document links checked.
 - Not created: .project_cognition/docs/<feature>.md (docs/USAGE.md already holds that). Historical files (requirements, current-analysis, proposed-approach, plan 001) left as they are.
+
+<!-- 2026-12-02T00:11:40+05:30 [implementation] [flow] 0 seconds per frame really flows through -->
+- User saw a pause at 0 s: each move still eased to a stop (the earlier note that it passed through without stopping was wrong). Consecutive moves without rest are now one spline path (camera.flow), limited in speed and acceleration.
+- Planned (not rendered) on 10 of the user's tours, glide and swoop: no stopped frames, all shorter than with 1 s rests; brief slow moments remain at sharp turn-backs (up to 4% of frames in one tour).
+- The blur the user saw: 16:9 frames in a 4:5 video with surround: blur. Offered: refit frames when the format changes; not built.

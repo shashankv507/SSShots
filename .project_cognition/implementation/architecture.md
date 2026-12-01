@@ -29,6 +29,8 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
   (`camera_frames` caps the view halfway through a move). The whole photo is held still at the end.
 - A frame may have any shape; the camera uses the smallest video-shaped view that contains it, padded if necessary.
 - Nesting and nearness rules count only between frames of one size; automatic tours take sizes in turn, close to wide.
+- Moves with no rest between them are one flowing path (`camera.flow`, stored as a key per frame): at rest only at its ends,
+  exact on every frame, limited in speed and acceleration.
 - With cuts each frame stays at least 0.4 s (`MIN_CUT_REST_S`), so 0 seconds per frame never flickers.
 
 ## Key design points (exports)

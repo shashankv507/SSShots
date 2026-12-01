@@ -208,7 +208,7 @@ The panel on the right has three tabs:
 - **Pace** (*Video* tab), shown with the resulting video length:
   - **Camera speed** (0.25×–8×): how fast the camera travels between frames; faster means a shorter video.
   - **Seconds at each frame:** how long it rests on each one. A frame can set its own under *Seconds here*. At 0 the camera
-    passes through without stopping (no push-in or pull-back); with **Cut** each frame still stays 0.4 s, so it doesn't flicker.
+    flows through without stopping (no push-in or pull-back, and nothing is blurred around a frame of another shape); with **Cut** each frame still stays 0.4 s, so it doesn't flicker.
   - **At each frame:** **Push in** (the default: arrive slightly wide and creep in), **Hold still**, or **Pull
     back**. A frame can differ: select it, then *Here the camera…*.
   - **Between frames:** **Swoop** (zoom out while travelling, then back in, which shows where the next detail is) or
