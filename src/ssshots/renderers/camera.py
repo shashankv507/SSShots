@@ -136,4 +136,10 @@ def motion_stats(cam: np.ndarray, fps: float) -> dict[str, float]:
 def camera_frames(keys: Sequence[CameraKey], n_frames: int, img_w: float, img_h: float, aspect: float,
                   mode: str, rho: float = RHO) -> np.ndarray:
     """The exact per-frame camera the renderer uses: sampled keys, then clamped to the image."""
-    return clamp_view(sample(keys, n_frames, rho), img_w, img_h, aspect, mode)
+    cam = sample(keys, n_frames, rho)
+    if mode == "blurfill":  # padding only where a frame or the reveal asks for it, never halfway through a move
+        fit_w = min(img_w, img_h * aspect)
+        for a, b in zip(keys, keys[1:]):
+            part = cam[a.f:b.f + 1, 2]
+            np.minimum(part, max(fit_w, a.w, b.w), out=part)
+    return clamp_view(cam, img_w, img_h, aspect, mode)

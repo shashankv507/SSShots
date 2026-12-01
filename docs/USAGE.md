@@ -187,6 +187,8 @@ The panel on the right has three tabs:
   - **Colour:** the same, filled with a colour you pick (also used past the photo's edges).
 
   The strip thumbnails and *What the camera sees* show the result.
+- **The whole photo as a frame:** **Whole photo** fits all of it in the viewfinder; **＋ Frame from view** then makes a frame
+  of it, padded in the video. A frame keeps everything of the photo that's in the viewfinder.
 - **Sharpness** on every frame: **Sharp · 2.2× zoom**, or **⚠ Will look soft at 7.8× zoom**. For a soft frame, choose
   **Widen until sharp** (same centre, zoomed out just enough) or **Keep anyway**. Soft frames are never dropped
   silently: the plan and render report mark them.
@@ -199,6 +201,8 @@ The panel on the right has three tabs:
   - **Between frames:** **Swoop** (zoom out while travelling, then back in, which shows where the next detail is) or
     **Glide** (a straight move, no zooming out) or **Cut** (a half-second dissolve with no travel, so nothing gives
     away where the frames are until the reveal).
+  - **At the end, show:** **Whole + blur** (the default: all of the photo, blur where its shape differs from the
+    video's), **Whole + colour**, or **Crop to fill** (no padding, but the photo's edges are cut off).
   - **Final reveal:** exactly how long the zoom-out to the whole photo takes; a longer one also rests longer at the end.
   - **Back to the default pace** undoes all of these.
 - **In the video** (the strip) holds exactly what plays, in order. **✕** takes a frame out and puts it back in the

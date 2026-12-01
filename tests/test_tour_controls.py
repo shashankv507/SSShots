@@ -253,3 +253,41 @@ def test_zero_seconds_is_saved(tour):
     assert client.put(f"/api/{slug}/tour/{a.id}", json={"spec": spec, "mtime": m}).status_code == 200
     saved = load_overrides(ws.overrides_path).tour_for(a)
     assert saved.dwell_s == 0 and saved.frames[0].dwell_s == 0 and saved.frames[1].dwell_s is None
+
+
+@pytest.mark.parametrize("aspect", ["16:9", "9:16", "1:1", "4:5", "3:2", "21:9"])
+def test_the_reveal_shows_the_whole_photo_in_every_shape(tour, aspect):
+    client, ws, a, slug = tour  # 4000x3000
+    def path(**spec):
+        return client.post(f"/api/{slug}/tour/{a.id}/path", json={"aspect": aspect, "spec": {"mode": "manual", "frames": [F_A, F_B]} | spec}).json()
+    x, y = map(int, aspect.split(":"))
+    r = path()
+    peak = max(c[2] for c in r["frames"])  # the widest view: contains the photo both ways
+    assert r["reveal_mode"] == "blurfill" and peak >= 4000 - 2 and peak * y / x >= 3000 - 2 and r["pad_colour"] is None
+    first_moves = r["frames"][: int(len(r["frames"]) * 0.3)]
+    frames_w = max(F["box"][2] - F["box"][0] for F in (F_A, F_B)) * 1.061  # (a wide frame in a tall video is padded itself)
+    assert max(c[2] for c in first_moves) <= max(min(4000, 3000 * x / y), frames_w) + 1  # else none before the reveal
+    crop = path(reveal="crop")
+    assert crop["frames"][-1][2] <= min(4000, 3000 * x / y) + 1  # also when a frame before it is padded
+    assert crop["reveal_mode"] == ("blurfill" if frames_w / 1.061 > min(4000, 3000 * x / y) + 1 else "fill")
+    assert path(reveal="colour", surround_colour="#102030")["pad_colour"] == "#102030"
+    assert path(reveal="blur", surround="colour", surround_colour="#102030")["pad_colour"] is None
+
+
+def test_a_photo_already_in_the_videos_shape_has_no_bars(tour):
+    client, ws, a, slug = tour
+    assert client.post(f"/api/{slug}/tour/{a.id}/path", json={"aspect": "4:3", "spec": {"mode": "manual", "frames": [F_A, F_B]}}).json()["reveal_mode"] == "fill"
+
+
+def test_the_whole_photo_can_be_a_frame(tour):
+    client, ws, a, slug = tour
+    whole = {"box": [0, 0, 4000, 3000]}
+    r = client.post(f"/api/{slug}/tour/{a.id}/path", json={"aspect": "9:16", "spec": {"mode": "manual", "frames": [whole, F_A], "dwell_s": 2, "arrive": "hold"}}).json()
+    assert r["frames"][10][2] == pytest.approx(4000, abs=2)  # all 4000 px across in a tall video
+    got = client.get(f"/api/{slug}/tour/{a.id}/frame", params={"cx": 2000, "cy": 1500, "w": 4000, "aspect": "9:16", "mode": "blurfill", "pad": "#ff0000"})
+    import io
+
+    from PIL import Image
+    px = Image.open(io.BytesIO(got.content)).getpixel((20, 10))
+    assert px[0] > 230 and px[1] < 30  # padded with the chosen colour
+    assert client.get(f"/api/{slug}/tour/{a.id}/frame", params={"cx": 1, "cy": 1, "w": 100, "pad": "red"}).status_code == 400

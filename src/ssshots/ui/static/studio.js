@@ -169,6 +169,12 @@ export function createStudio(h) {
           <label for="speed" class="field-label">Camera speed <strong id="v-speed"></strong></label>
           <input type="range" id="speed" min="0.25" max="8" step="0.05">
           <div class="range-ends"><span>slower</span><span>faster</span></div>
+          <div class="field-label">At the end, show</div>
+          <div class="row nowrap"><div class="seg" role="radiogroup" aria-label="At the end, show">
+            <label title="All of the photo; blur fills the rest of the video"><input type="radio" name="reveal-fit" value="blur"><span>Whole + blur</span></label>
+            <label title="All of the photo; a colour fills the rest of the video"><input type="radio" name="reveal-fit" value="colour"><span>Whole + colour</span></label>
+            <label title="The video is filled; the photo's edges are cut off"><input type="radio" name="reveal-fit" value="crop"><span>Crop to fill</span></label></div>
+            <input type="color" id="pad-colour" aria-label="Padding colour" title="Padding colour"></div>
           <label for="reveal" class="field-label">Final reveal <strong id="v-reveal"></strong></label>
           <input type="range" id="reveal" min="2" max="20" step="0.5">
           <button class="link small-note" id="pace-reset" hidden>Back to the default pace</button></section>
@@ -218,11 +224,13 @@ export function createStudio(h) {
   // what the video shows at a frame: the smallest video-shaped view around it (+ the matte, for other shapes)
   function frameUrl(box, thumb = true) {
     const bw = box[2] - box[0], bh = box[3] - box[1], w = Math.max(bw, bh * A());
-    const pad = w > Math.min(W(), H() * A()) + 1, sur = S.spec.surround || "photo", free = Math.abs(bw / bh / A() - 1) > 0.02;
+    const pad = needsPad(box), sur = S.spec.surround || "photo", free = Math.abs(bw / bh / A() - 1) > 0.02;
     return `/api/${state.slug}/tour/${S.id}/frame?cx=${(box[0] + box[2]) / 2}&cy=${(box[1] + box[3]) / 2}&w=${w}&aspect=${encodeURIComponent(S.aspect)}`
-      + `${thumb ? "&thumb=1" : ""}&mode=${pad ? "blurfill" : "fill"}`
+      + `${thumb ? "&thumb=1" : ""}&mode=${pad ? "blurfill" : "fill"}` + (pad && padColour() ? `&pad=${encodeURIComponent(padColour())}` : "")
       + (free && sur !== "photo" ? `&box=${box.map(Math.round).join(",")}&surround=${sur}&colour=${encodeURIComponent(S.spec.surround_colour || "#000000")}` : "");
   }
+  const needsPad = (b) => Math.max(b[2] - b[0], (b[3] - b[1]) * A()) > Math.min(W(), H() * A()) + 1;
+  const padColour = () => ((S.spec.reveal || S.spec.surround) === "colour" ? S.spec.surround_colour || "#000000" : null);
   const thumbUrl = (box) => frameUrl(box);
   function frameFromView() {
     let b;
@@ -231,10 +239,7 @@ export function createStudio(h) {
       const p0 = vp.viewerElementToImageCoordinates(new OpenSeadragon.Point(r.x, r.y));
       const p1 = vp.viewerElementToImageCoordinates(new OpenSeadragon.Point(r.x + r.w, r.y + r.h));
       b = [p0.x, p0.y, p1.x, p1.y].map((v) => v * s());
-      if (b[0] < 0 || b[1] < 0 || b[2] > W() || b[3] > H()) {  // past the photo: keep the video's shape, inside the photo
-        const w = Math.min(b[2] - b[0], W(), H() * A());
-        b = clampBox([(b[0] + b[2]) / 2 - w / 2, (b[1] + b[3]) / 2 - w / A() / 2, (b[0] + b[2]) / 2 + w / 2, (b[1] + b[3]) / 2 + w / A() / 2]);
-      }
+      // past the photo: the part of the photo in the viewfinder, all of it; the video pads what's missing (below)
     } else {
       const r = S.viewer.viewport.viewportToImageRectangle(S.viewer.viewport.getBounds(true));
       b = [r.x, r.y, r.x + r.width, r.y + r.height].map((v) => v * s());
@@ -245,7 +250,7 @@ export function createStudio(h) {
       b = clampBox([cx - w / 2, cy - w / A() / 2, cx + w / 2, cy + w / A() / 2]);
     }
     if (b[2] - b[0] < 40 || b[3] - b[1] < 40) return toast("Zoom in on something first", true);
-    addFrame({ box: b.map(Math.round) });
+    addFrame({ box: b.map(Math.round), ...((b[2] - b[0]) * (b[3] - b[1]) > 0.98 * W() * H() ? { label: "Whole photo" } : {}) });
     showTab("frame");
     toast(`Frame ${S.spec.frames.length} added from the view`);
   }
@@ -255,10 +260,10 @@ export function createStudio(h) {
     S.viewer = OpenSeadragon({
       element: document.getElementById("osd"), tileSources: `/api/${state.slug}/tiles/${S.id}.dzi`,
       showNavigationControl: false, showNavigator: true, navigatorPosition: "BOTTOM_RIGHT",
-      maxZoomPixelRatio: 2, visibilityRatio: 1, constrainDuringPan: true, animationTime: 0.5,
+      maxZoomPixelRatio: 2, minZoomImageRatio: 0.4, visibilityRatio: 1, constrainDuringPan: true, animationTime: 0.5,
       gestureSettingsMouse: { clickToZoom: false, dblClickToZoom: true },
     });
-    S.viewer.addHandler("open", () => { drawOverlays(); drawPath(); placeViewfinder(); });
+    S.viewer.addHandler("open", () => { showWhole(true); drawOverlays(); drawPath(); placeViewfinder(); });
     S.viewer.addHandler("resize", placeViewfinder);
     const layer = document.createElement("div");
     layer.className = "draw-layer"; layer.hidden = true;
@@ -299,11 +304,12 @@ export function createStudio(h) {
     vf.querySelector("span").textContent = S.aspect;
   }
   // show a box (source px) so its video-shaped view fills the viewfinder
-  function fitToViewfinder(box) {
+  const showWhole = (now) => (vfOn() ? fitToViewfinder([0, 0, W(), H()], now) : S.viewer.viewport.goHome(now));
+  function fitToViewfinder(box, now = false) {
     const bw = box[2] - box[0], bh = box[3] - box[1], w = Math.max(bw, bh * A()), cx = (box[0] + box[2]) / 2, cy = (box[1] + box[3]) / 2;
     const r = vfRect(), el = S.viewer.element, kx = el.clientWidth / r.w, ky = el.clientHeight / r.h;
     const W2 = w * kx, H2 = (w / A()) * ky;
-    S.viewer.viewport.fitBounds(toVp([cx - W2 / 2, cy - H2 / 2, cx + W2 / 2, cy + H2 / 2]));
+    S.viewer.viewport.fitBounds(toVp([cx - W2 / 2, cy - H2 / 2, cx + W2 / 2, cy + H2 / 2]), now);
   }
 
   function setDraw(on) {
@@ -510,7 +516,7 @@ export function createStudio(h) {
   }
   // compare specs as the server stores them (it fills defaults), to tell "the file changed elsewhere" from "this photo changed"
   const norm = (sp) => JSON.stringify({ mode: sp.mode, order: sp.order, ai_frames: sp.ai_frames ?? null, ai_close: !!sp.ai_close, speed: sp.speed ?? 1,
-    reveal_s: sp.reveal_s ?? null, brief: sp.brief || "", director: sp.director || null, story: sp.story || "", story_model: sp.story_model || null,
+    reveal_s: sp.reveal_s ?? null, reveal: sp.reveal || null, brief: sp.brief || "", director: sp.director || null, story: sp.story || "", story_model: sp.story_model || null,
     surround: sp.surround || "photo", surround_colour: (sp.surround_colour || "#000000").toLowerCase(),
     dwell_s: sp.dwell_s ?? null, arrive: sp.arrive || "push", moves: sp.moves || "swoop",
     frames: (sp.frames || []).map((f) => ({ box: f.box.map(Math.round), label: f.label || "", dwell_s: f.dwell_s ?? null, keep_soft: !!f.keep_soft, arrive: f.arrive || null, note: f.note || "" })),
@@ -584,6 +590,7 @@ export function createStudio(h) {
     const n = ++frameReq;
     const m = (S.path.mattes || []).find((mm) => mm.f0 <= i && i <= mm.f1 && Math.min((i - mm.f0) / mm.fade_f, (mm.f1 - i) / mm.fade_f) >= 0.5);
     const url = `/api/${state.slug}/tour/${S.id}/frame?cx=${cx}&cy=${cy}&w=${w}&aspect=${encodeURIComponent(S.aspect)}&mode=${S.path.reveal_mode}`
+      + (S.path.pad_colour ? `&pad=${encodeURIComponent(S.path.pad_colour)}` : "")
       + (m ? `&box=${m.box.map(Math.round).join(",")}&surround=${m.style}&colour=${encodeURIComponent(m.colour)}` : "");
     const probe = new Image();
     probe.onload = () => { if (n === frameReq) img.src = url; };
@@ -617,13 +624,15 @@ export function createStudio(h) {
   function bind(main) {
     const q = (sel) => main.querySelector(sel);
     q("#draw").addEventListener("click", () => setDraw(S.layer.hidden));
-    q("#fit").addEventListener("click", () => S.viewer.viewport.goHome());
+    q("#fit").addEventListener("click", () => showWhole());
     q("#from-view").addEventListener("click", frameFromView);
     q("#show-vf").checked = vfOn();
     q("#show-vf").addEventListener("change", (e) => { localStorage.setItem("ssshots.viewfinder", e.target.checked ? "1" : "0"); placeViewfinder(); });
     q("#lock").checked = locked();
     q("#lock").addEventListener("change", (e) => localStorage.setItem("ssshots.lockShape", e.target.checked ? "1" : "0"));
     main.querySelectorAll('input[name="surround"]').forEach((r) => r.addEventListener("change", () => { S.spec.surround = r.value; changed(); }));
+    main.querySelectorAll('input[name="reveal-fit"]').forEach((r) => r.addEventListener("change", () => { S.spec.reveal = r.value; changed(); }));
+    q("#pad-colour").addEventListener("change", (e) => { S.spec.surround_colour = e.target.value; S.spec.reveal = "colour"; changed(); });
     q("#sur-colour").addEventListener("change", (e) => { S.spec.surround_colour = e.target.value; if ((S.spec.surround || "photo") === "photo") S.spec.surround = "colour"; changed(); });
     q("#show-path").addEventListener("change", (e) => { S.showPath = e.target.checked; drawPath(); });
     q("#show-tray").addEventListener("change", (e) => { S.showTray = e.target.checked; drawOverlays(); });
@@ -740,7 +749,9 @@ export function createStudio(h) {
     root.querySelector("#dwell").value = dwell; root.querySelector("#v-dwell").textContent = dwellText(dwell);
     root.querySelectorAll('input[name="arrive"]').forEach((r) => (r.checked = r.value === (sp.arrive || "push")));
     root.querySelectorAll('input[name="surround"]').forEach((r) => (r.checked = r.value === (sp.surround || "photo")));
-    root.querySelector("#sur-colour").value = sp.surround_colour || "#000000";
+    root.querySelector("#sur-colour").value = root.querySelector("#pad-colour").value = sp.surround_colour || "#000000";
+    const fit = sp.reveal || (tour.reveal_mode === "crop" ? "crop" : sp.surround === "colour" ? "colour" : "blur");
+    root.querySelectorAll('input[name="reveal-fit"]').forEach((r) => (r.checked = r.value === fit));
     root.querySelectorAll('input[name="moves"]').forEach((r) => (r.checked = r.value === (sp.moves || "swoop")));
     root.querySelector("#pace-reset").hidden = !["speed", "dwell_s", "arrive", "moves", "reveal_s"].some((k) => sp[k] != null && sp[k] !== { speed: 1, arrive: "push", moves: "swoop" }[k]);
     const rev = sp.reveal_s ?? tour.reveal_s;

@@ -209,7 +209,7 @@ def path(ws: Workspace, a: Asset, spec: TourSpec, aspect: str | None) -> dict:
     cam = camera_frames(item.camera, item.dur_f, a.width, a.height, out_w / out_h, t.mode, tp.rho)
     return {
         "ai_ready": ready, "fps": style.fps, "frames": np.round(cam, 1).tolist(), "duration_s": item.dur_f / style.fps,
-        "reveal_mode": t.mode, "reason": item.reason, "order": [_public(c) for c in ordered],
+        "reveal_mode": t.mode, "pad_colour": dt.pad_colour(t.spec), "reason": item.reason, "order": [_public(c) for c in ordered],
         "mattes": [m.model_dump(mode="json") for m in item.mattes],
         "keys": [k.model_dump() for k in item.camera],
     }
@@ -217,7 +217,7 @@ def path(ws: Workspace, a: Asset, spec: TourSpec, aspect: str | None) -> dict:
 
 def frame_jpeg(ws: Workspace, a: Asset, cx: float, cy: float, w: float, aspect: str | None, mode: str,
                thumb: bool = False, box: list[float] | None = None, surround: str = "photo",
-               colour: str = "#000000") -> bytes:
+               colour: str = "#000000", pad: str | None = None) -> bytes:
     """One video frame at view (cx, cy, w). With `box` and a blur/colour `surround`, everything outside the
     frame is covered as in the video (see Matte)."""
     from ..renderers.frames import matte_at
@@ -226,7 +226,7 @@ def frame_jpeg(ws: Workspace, a: Asset, cx: float, cy: float, w: float, aspect: 
     ow, oh = style.output_size("540p")
     master = master_of(ws, a)
     mode = "blurfill" if mode == "blurfill" else "fill"
-    fill = colour if surround == "colour" and mode == "blurfill" else None
+    fill = pad if mode == "blurfill" else None  # past the photo's edges: this colour, else blur
     r = _renderers.get((str(master), ow, oh, mode, fill),
                        lambda: PhotoFrameRenderer(master, a.width, a.height, ow, oh, mode, fill))
     frame = r.render(cx, cy, w)

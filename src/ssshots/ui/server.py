@@ -633,7 +633,7 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None) -> FastAPI:
     @app.get("/api/{slug}/tour/{asset_id}/frame")
     def tour_frame(slug: str, asset_id: str, cx: float, cy: float, w: float, aspect: str | None = None,
                    mode: str = "fill", thumb: bool = False, box: str | None = None, surround: str = "photo",
-                   colour: str = "#000000"):
+                   colour: str = "#000000", pad: str | None = None):
         ws, a = _photo(slug, asset_id)
         if w <= 0:
             raise HTTPException(400, "w must be > 0")
@@ -643,9 +643,9 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None) -> FastAPI:
                 raise ValueError
         except ValueError as e:
             raise HTTPException(400, "box must be x0,y0,x1,y1") from e
-        if not re.fullmatch(r"#[0-9a-fA-F]{6}", colour):
+        if any(not re.fullmatch(r"#[0-9a-fA-F]{6}", c) for c in (colour, pad or colour)):
             raise HTTPException(400, "colour must look like #203040")
-        return Response(studio.frame_jpeg(ws, a, cx, cy, w, aspect, mode, thumb, bx, surround, colour), media_type="image/jpeg",
+        return Response(studio.frame_jpeg(ws, a, cx, cy, w, aspect, mode, thumb, bx, surround, colour, pad), media_type="image/jpeg",
                         headers={"Cache-Control": "max-age=3600"})
 
     @app.put("/api/{slug}/tour/{asset_id}")

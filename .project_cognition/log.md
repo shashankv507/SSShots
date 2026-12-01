@@ -211,3 +211,8 @@
 - Measured: Photographer's picks, first search, after loading: DSC06490 274 -> 102 s, DSC06318 334 -> 92 s, DSC06110 249 -> 139 s (before partly measured with other work running). Overlooked DSC06490 166 s (DSC06110 was 279 s). Ask director DSC06500 29-39 s (33 s before sizes). Quick scan 0.05 s.
 - How: dropped the crop-ideas prompt (0-1 of 7 used); reuse the quick scan's scored windows, else fewer windows on a shrunken photo; name frames side by side in one look; reasons only in the first of three comparisons; no reasons in the subject search; scorer loaded once.
 - Cost: fewer windows to choose from (18 vs 110 medium), so some medium frames are weaker (cut palms on DSC06318); names are less checked. First searches after this update rerun (cache keys changed).
+
+<!-- 2026-12-01T22:54:24+05:30 [implementation] [whole-photo] The reveal shows the whole photo in every video shape -->
+- User: every shape cut some of the photo. Default tour.reveal_mode auto -> blurfill (no bars within 1% of the shape); TourSpec.reveal blur|colour|crop (Video tab: At the end, show). Padding never appears halfway through a move. Padded frames don't change a crop ending.
+- Editor: Whole photo fits inside the viewfinder (also on opening); Frame from view keeps all of the photo in it. Preview honours the padding colour.
+- 195 tests pass, 1 skipped; checked in the browser on a 2:3 photo in 9:16. Finished MP4 not exported for this.

@@ -384,14 +384,16 @@ def build_camera(asset: Asset, details: list[dict], full: View, aspect: float, m
 
 
 # --- photo choice + plan ---------------------------------------------------------------------
-def _reveal_mode(a: Asset, aspect: float, tp: TourParams) -> str:
-    """\"fill\" (crop to the output aspect) or \"blurfill\" (whole photo over a blurred background)."""
-    if tp.reveal_mode != "auto":
-        return "blurfill" if tp.reveal_mode == "blurfill" else "fill"
+def _reveal_mode(a: Asset, aspect: float, tp: TourParams, spec: TourSpec | None = None) -> str:
+    """\"fill\" (crop to the output aspect) or \"blurfill\" (whole photo over a blurred or coloured background)."""
+    want = {"crop": "crop", "blur": "blurfill", "colour": "blurfill"}.get(spec.reveal if spec else None, tp.reveal_mode)
+    if want == "crop":
+        return "fill"
     w, h = float(a.width), float(a.height)
     crop_w = min(w, h * aspect)
     kept = crop_w * (crop_w / aspect) / (w * h)  # share of the photo a full-aspect crop shows
-    return "fill" if kept >= tp.auto_crop_min_area else "blurfill"
+    # a photo already in the video's shape (to within 1%) has nothing to pad: no hairline bars
+    return "fill" if kept >= (tp.auto_crop_min_area if want == "auto" else 0.99) else "blurfill"
 
 
 def _match(index: MediaIndex, names: list[str]) -> list[Asset]:
@@ -493,15 +495,22 @@ def photo_tour(a: Asset, spec: TourSpec | None, cands: list[dict], master: Path,
         master_gray = _master_gray(master)  # to measure each user frame's real detail (k_eff)
     sel, rej = select_details(a, cands, master_w, out_w, aspect, tp, spec=spec, master_gray=master_gray)
     rank = sum(d.get("interest", 0) + d.get("aesthetic", 0) for d in sel) / max(1, len(sel))
-    mode = "blurfill" if any(d.get("needs_pad") for d in sel) else _reveal_mode(a, aspect, tp)  # pad when a frame needs it
+    mode = "blurfill" if any(d.get("needs_pad") for d in sel) else _reveal_mode(a, aspect, tp, spec)  # pad when a frame needs it
     return PhotoTour(a, sel, rej, rank, mode, spec)
+
+
+def pad_colour(spec: TourSpec | None) -> str | None:
+    """The colour past the photo's edges, or None for blur. The reveal's choice, else the same as around frames."""
+    if spec is None:
+        return None
+    return spec.surround_colour if (spec.reveal or spec.surround) == "colour" else None
 
 
 def tour_item(t: PhotoTour, item_id: str, start: int, xfade: int, aspect: float, tp: TourParams, fps: int,
               duration_override: float | None = None) -> tuple[VideoItem, list[dict]]:
     """The plan item (camera keys) for one photo tour, plus its details in visiting order."""
     tp = spec_params(tp, t.spec)
-    full = full_view(t.asset, aspect, t.mode, t.details)
+    full = full_view(t.asset, aspect, _reveal_mode(t.asset, aspect, tp, t.spec), t.details)  # padded frames don't pad the ending
     ordered = order_with_spec(t.details, full, t.spec, tp.rho)
     if not any(d["source"] == "user" for d in ordered):  # chosen automatically: close to wide, into the reveal
         from ..analyzers.director import BANDS, band_of
@@ -535,7 +544,7 @@ def tour_item(t: PhotoTour, item_id: str, start: int, xfade: int, aspect: float,
                 mattes.append(Matte(f0=f0, f1=f1, fade_f=fade, box=tuple(round(v, 1) for v in ordered[i]["frame_box"]),
                                     style=surround, colour=t.spec.surround_colour))
     item = VideoItem(id=item_id, src=t.asset.id, kind="photo", start_f=start, dur_f=n, framing=t.mode, camera=keys,
-                     mattes=mattes, dissolves=dissolves, fill_colour=t.spec.surround_colour if t.spec and surround == "colour" else None,
+                     mattes=mattes, dissolves=dissolves, fill_colour=pad_colour(t.spec),
                      transition_in=Transition(kind="xfade", dur_f=xfade) if xfade else Transition(), reason=reason,
                      scores={"rank": round(t.rank, 3), "min_r_eff": min(d["r_eff"] for d in ordered),
                              "user_frames": mine, "below_budget": len(soft)})

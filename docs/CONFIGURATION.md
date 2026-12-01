@@ -103,7 +103,7 @@ Tune against your own labels with the Tune screen or `ssshots eval quality --swe
 | `max_pan_speed` | `0.15` | 🔁 re-plan | On-screen pan limit in view widths per second. Low values prevent judder on fine detail; moves between distant details can take 10–20 s at 0.15. | **Main pacing knob**: 0.25 is noticeably brisker. |
 | `max_zoom_rate` | `0.5` | 🔁 re-plan | Zoom-speed limit (0.5 ≈ 1.65× per second). | Pacing. |
 | `rho` | `1.2` | 🔁 re-plan | How far moves between distant details zoom out on the way (van Wijk–Nuij path; 1.42 is the paper's value). | Flatter (lower) or swoopier (higher) moves. |
-| `reveal_mode` | `auto` | 🔁 re-plan | Final full view: `crop` (fill the frame, cropping the photo), `blurfill` (whole photo over a blurred background), `auto` (blurfill when a crop would hide too much, e.g. portrait photo in 16:9). | Preference. |
+| `reveal_mode` | `blurfill` | 🔁 re-plan | Final full view: `crop` (fill the frame, cropping the photo), `blurfill` (whole photo over a blurred background), `auto` (blurfill when a crop would hide too much, e.g. portrait photo in 16:9). | Preference. |
 | `auto_crop_min_area` | `0.75` | 🔁 re-plan | In `auto`, crop only if the crop keeps this share of the photo. | Rarely. |
 | `establishing_s` | `0.0` | 🔁 re-plan | If > 0, open on the whole photo first for this long. | "Whole, then details" storytelling. |
 | `crossfade_s` | `0.8` | 🔁 re-plan | Dissolve between photos in a multi-photo tour. | Preference. |

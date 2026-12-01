@@ -72,7 +72,7 @@ class TourParams(_Strict):
     max_pan_speed: float = 0.15  # view widths per second (the value the approved first tours used)
     max_zoom_rate: float = 0.5  # |d ln(view width)| per second
     rho: float = 1.2  # van Wijk-Nuij zoom-out amount (1.42 = paper default; lower = flatter)
-    reveal_mode: Literal["crop", "blurfill", "auto"] = "auto"  # auto: blurfill if a crop would hide too much
+    reveal_mode: Literal["crop", "blurfill", "auto"] = "blurfill"  # the whole photo; auto: only if a crop would hide too much
     auto_crop_min_area: float = 0.75  # auto mode crops only if the output-aspect crop keeps this much of the photo
     establishing_s: float = 0.0
     crossfade_s: float = 0.8

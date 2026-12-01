@@ -283,7 +283,7 @@ def test_detected_person_with_average_scores_makes_the_tour():
 
 @pytest.mark.parametrize("w, h, expected", [(6000, 4000, "fill"), (4000, 3000, "fill"), (4000, 6000, "blurfill")])
 def test_auto_reveal_mode(w, h, expected):
-    assert dt._reveal_mode(_asset(w, h), 16 / 9, TourParams()) == expected
+    assert dt._reveal_mode(_asset(w, h), 16 / 9, TourParams(reveal_mode="auto")) == expected
 
 
 def test_blurfill_has_no_dark_fringe_at_photo_edges(tmp_path):

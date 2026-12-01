@@ -69,7 +69,7 @@ tour:                     # Zoom & Pan Detail Tour
   max_zoom_rate: 0.5      # zoom limit, |d ln(view width)| per second (0.5 = ~1.65x per second)
   rho: 1.2                # how much moves between distant details zoom out (1.42 = paper default; lower = flatter)
   # framing and joins
-  reveal_mode: auto       # crop | blurfill | auto (blurfill when a crop would hide >25% of the photo)
+  reveal_mode: blurfill   # crop | blurfill (whole photo) | auto (blurfill when a crop would hide >25% of the photo)
   auto_crop_min_area: 0.75
   crossfade_s: 0.8        # dissolve between photos in a multi-photo tour
 

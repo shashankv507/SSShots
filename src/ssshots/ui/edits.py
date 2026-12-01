@@ -118,7 +118,7 @@ def set_tour_spec(path: Path, asset_id: str, spec: dict | None, expected_mtime: 
         # pace and AI settings: written only when they differ from the defaults, to keep the file short
         for k, default in (("ai_frames", None), ("ai_close", False), ("speed", 1.0), ("dwell_s", None), ("arrive", "push"),
                            ("moves", "swoop"), ("surround", "photo"), ("surround_colour", "#000000"),
-                           ("director", None), ("story", ""), ("story_model", None), ("reveal_s", None), ("brief", "")):
+                           ("director", None), ("story", ""), ("story_model", None), ("reveal_s", None), ("reveal", None), ("brief", "")):
             if spec.get(k) is not None and spec.get(k) != default:
                 entry[k] = spec[k]
         frames = Seq()
