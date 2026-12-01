@@ -44,7 +44,7 @@ class TourFrame(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     box: Box
-    dwell_s: float | None = Field(None, gt=0)  # None: the style's tour.dwell_s
+    dwell_s: float | None = Field(None, ge=0)  # 0: pass through without resting; None: the style's tour.dwell_s
     label: str = ""
     keep_soft: bool = False  # the user accepted this frame although it is below the sharpness budget
     arrive: Literal["push", "hold", "pull"] | None = None  # what the camera does here; None: the tour's setting
@@ -78,7 +78,7 @@ class TourSpec(BaseModel):
            auto    the shortest camera path through all frames
     ai_frames:     how many AI frames to suggest (assist: added to yours; auto: all of them); None = tour.n_details
     speed:         camera speed factor for moves (2 = twice as fast, so a shorter video)
-    dwell_s:       seconds the camera rests at each frame; None = tour.dwell_s (a frame may set its own)
+    dwell_s:       seconds the camera rests at each frame (0: passes through); None = tour.dwell_s (a frame may set its own)
     arrive:        at each frame: push (slow push-in), hold (still), pull (slow pull-back); a frame may override
     moves:         swoop (zoom out while travelling, then back in) | glide (straight move) | cut (a
                    short dissolve, no travel: nothing gives away where the frames are)
@@ -93,7 +93,7 @@ class TourSpec(BaseModel):
     ai_frames: int | None = Field(None, ge=0)  # no cap: the photo's room for good frames is the limit
     ai_close: bool = False  # let suggestions sit closer together / overlap more (more of them fit)
     speed: float = Field(1.0, ge=0.25, le=10.0)
-    dwell_s: float | None = Field(None, gt=0, le=30)
+    dwell_s: float | None = Field(None, ge=0, le=30)
     arrive: Literal["push", "hold", "pull"] = "push"
     moves: Literal["swoop", "glide", "cut"] = "swoop"
     reveal_s: float | None = Field(None, gt=0, le=30)  # seconds of the final zoom-out; None = tour.reveal_s

@@ -157,7 +157,7 @@ export function createStudio(h) {
         <section><h2>What the camera sees</h2><img id="preview" class="preview" alt="The video frame at the current position"></section>
         <section id="pace"><h2>Pace <span class="muted" id="pace-len"></span></h2>
           <label for="dwell" class="field-label">Seconds at each frame <strong id="v-dwell"></strong></label>
-          <input type="range" id="dwell" min="0.5" max="8" step="0.5">
+          <input type="range" id="dwell" min="0" max="8" step="0.1">
           <div class="field-label">At each frame</div>
           <div class="seg" role="radiogroup" aria-label="At each frame">${Object.entries(ARRIVE).map(([v, [label, tip]]) =>
             `<label title="${tip}"><input type="radio" name="arrive" value="${v}"><span>${label}</span></label>`).join("")}</div>
@@ -406,6 +406,7 @@ export function createStudio(h) {
     else storeTray(st.id, [...tray, ...fresh]);
     return fresh.length;
   }
+  const dwellText = (s) => (s > 0 ? `${s} s` : (S.spec.moves || "swoop") === "cut" ? "0 s (shortest dissolve)" : "0 s (passes through)");
   const asFrame = (t) => ({ dwell_s: null, keep_soft: !!t.soft, arrive: null, ...(t.frame || {}), box: t.box, label: t.label || "", note: t.note || "" });
   function trayAdd(id) {
     const t = S.tray.find((x) => x.id === id); if (!t) return;
@@ -631,7 +632,7 @@ export function createStudio(h) {
     const setSpec = (k, v, dflt) => { if (v === dflt) delete S.spec[k]; else S.spec[k] = v; changed(); };
     q("#speed").addEventListener("input", (e) => (q("#v-speed").textContent = `${(+e.target.value).toFixed(2)}×`));
     q("#speed").addEventListener("change", (e) => setSpec("speed", +e.target.value, 1));
-    q("#dwell").addEventListener("input", (e) => (q("#v-dwell").textContent = `${e.target.value} s`));
+    q("#dwell").addEventListener("input", (e) => (q("#v-dwell").textContent = dwellText(+e.target.value)));
     q("#dwell").addEventListener("change", (e) => setSpec("dwell_s", +e.target.value, null));
     q("#more-quick").addEventListener("click", guard(() => suggestMore()));
     q("#bring-back").addEventListener("click", () => {
@@ -714,7 +715,7 @@ export function createStudio(h) {
     side.addEventListener("change", (e) => {
       const k = e.target.dataset.k, f = S.spec.frames[S.sel]; if (!k || !f) return;
       if (k === "label") f.label = e.target.value.trim();
-      if (k === "dwell") f.dwell_s = e.target.value ? Math.max(0.3, +e.target.value) : null;
+      if (k === "dwell") f.dwell_s = e.target.value ? Math.max(0, +e.target.value) : null;
       if (k === "keep_soft") f.keep_soft = e.target.checked;
       if (k === "arrive") f.arrive = e.target.value || null;
       changed();
@@ -736,7 +737,7 @@ export function createStudio(h) {
     const sp = S.spec, tour = S.info.tour;
     const speed = sp.speed ?? 1, dwell = sp.dwell_s ?? tour.dwell_s;
     root.querySelector("#speed").value = speed; root.querySelector("#v-speed").textContent = `${speed.toFixed(2)}×`;
-    root.querySelector("#dwell").value = dwell; root.querySelector("#v-dwell").textContent = `${dwell} s`;
+    root.querySelector("#dwell").value = dwell; root.querySelector("#v-dwell").textContent = dwellText(dwell);
     root.querySelectorAll('input[name="arrive"]').forEach((r) => (r.checked = r.value === (sp.arrive || "push")));
     root.querySelectorAll('input[name="surround"]').forEach((r) => (r.checked = r.value === (sp.surround || "photo")));
     root.querySelector("#sur-colour").value = sp.surround_colour || "#000000";
@@ -807,7 +808,7 @@ export function createStudio(h) {
       ${f.note ? `<p class="small-note">🎬 ${esc(f.note)}</p>` : ""}
       ${sharp}
       <div class="field"><label>Name <input type="text" data-k="label" value="${esc(f.label || "")}" placeholder="optional, shown in reports"></label></div>
-      <div class="field"><label>Seconds here <input type="number" data-k="dwell" value="${f.dwell_s ?? ""}" placeholder="${S.spec.dwell_s ?? S.info.tour.dwell_s}" step="0.5" min="0.3" style="width:80px"></label></div>
+      <div class="field"><label>Seconds here <input type="number" data-k="dwell" value="${f.dwell_s ?? ""}" placeholder="${S.spec.dwell_s ?? S.info.tour.dwell_s}" step="0.1" min="0" style="width:80px"></label></div>
       <div class="field"><label>Here the camera <select data-k="arrive">
         <option value="" ${f.arrive ? "" : "selected"}>${VERB[S.spec.arrive || "push"]} (tour setting)</option>
         ${Object.entries(VERB).map(([v, verb]) => `<option value="${v}" ${f.arrive === v ? "selected" : ""}>${verb}</option>`).join("")}</select></label></div>

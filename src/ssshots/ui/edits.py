@@ -126,7 +126,8 @@ def set_tour_spec(path: Path, asset_id: str, spec: dict | None, expected_mtime: 
             m = CommentedMap()
             m["box"] = flow([int(round(float(v))) for v in f["box"]])
             for k in ("dwell_s", "label", "keep_soft", "arrive", "note"):
-                if f.get(k) not in (None, "", False):
+                v = f.get(k)
+                if v is not None and v is not False and v != "":  # 0 seconds is a choice (and 0 == False)
                     m[k] = f[k]
             frames.append(m)
         entry["frames"] = frames

@@ -134,7 +134,7 @@ def spec_params(tp: TourParams, spec: TourSpec | None) -> TourParams:
         return tp
     k = spec.speed
     return tp.model_copy(update={"move_rate": tp.move_rate * k, "max_pan_speed": tp.max_pan_speed * k,
-                                 "max_zoom_rate": tp.max_zoom_rate * k, "dwell_s": spec.dwell_s or tp.dwell_s,
+                                 "max_zoom_rate": tp.max_zoom_rate * k, "dwell_s": tp.dwell_s if spec.dwell_s is None else spec.dwell_s,
                                  "reveal_s": spec.reveal_s or tp.reveal_s / k,
                                  # a long reveal also rests longer on the whole photo
                                  "end_hold_s": max(tp.end_hold_s, 0.4 * spec.reveal_s) if spec.reveal_s else tp.end_hold_s})
@@ -314,6 +314,9 @@ def _fit_duration(start: View, end: View, ease: str, dur_s: float, asset: Asset,
     return dur_s
 
 
+MIN_CUT_REST_S = 0.4  # with cuts each frame stays at least this long: shorter would be a flicker, not a dissolve
+
+
 def build_camera(asset: Asset, details: list[dict], full: View, aspect: float, mode: str, tp: TourParams,
                  fps: int, duration_override: float | None = None, *, arrive: str = "push",
                  moves: str = "swoop", speed: float = 1.0, rests: list | None = None,
@@ -324,9 +327,15 @@ def build_camera(asset: Asset, details: list[dict], full: View, aspect: float, m
     def wide(v: View) -> View:
         return (v[0], v[1], v[2] * (1 + tp.drift))
 
+    def rest(d: dict) -> float:  # a user frame may set its own; 0 = pass through
+        s = tp.dwell_s if d.get("dwell_s") is None else d["dwell_s"]
+        return max(s, MIN_CUT_REST_S) if moves == "cut" else s
+
     def ends(d: dict) -> tuple[View, View]:  # (where the camera arrives, where the dwell ends)
         how = d.get("arrive") or arrive
         v = d["view"]
+        if rest(d) == 0:  # no time to push in or pull back
+            return (v, v)
         return (v, v) if how == "hold" else (v, wide(v)) if how == "pull" else (wide(v), v)
 
     move_ease = "smootherstep" if moves in ("glide", "cut") else "vwn"
@@ -345,7 +354,7 @@ def build_camera(asset: Asset, details: list[dict], full: View, aspect: float, m
         elif i > 0:
             segments.append((arrive_at, move_ease, max(1.2 / speed, vwn_length(prev, arrive_at, tp.rho) / tp.move_rate)))
         rest_of[len(segments)] = i
-        segments.append((dwell_end, "linear", d.get("dwell_s") or tp.dwell_s))  # a user frame may set its own
+        segments.append((dwell_end, "linear", rest(d)))
         prev = dwell_end
     reveal_at = len(segments)  # a reveal length the user set is exact: the speed limits don't stretch it
     segments.append((full, move_ease, tp.reveal_s if exact_reveal else max(tp.reveal_s, vwn_length(prev, full, tp.rho) / tp.move_rate)))
@@ -519,7 +528,7 @@ def tour_item(t: PhotoTour, item_id: str, start: int, xfade: int, aspect: float,
     mattes = []
     if surround != "photo":  # cover what's outside each free-shape frame while the camera rests on it
         for i, f0, f1 in rests:
-            if ordered[i].get("frame_box"):
+            if ordered[i].get("frame_box") and f1 - f0 > 2:  # a frame only passed through: a cover would just blink
                 fade = max(1, min(round(0.4 * fps), (f1 - f0) // 3))
                 if dissolves:  # covered from its first frame, so the dissolve never shows what's around it
                     f0, fade = max(0, f0 - 1), 1

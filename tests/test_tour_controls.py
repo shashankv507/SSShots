@@ -232,3 +232,24 @@ def test_rendered_video_shows_the_matte(tour, tmp_path):
     assert r > 180 and g < 70 and b < 70
     b, g, r = (int(v) for v in frame[90, 160])  # centre: the photo itself
     assert not (r > 180 and g < 70 and b < 70)
+
+
+def test_zero_seconds_passes_through_every_frame(tour):
+    client, ws, a, slug = tour
+    one, none = _path(client, slug, a, dwell_s=1.0), _path(client, slug, a, dwell_s=0)
+    assert none["duration_s"] < one["duration_s"] - 1.2  # 2 s less rest, slightly longer moves
+    for w in (F["box"][2] - F["box"][0] for F in (F_A, F_B)):  # still reaches each frame exactly
+        assert min(abs(c[2] - w) for c in none["frames"]) < 2
+    cut0, cut4 = _path(client, slug, a, dwell_s=0, moves="cut"), _path(client, slug, a, dwell_s=0.4, moves="cut")
+    assert abs(cut0["duration_s"] - cut4["duration_s"]) < 0.05  # cuts never flicker
+    own = _path(client, slug, a, dwell_s=3.0, frames=[F_A | {"dwell_s": 0}, F_B])
+    assert own["duration_s"] < _path(client, slug, a, dwell_s=3.0)["duration_s"] - 2.5
+
+
+def test_zero_seconds_is_saved(tour):
+    client, ws, a, slug = tour
+    m = client.get(f"/api/{slug}/overrides").json()["mtime"]
+    spec = {"mode": "manual", "frames": [F_A | {"dwell_s": 0, "keep_soft": False}, F_B], "dwell_s": 0}
+    assert client.put(f"/api/{slug}/tour/{a.id}", json={"spec": spec, "mtime": m}).status_code == 200
+    saved = load_overrides(ws.overrides_path).tour_for(a)
+    assert saved.dwell_s == 0 and saved.frames[0].dwell_s == 0 and saved.frames[1].dwell_s is None
