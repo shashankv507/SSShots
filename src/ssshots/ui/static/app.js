@@ -6,6 +6,7 @@ import { createTune } from "./tune.js";
 import { createTimeline } from "./timeline.js";
 import { createShared } from "./shared.js";
 import { createUpload } from "./upload.js";
+import { enablePhonePlay } from "./phoneplay.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 let shared, upload;  // editor state kept on the laptop (shared.js), made once api() exists; sending from the phone
@@ -864,6 +865,7 @@ async function viewPhone() {
     state.remote = (await api("/api/session")).remote;
     document.body.classList.toggle("remote", state.remote);
     $("#phone-link").hidden = state.remote; $("#sign-out").hidden = !state.remote;
+    if (state.remote) enablePhonePlay();  // videos: download first, then play (smooth on mobile data)
     if (state.remote) Object.assign($("#add-input"), { textContent: "＋ From phone", title: "Send photos and videos from this phone to the laptop" });
   } catch { /* older server */ }
   $("#sign-out").addEventListener("click", guard(async () => { await api("/api/logout", { method: "POST", body: {} }); location.href = "/login.html"; }));

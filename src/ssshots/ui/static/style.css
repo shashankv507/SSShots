@@ -201,6 +201,14 @@ dialog.picker > .row, dialog.picker > form { margin-top: 10px; }
 .pick-main .empty-note { padding: 8px; }
 .pick-sum { margin: 10px 0 0; } .pick-sum.warn { color: #d9a03a; }
 dialog.picker[aria-busy=true] .dirs { opacity: .5; }
+/* phones: videos download first, then play (phoneplay.js) */
+.dlwrap { position: relative; display: block; width: 100%; }
+.dlwrap > video { display: block; width: 100%; }
+.vthumb > .dlwrap { height: 100%; }
+.ed-main > .dlwrap { flex: 1; min-height: 0; } .ed-main > .dlwrap > video { height: 100%; }
+.dlplay { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 92%; min-height: 44px; padding: 8px 16px;
+  border-radius: 22px; border: 0; background: #000b; color: #fff; font-weight: 600; box-shadow: 0 2px 10px #0006; white-space: nowrap; }
+.dlplay:disabled { opacity: 1; cursor: progress; }
 /* sending photos and videos from the phone (upload.js) */
 dialog.upload { width: min(560px, 94vw); max-height: 92vh; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); padding: 16px; }
 dialog.upload::backdrop { background: #0007; }

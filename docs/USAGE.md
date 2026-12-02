@@ -68,6 +68,10 @@ frames (or shots), then the details. In the detail tour editor:
 - in the montage editor, **← Earlier** and **Later →** in a shot's details reorder it (dragging works with a mouse).
 Add the page to the phone's home screen to open it like an app (no offline use).
 
+**Videos on the phone** are downloaded completely before they play (**▶ Play** shows the progress), so they play
+smoothly even on mobile data, where Tailscale often relays the connection and streaming would stall. A video already
+downloaded plays at once while it's unchanged on the laptop. On the laptop, videos stream as before.
+
 **Photos and videos from the phone:** **＋ From phone** (top bar, or the Library) opens the phone's picker; choose
 several at once and send them **into a new project** (a folder per project under *Pictures/SSShots from phone* on the
 laptop, changeable under **Phone access → Settings**) or **into the open project** (a laptop project gets a

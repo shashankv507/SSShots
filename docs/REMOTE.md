@@ -115,4 +115,5 @@ cleared after 2 days).
 | "Too many wrong attempts" | Wait the minutes shown (5 wrong codes per 15 minutes). |
 | Signed out after a month | Sessions end 30 days after the last use: pair again. |
 | "Not enough space on the laptop" | Free some space: 10 GB always stays free, plus the file's size. |
+| Slow on mobile data | Tailscale may be relaying the connection: on the laptop, `tailscale ping <phone name>` says *via DERP*. Turning on UPnP on the home router usually allows a direct connection. Videos are downloaded before they play, so they don't stall. |
 | Sending stopped when I switched apps | Android pauses pages in the background: open it again and choose the same files; it continues where it stopped. |

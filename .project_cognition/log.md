@@ -291,3 +291,11 @@
   treatment jobs' versions (direction from params, or from the brief for older jobs; never replacing newer ones: saved
   versions carry `at` = job end); app.js tells the open editor when a director job finishes. Checked on a scratch copy
   of the user's project at phone size: the 2 lost versions came back, once.
+
+<!-- 2026-12-02T23:17:42+05:30 [implementation] [working-on] phones download videos before playing -->
+- The user found previews lagging on the phone over mobile data. Measured: the preview is light (540p, 0.73 Mbit/s,
+  faststart; ranges served) but Tailscale relays phone <-> laptop through DERP Mumbai (113-196 ms, no direct
+  connection; no UPnP on the router). At the user's request, phones now download a video completely, then play it
+  (static/phoneplay.js: every <video> pointing at the laptop gets a Play button, also players added later; a 1-byte
+  range request checks the ETag so an unchanged video isn't downloaded again; 4 kept in memory). At 150 ms / 2 Mbit/s:
+  the 11 MB final in 48 s, then played without stalls; again in 0.2 s. Laptop unchanged.
