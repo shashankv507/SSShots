@@ -58,8 +58,8 @@ pages from anywhere while the laptop does the work. Setup and safety: [REMOTE.md
 something are accepted only from SSShots' own page, and only at its own addresses (`127.0.0.1`, `localhost`, and the
 laptop's Tailscale name with phone access on).
 
-**On a phone** (any screen up to 640 px wide) the pages take one column: the project and **＋** (add a folder) at the
-top, **Videos · Library · Jobs · More** along the bottom. In the editors the photo or video comes first, then the
+**On a phone** (any screen up to 640 px wide) the pages take one column: the project and **＋** (send from the phone,
+below) at the top, **Videos · Library · Jobs · More** along the bottom. In the editors the photo or video comes first, then the
 frames (or shots), then the details. In the detail tour editor:
 - the photo area takes the video's shape; one finger moves the photo, two fingers zoom;
 - **＋ Draw frame**, then draw with one finger (a second finger stops drawing, so you can zoom instead);
@@ -67,6 +67,18 @@ frames (or shots), then the details. In the detail tour editor:
   resize; a bar under the photo has **← →** (earlier, later), **Make sharp**, **Take out**, **Delete** and **Done**;
 - in the montage editor, **← Earlier** and **Later →** in a shot's details reorder it (dragging works with a mouse).
 Add the page to the phone's home screen to open it like an app (no offline use).
+
+**Photos and videos from the phone:** **＋ From phone** (top bar, or the Library) opens the phone's picker; choose
+several at once and send them **into a new project** (a folder per project under *Pictures/SSShots from phone* on the
+laptop, changeable under **Phone access → Settings**) or **into the open project** (a laptop project gets a
+`From phone` folder inside its own folder; the files already there aren't touched). Files go in 8 MB pieces, one file
+at a time, with progress; a dropped connection carries on by itself, and if you leave the page, choosing the same files
+again continues where it stopped. The screen stays on while sending (Android pauses a page in the background). On
+mobile data the page asks first above a size you set (500 MB to start with). The laptop checks each file before keeping
+it (a real photo or video, enough free space, at most 20 GB a file, 10 GB always left free), never overwrites (a name
+already taken gets ` (2)`), and stores a file it already has only once. RAW (`.dng`) isn't accepted: send the JPEG or
+HEIC. When the batch ends, *Check photos & clips* is queued for the new files, and the page says if any arrived
+without the camera's date (they're placed by the file's date, which is kept from the phone) or without a location.
 
 **Kept on the laptop, the same on every device:** each photo's suggestions, the AI's versions, the detail tour's
 photos, the chosen direction, and which queued AI ideas were already added (`out/<folder>/ui_state/`). What this
@@ -318,6 +330,7 @@ The panel on the right has three tabs:
 │   ├── models/                     small model files (LAION aesthetic head)
 │   └── assets/<id[:2]>/<id>/       per file: metadata, measurements, embeddings, preview copies, 6144 px photo master
 ├── out/<folder>-<hash>/ui_state/   the editors' suggestions, versions, tour photos, direction (shared by every device)
+├── Pictures/SSShots from phone/    projects made from photos and videos sent from the phone (one folder each)
 ├── out/_jobs/                      the UI's job queue: one record per job (the last 200 finished are kept)
 └── out/<folder>-<hash>/            one per input folder
     ├── media_index/

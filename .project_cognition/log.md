@@ -266,3 +266,15 @@
 - PLAN_003 checked over real Tailscale: the user set up Tailscale on the laptop and their S25 Ultra, an access rule that
   lets only the phone reach laptop:443, Serve to 127.0.0.1:8766, and paired the phone; it opens and signs in. From the
   laptop, the Serve address redirected to the sign-in page (remote detected). REMOTE.md: full-path tip for `tailscale`.
+
+<!-- 2026-12-02T22:19:00+05:30 [implementation] [working-on] PLAN_003 R4: uploads from the phone -->
+- PLAN_003 R4 built: photos and videos sent from the phone (ui/uploads.py, static/upload.js). Resumable 8 MB pieces
+  (id from target, name, size, phone date; offset checked, 409 gives where to continue), checks before keeping (name
+  cleaned, extension + real content, 20 GB per file, 10 GB stays free), no overwrite (suffix), same content stored
+  once, phone date kept as file date, one analyze job queued at the end, missing capture date/location reported.
+  New projects: a folder each under upload_root (default Pictures/SSShots from phone; listed before analysis);
+  a laptop project gets a From phone folder. Phone: + opens it (laptop + still picks a folder); Library: + From phone.
+- Gate U: 10 tests; browser at 412 px: a dropped piece retried, leaving mid-file then continuing from 8 MB, RAW skipped
+  with a reason, same bytes and dates, analysis done in 9 s, sending again stored nothing. Full suite on CPU (the
+  user's app held the GPU): 254 passed, 1 skipped. Not yet: the user's own phone (picker names, dates, location; a
+  long 4K clip on mobile data).

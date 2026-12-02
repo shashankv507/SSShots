@@ -30,7 +30,7 @@ from ..core.runs import list_runs
 from ..core.schema import MediaIndex, MediaKind
 from ..core.workspace import Workspace
 from ..ingest import proxies
-from . import edits, folders, remote, studio, tune, uistate
+from . import edits, folders, remote, studio, tune, uistate, uploads
 from .jobs import FINISHED, KINDS, JobManager
 
 STATIC = Path(__file__).parent / "static"
@@ -41,15 +41,20 @@ STREAMS = ("detail_tour", "smart_montage")
 class Registry:
     """Input folders known to the UI: given on the command line, added in the UI, or found under out/."""
 
-    def __init__(self, project_dir: Path, inputs: list[Path]):
+    def __init__(self, project_dir: Path, inputs: list[Path], extra=None):
+        """`extra`: a callable giving more project folders (those made from the phone), also before analysis."""
         self.project_dir = project_dir.resolve()
         self._explicit = [p.resolve() for p in inputs]
+        self._extra = extra or (lambda: [])
 
     def all(self) -> dict[str, Workspace]:
         found: dict[str, Workspace] = {}
         for p in self._explicit:
             ws = Workspace(self.project_dir, p)
             found[ws.out_dir.name] = ws
+        for p in self._extra():
+            ws = Workspace(self.project_dir, p)
+            found.setdefault(ws.out_dir.name, ws)
         for assets in sorted((self.project_dir / "out").glob("*/media_index/assets.json")):
             try:
                 input_dir = Path(read_json(assets)["input_dir"])
@@ -104,9 +109,21 @@ def _is_remote(request: Request) -> bool:
 def create_app(project_dir: Path, inputs: list[Path] | None = None, *, remote_port: int | None = None,
                store: remote.RemoteStore | None = None) -> FastAPI:
     """`remote_port`: the port Tailscale Serve forwards to (phone access on); None: phone access off."""
-    reg = Registry(project_dir, inputs or [])
-    jobs = JobManager(reg.project_dir, reg.get)
     store = store or remote.RemoteStore()
+
+    def upload_root() -> Path:
+        return Path(store.settings()["upload_root"])
+
+    def phone_projects() -> list[Path]:
+        root = upload_root()
+        try:
+            return sorted(d for d in root.iterdir() if d.is_dir() and not d.name.startswith("."))
+        except OSError:
+            return []
+
+    reg = Registry(project_dir, inputs or [], extra=phone_projects)
+    jobs = JobManager(reg.project_dir, reg.get)
+    up = uploads.Uploads()
     app = FastAPI(title="SSShots", docs_url="/api/docs", redoc_url=None)
     app.state.registry, app.state.jobs, app.state.remote_store, app.state.remote_port = reg, jobs, store, remote_port
 
@@ -204,6 +221,10 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None, *, remote_po
     @app.put("/api/remote/{key}")
     def remote_set(key: str, body: dict = Body(...)) -> dict:
         values = [str(v) for v in body.get("values") or []]
+        if key == "upload_root" and values and values[0].strip():
+            p = Path(values[0].strip())
+            if not p.is_absolute() or not (p.is_dir() or p.parent.is_dir()):
+                raise HTTPException(400, f"Not a folder (or a new folder in an existing one): {p}")
         if key == "photo_roots":
             bad = [v for v in values if v.strip() and not Path(v.strip()).is_dir()]
             if bad:
@@ -243,13 +264,88 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None, *, remote_po
 
     @app.post("/api/inputs")
     def inputs_add(request: Request, path: str = Body(..., embed=True)) -> dict:
-        if _is_remote(request) and not remote.inside(Path(path), store.settings()["photo_roots"]):
+        s = store.settings()
+        if _is_remote(request) and not remote.inside(Path(path), s["photo_roots"] + [s["upload_root"]]):
             raise HTTPException(403, "From the phone, only folders inside the photo folders chosen on the laptop can be added")
         try:
             ws = reg.add(Path(path))
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
         return {"slug": ws.out_dir.name, "input_dir": str(ws.input_dir)}
+
+    # --- photos and videos sent from the phone (R4; see uploads.py) ---------------------------------------------------
+    def refused(e: uploads.Refused) -> HTTPException:
+        return HTTPException(e.status, str(e))
+
+    def upload_target(slug: str) -> Path:
+        return uploads.Uploads.target(reg.get(slug).input_dir, upload_root())
+
+    @app.get("/api/uploads")
+    def uploads_info(slug: str = "") -> dict:
+        """`own_folder`: the project's files go straight into its folder (made from the phone), not a `From phone` one."""
+        own = bool(slug) and slug in reg.all() and upload_target(slug) == reg.get(slug).input_dir
+        return {"root": str(upload_root()), "max_file": uploads.MAX_FILE, "chunk": 8 * 1024 * 1024,
+                "accepted": sorted(uploads.ACCEPTED), "from_phone": uploads.FROM_PHONE, "own_folder": own}
+
+    @app.post("/api/uploads/project")
+    def uploads_project(name: str = Body("", embed=True)) -> dict:
+        try:
+            d = uploads.Uploads.new_project_dir(upload_root(), name)
+        except uploads.Refused as e:
+            raise refused(e) from e
+        ws = reg.add(d)
+        return {"slug": ws.out_dir.name, "input_dir": str(ws.input_dir)}
+
+    @app.post("/api/{slug}/uploads")
+    def upload_start(slug: str, body: dict = Body(...)) -> dict:
+        target = upload_target(slug)
+        try:
+            return up.start(target, str(body.get("name") or ""), int(body.get("size") or 0), int(body.get("modified") or 0)) \
+                | {"folder": str(target)}
+        except uploads.Refused as e:
+            raise refused(e) from e
+        except (TypeError, ValueError) as e:
+            raise HTTPException(400, "name and size are needed") from e
+
+    @app.put("/api/{slug}/uploads/{uid}")
+    async def upload_chunk(slug: str, uid: str, request: Request, offset: int = Query(..., ge=0)):
+        target = upload_target(slug)
+        if not up.claim(uid):
+            raise HTTPException(409, "This file is already being sent")
+        try:
+            m = up.meta(target, uid)
+            if offset != m["received"]:  # (a chunk sent twice, or one lost): the page continues from here
+                return JSONResponse(status_code=409, content={"detail": "continue from received", "received": m["received"]})
+            part = up.partial_paths(target, uid)[0]
+            room, n = min(m["size"] - offset, uploads.CHUNK_MAX), 0
+            with open(part, "ab") as f:
+                async for block in request.stream():
+                    n += len(block)
+                    if n > room:
+                        f.truncate(offset)
+                        raise HTTPException(413, "More data than the file's size")
+                    f.write(block)
+            received = offset + n
+            if received < m["size"]:
+                return {"received": received, "done": False}
+            return {"received": received, "done": True} | await asyncio.to_thread(up.finish, target, uid)
+        except uploads.Refused as e:
+            raise refused(e) from e
+        finally:
+            up.release(uid)
+
+    @app.post("/api/{slug}/uploads/finish")
+    def uploads_finish(slug: str, body: dict = Body(...)) -> dict:
+        """The phone's batch is done: report missing capture dates/locations, and check the new files (one analyze job)."""
+        target = upload_target(slug)
+        names = [uploads.clean_name(str(n)) for n in body.get("stored") or []]
+        files = [target / n for n in names if (target / n).is_file()]
+        info = uploads.capture_info(files)
+        job = None
+        if files or body.get("analyze"):
+            waiting = [j for j in jobs.list(kind="analyze", status="queued") if j["slug"] == slug]
+            job = waiting[0] if waiting else jobs.submit("analyze", slug, {}).public(compact=True)
+        return {"job": job, "capture": info, "folder": str(target)}
 
     @app.get("/api/config")
     def config() -> dict:

@@ -11,8 +11,8 @@ There are two locks:
 The laptop itself needs no sign-in.
 
 Status (PLAN_003): built: the sign-in and access checks (R1), the job queue that survives restarts (R2), and the phone
-layout with finger editing (R3). Next: uploads from the phone (R4), light previews and downloads (R5), auto-start and
-keeping the laptop awake (R6). See [USAGE.md](USAGE.md#the-ui) for using the pages on a phone.
+layout with finger editing (R3), and sending photos and videos from the phone (R4). Next: light previews and downloads
+(R5), auto-start and keeping the laptop awake (R6). See [USAGE.md](USAGE.md#the-ui) for using the pages on a phone.
 
 ## One-time setup
 
@@ -76,6 +76,9 @@ Everything in SSShots' own pages, except things that reach outside SSShots:
   you list under **Phone access → Settings** (or `ssshots remote folders D:\Photos`); with none listed, it works with
   existing projects only.
 - Jobs started from the phone can use only files inside the project (styles, music, labels).
+- It can send its own photos and videos (**＋ From phone**). They're stored in a new folder under
+  *Pictures/SSShots from phone* (or where **Phone access → Settings** says), or in a `From phone` folder inside an open
+  project; nothing on the laptop is ever overwritten. See [USAGE.md](USAGE.md#the-ui).
 - *Phone access* itself and the API explorer are laptop only.
 
 ## If the phone is lost
@@ -98,7 +101,9 @@ network) are refused even with a valid sign-in.
 
 ## Where things are kept
 The pairing code and the phones' sessions are stored only as hashes in `%LOCALAPPDATA%\SSShots\remote.json`, outside
-the project folder and Git, together with the phone-access settings.
+the project folder and Git, together with the phone-access settings. Photos and videos sent from the phone are in
+`Pictures/SSShots from phone/<project>` (pieces of a file still arriving: a hidden `.ssshots-partial` folder there,
+cleared after 2 days).
 
 ## Troubleshooting
 | Problem | Fix |
@@ -109,3 +114,5 @@ the project folder and Git, together with the phone-access settings.
 | "That code isn't right" | Make a new code on the laptop; each new code replaces the last. |
 | "Too many wrong attempts" | Wait the minutes shown (5 wrong codes per 15 minutes). |
 | Signed out after a month | Sessions end 30 days after the last use: pair again. |
+| "Not enough space on the laptop" | Free some space: 10 GB always stays free, plus the file's size. |
+| Sending stopped when I switched apps | Android pauses pages in the background: open it again and choose the same files; it continues where it stopped. |

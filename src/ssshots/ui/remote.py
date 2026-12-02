@@ -109,6 +109,7 @@ class RemoteStore:
         d.setdefault("hosts", [])
         d.setdefault("photo_roots", [])
         d.setdefault("allowed_logins", [])
+        d.setdefault("upload_root", "")
         return d
 
     def _save(self, d: dict[str, Any]) -> None:
@@ -117,15 +118,20 @@ class RemoteStore:
 
     def settings(self) -> dict[str, Any]:
         d = self._load()
+        from .uploads import default_root
+
         return {k: d[k] for k in ("hosts", "photo_roots", "allowed_logins")} | {
+            "upload_root": d["upload_root"] or str(default_root()),
             "paired": bool(d.get("token_sha")), "token_created": d.get("token_created")}
 
     def set(self, key: str, values: list[str]) -> None:
-        if key not in ("hosts", "photo_roots", "allowed_logins"):
+        """`upload_root` takes one folder (none: the default); the others are lists."""
+        if key not in ("hosts", "photo_roots", "allowed_logins", "upload_root"):
             raise ValueError(key)
+        clean = list(dict.fromkeys(v.strip() for v in values if v.strip()))
         with self._lock:
             d = self._load()
-            d[key] = list(dict.fromkeys(v.strip() for v in values if v.strip()))
+            d[key] = (clean[0] if clean else "") if key == "upload_root" else clean
             self._save(d)
 
     # --- pairing ----------------------------------------------------------------------------------

@@ -5,9 +5,10 @@ import { createStudio } from "./studio.js";
 import { createTune } from "./tune.js";
 import { createTimeline } from "./timeline.js";
 import { createShared } from "./shared.js";
+import { createUpload } from "./upload.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
-let shared;  // editor state kept on the laptop (shared.js), made once api() exists
+let shared, upload;  // editor state kept on the laptop (shared.js), made once api() exists; sending from the phone
 const main = $("#main");
 const state = { remote: false, slug: new URLSearchParams(location.search).get("input") || localStorage.getItem("ssshots.slug") || "", inputs: [], config: null, jobSel: null, es: null };
 
@@ -65,6 +66,7 @@ async function loadInputs() {
 }
 $("#input-select").addEventListener("change", (e) => { state.slug = e.target.value; localStorage.setItem("ssshots.slug", state.slug); route(); });
 $("#add-input").addEventListener("click", guard(async () => {
+  if (state.remote) return upload.open("new");  // the phone: its own photos and videos (laptop folders are the laptop's)
   const path = await pickFolder();
   if (!path) return;
   const r = await api("/api/inputs", { method: "POST", body: { path } });
@@ -289,7 +291,9 @@ async function route() {
   document.body.classList.toggle("editing", ctx === "tour" || ctx === "montage");
   document.querySelector(".inspector")?.remove();
   if (!state.slug && name !== "status" && name !== "phone") {
-    main.innerHTML = `<div class="next-step"><p><strong>Start with a trip folder.</strong> Pick the folder with your photos and clips;
+    main.innerHTML = state.remote ? `<div class="next-step"><p><strong>Start with photos and videos from this phone.</strong> They're sent to the laptop,
+      which checks them; then you can make videos from them.</p><button class="primary cta" id="first-folder">＋ Send from this phone</button></div>`
+      : `<div class="next-step"><p><strong>Start with a trip folder.</strong> Pick the folder with your photos and clips;
       SSShots checks them and you can make videos from them.</p><button class="primary cta" id="first-folder">＋ Add folder</button></div>`;
     $("#first-folder").addEventListener("click", () => $("#add-input").click()); return;
   }
@@ -370,6 +374,7 @@ async function viewMedia(assetId) {
     <div class="page-head"><h1>Library</h1>
       <span class="muted">${kept.length} of ${assets.length} kept · ${photos.length} photos, ${kept.length - photos.length} clips</span>
       <span class="spacer"></span>
+      ${state.remote ? `<button id="from-phone" title="Send more photos and videos from this phone into this project">＋ From phone</button>` : ""}
       ${assets.length ? `<button id="sel-tour">Make a detail tour…</button>
         <button class="primary" id="mk-montage">${hasMontage ? "Open montage" : "Make a montage"}</button>` : ""}
     </div>
@@ -403,6 +408,7 @@ async function viewMedia(assetId) {
     if (j.status === "done") route();
   });
   $("#analyze-first")?.addEventListener("click", runAnalyze);
+  $("#from-phone")?.addEventListener("click", guard(() => upload.open("add")));
   $("#reanalyze")?.addEventListener("click", runAnalyze);
   $("#mk-montage")?.addEventListener("click", guard(async (e) => {
     const b = e.currentTarget;
@@ -814,6 +820,8 @@ async function viewPhone() {
     <div class="panel">
       <label class="block">Photo folders the phone may add as projects (one per line; empty: existing projects only)
         <textarea id="ph-roots" rows="3" spellcheck="false">${lines(r.photo_roots)}</textarea></label>
+      <label class="block">Where photos and videos sent from the phone go (a folder per new project; empty: the default)
+        <textarea id="ph-upload" rows="1" spellcheck="false">${esc(r.upload_root || "")}</textarea></label>
       <label class="block">This laptop's Tailscale name (found automatically when Tailscale runs)
         <textarea id="ph-hosts" rows="1" spellcheck="false" placeholder="laptop.tail1234.ts.net">${lines(r.hosts)}</textarea></label>
       <label class="block">Only these Tailscale accounts (optional, one per line)
@@ -836,7 +844,7 @@ async function viewPhone() {
   }));
   $("#ph-save").addEventListener("click", guard(async () => {
     const vals = (id) => $(id).value.split("\n").map((s) => s.trim()).filter(Boolean);
-    for (const [key, id] of [["photo_roots", "#ph-roots"], ["hosts", "#ph-hosts"], ["allowed_logins", "#ph-logins"]])
+    for (const [key, id] of [["photo_roots", "#ph-roots"], ["upload_root", "#ph-upload"], ["hosts", "#ph-hosts"], ["allowed_logins", "#ph-logins"]])
       await api(`/api/remote/${key}`, { method: "PUT", body: { values: vals(id) } });
     toast("Saved"); viewPhone();
   }));
@@ -845,10 +853,12 @@ async function viewPhone() {
 // ---------- start ----------------------------------------------------------------------------------------------
 (async () => {
   shared = createShared(api, state);
+  upload = createUpload({ api, esc, toast, state, loadInputs, route });
   try {
     state.remote = (await api("/api/session")).remote;
     document.body.classList.toggle("remote", state.remote);
     $("#phone-link").hidden = state.remote; $("#sign-out").hidden = !state.remote;
+    if (state.remote) Object.assign($("#add-input"), { textContent: "＋ From phone", title: "Send photos and videos from this phone to the laptop" });
   } catch { /* older server */ }
   $("#sign-out").addEventListener("click", guard(async () => { await api("/api/logout", { method: "POST", body: {} }); location.href = "/login.html"; }));
   studio = createStudio({ api, esc, toast, guard, submitJob, waitJob, state, shared });

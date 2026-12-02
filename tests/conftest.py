@@ -18,8 +18,9 @@ from ssshots.ingest.analyze import analyze  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def _remote_state(tmp_path_factory, monkeypatch):
-    """Phone-access state (tokens, sessions) goes to a temporary folder, never the user's own."""
+    """Phone-access state (tokens, sessions) and phone uploads go to temporary folders, never the user's own."""
     monkeypatch.setenv("SSSHOTS_REMOTE_DIR", str(tmp_path_factory.mktemp("remote")))
+    monkeypatch.setenv("SSSHOTS_UPLOAD_ROOT", str(tmp_path_factory.mktemp("from_phone")))
 
 
 @pytest.fixture(scope="session")

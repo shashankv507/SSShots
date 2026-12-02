@@ -7,7 +7,7 @@ state: plan-002-built-and-extended
 
 **Status:** PLAN_001 (MVP) and PLAN_002 (UI-1..UI-4) are built, then extended at the user's request: workflow-based UI,
 tour controls, video formats, AI director, directions, frame sizes, whole-photo framing, exports, folder dialog.
-**Next:** PLAN_003, remote control from a phone, with uploads from the phone (R1 phone sign-in, R2 job queue, R3 phone layout built; R4 uploads from the phone next). **Open:** gate G1 (the user's labels). Gate G2 was met on real photos. User guide: `docs/USAGE.md`.
+**Next:** PLAN_003, remote control from a phone, with uploads from the phone (R1 phone sign-in, R2 job queue, R3 phone layout, R4 uploads from the phone built; R5 light media and downloads next). **Open:** gate G1 (the user's labels). Gate G2 was met on real photos. User guide: `docs/USAGE.md`.
 
 ## Key design points (AI director, directions, frame sizes)
 - **One approach, many directions.** A direction is a text file of parts; `parse_brief` gives each step only its own parts.
@@ -57,6 +57,22 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
   flicks); a second finger anywhere puts the frame back and lets OSD pinch. Handles get a 44 px grab area on coarse
   pointers. Fixed on the way: pressing the selected frame re-selected it, which redrew it and lost every drag (mouse too).
 - Web app manifest and icons are open before sign-in (browsers fetch them without the cookie).
+
+## Key design points (uploads from the phone, PLAN_003 R4)
+- `ui/uploads.py` + `static/upload.js`. Protocol: `POST /api/{slug}/uploads` {name, size, modified} gives an id derived
+  from (target folder, name, size, phone date), so announcing the same file again after a reload or restart returns
+  how much the laptop has; `PUT /api/{slug}/uploads/{id}?offset=N` appends one piece (<= 16 MB; a wrong offset gets
+  409 with `received`); the last piece checks and keeps the file; `POST /api/{slug}/uploads/finish` queues one analyze
+  job (not twice while one waits) and reports missing capture dates/locations (exiftool).
+- Kept only after checks: cleaned name (last part, no reserved/hidden names), accepted extension and real content
+  (Pillow verify / ffprobe video stream), size limit and free disk (10 GB stays free), same content in the folder =
+  not stored again (sha1 over same-size files), taken name = ` (n)` suffix; `os.utime` to the phone's date.
+- Where: `upload_root` (remote.json, default `Pictures/SSShots from phone`) holds one folder per project made from the
+  phone; such folders are listed as projects even before analysis (`Registry` extra) and count as allowed photo roots.
+  A laptop project gets `<input>/From phone/`. Pieces: `<target>/.ssshots-partial/` (hidden: the scanner skips it),
+  removed after 2 days.
+- The page sends one file at a time, keeps a screen wake lock while sending, retries with backoff after a network error
+  (re-asking the offset), and asks before a large send on mobile data (`navigator.connection.type`).
 
 ## Key design points (job queue, PLAN_003 R2)
 - `ui/jobs.py`: one worker thread (so one GPU model at a time); each job is a JSON record in `out/_jobs/` (atomic writes:
@@ -142,8 +158,8 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
 | `ui/server.py` | FastAPI app (127.0.0.1): inputs registry, assets/inspector, thumbs and seekable proxies, decisions, runs, videos, exports, outputs (stale-render check), directions, folder browser, guarded edits, jobs + SSE; path-traversal guard; pages sent with `no-cache` |
 | `core/cancel.py` | Cancelling a running job: thread-local token, `Cancelled` (BaseException), `check()` |
 | `ui/uistate.py` | Editor state kept on the laptop for every device (tray, versions, tour photos, direction) |
-| `ui/remote.py` | Phone access (PLAN_003 R1): `RemoteStore` (pairing token and sessions as SHA-256 hashes in `%LOCALAPPDATA%\SSShots
-emote.json`, 30-day sliding sessions, 5 wrong codes per 15 min), device names, `tailscale_name()`, pairing QR (segno) |
+| `ui/uploads.py` | Photos and videos sent from the phone: resumable pieces, checks, no overwrites, duplicates skipped, capture-date report |
+| `ui/remote.py` | Phone access (PLAN_003 R1): `RemoteStore` (pairing token and sessions as SHA-256 hashes in `%LOCALAPPDATA%\SSShots\remote.json`, 30-day sliding sessions, 5 wrong codes per 15 min), device names, `tailscale_name()`, pairing QR (segno) |
 | `ui/folders.py` | Add folder: places, listing with time-limited recursive photo/clip counts, Windows' folder window (Tk in its own process) |
 | `ui/jobs.py` | Single-worker job queue (keeps one GPU model at a time) over `ops`, live logs incl. pipeline warnings |
 | `ui/edits.py` | Round-trip (comment-preserving) edits of `overrides.yaml` (ban/pin/order/tour) and `labels.yaml`, guarded by a version stamp (409 on conflict), validated before write; directions in `config/directions/` (built-ins restorable) |

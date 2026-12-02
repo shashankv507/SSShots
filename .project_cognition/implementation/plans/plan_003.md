@@ -14,7 +14,7 @@ supersedes: PLAN_002
 | R1 Security | **Built** (2026-12-02): gate S met in tests and a browser run at phone size; checked over real Tailscale on 2026-12-02: the user set up Tailscale (access rule phone → laptop:443 only), Serve and pairing, and signed in from their S25 Ultra |
 | R2 Job queue | **Built** (2026-12-02): gate Q met in tests (incl. a real render cancelled midway). The queue is the status drawer (top right, on every screen) rather than a separate page. One lane, by measurement: a CPU render beside the AI director made the director 3.4× slower (97 s instead of 28 s) and the render 18% slower, saving only 10 s in total |
 | R3 Phone layout | **Built** (2026-12-02): gate P met in a browser at the S25 Ultra's size with real touch events, signed in through the phone port; editor state moved to the laptop. The tray sits right under the photo instead of sliding up. Opens and signs in on the user's own phone; a full editing session there is still to be tried |
-| R4 Uploads from the phone | Not started (added 2026-12-02 at the user's request) |
+| R4 Uploads from the phone | **Built** (2026-12-02): gate U met in tests (10) and in a browser at phone size (a dropped connection, leaving mid-file and continuing, a RAW file skipped, the same files again stored once, analysis queued and done). Waiting for the user's S25 Ultra: Android's picker (names, dates, location), a long 4K clip over mobile data |
 | R5 Media and downloads | Not started |
 | R6 Laptop operation, notifications | Not started |
 
