@@ -283,3 +283,11 @@
 - Full suite on the GPU (user closed their app for it): 255 passed (164 + 91). test_gpu_model_tracks_vram failed after
   any test file that analyses the fixtures (25 MB stays loaded; also at 4848937, so older than R4): it now checks that
   the memory returns to what it was before, not to zero.
+
+<!-- 2026-12-02T22:48:08+05:30 [implementation] [debug] AI versions lost when the page didn't wait for the job -->
+- Bug reported by the user: after Make versions from the phone, the finished job's versions never appeared. Cause: the
+  versions were saved by the page that started the job, only if it was still open when the job ended (342 s; the
+  phone reloaded/slept). Fix (studio.js): treatment jobs carry the direction name; mergeQueued also keeps finished
+  treatment jobs' versions (direction from params, or from the brief for older jobs; never replacing newer ones: saved
+  versions carry `at` = job end); app.js tells the open editor when a director job finishes. Checked on a scratch copy
+  of the user's project at phone size: the 2 lost versions came back, once.

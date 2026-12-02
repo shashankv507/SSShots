@@ -202,6 +202,7 @@ $("#drawer-close").addEventListener("click", () => closeDrawer());
 function closeDrawer() { $("#drawer").hidden = true; $("#job-pill").setAttribute("aria-expanded", "false"); }
 
 let lastBusy = false;
+const lastStatus = new Map();  // job id -> status last shown: a job that just finished tells the open editor
 async function refreshJobs() { state.jobList = await api("/api/jobs"); renderJobs(); }
 // the queue, live: every job once, then the ones that change (server-sent events; the browser reconnects by itself)
 function connectJobs() {
@@ -235,6 +236,11 @@ function renderJobs() {
       ${["queued", "running"].includes(j.status) ? `<button class="ghost small" data-cancel="${esc(j.id)}">Cancel</button>` : ""}
       ${["failed", "cancelled", "interrupted"].includes(j.status) ? `<button class="ghost small" data-retry="${esc(j.id)}">Retry</button>` : ""}</li>`).join("")
     || `<li class="muted">No jobs yet</li>`;
+  for (const j of jobs) {
+    const was = lastStatus.get(j.id);
+    if (was && was !== "done" && j.status === "done") studio?.jobDone?.(j);
+    lastStatus.set(j.id, j.status);
+  }
   if (lastBusy && !running) {  // a job just finished: refresh what's on screen ...
     loadInputs();
     if (jobs[0]?.status === "failed") toast(`${jobName(jobs[0].kind)} failed: ${jobs[0].error || "see details"} (click the status at top right for the log)`, true);

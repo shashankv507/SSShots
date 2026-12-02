@@ -196,24 +196,35 @@ export function createStudio(h) {
     mergeQueued(S).catch(() => {});
   }
 
-  // ideas the AI director found in queued jobs (e.g. asked for many photos at once from the Library), from any device:
-  // added to the suggestions once, the first time the photo is opened after the job finished
+  // what the AI director made in jobs this page didn't wait for (asked for many photos at once from the Library, or the
+  // page was closed, reloaded or put to sleep while the job ran), from any device: ideas are added to the suggestions
+  // once; versions are kept under the job's direction unless newer ones are there already
   const seenKey = (id) => `photo.${id}.seen`;
   const seenJobs = (id) => new Set(shared.get(seenKey(id), []));
   const markSeen = (id, jobId) => { const s = seenJobs(id); s.add(jobId); shared.set(seenKey(id), [...s].slice(-200)); };
   async function mergeQueued(st) {
     const seen = seenJobs(st.id);
     const jobs = (await api(`/api/jobs?kind=director&status=done&photo=${encodeURIComponent(st.id.slice(0, 12))}`))
-      .filter((j) => j.params.action === "propose" && !seen.has(j.id));
-    let k = 0;
+      .filter((j) => ["propose", "treatment"].includes(j.params.action) && !seen.has(j.id));
+    let k = 0, nv = 0, dirs = null;
     for (const j of jobs.reverse()) {  // oldest first
       if (st !== S) return;
       const full = await api(`/api/jobs/${j.id}`);
-      if (full.summary?.details) k += addToTray(full.summary.details.map((x, i) => ideaItem(x, i, st)), st);
+      if (j.params.action === "propose" && full.summary?.details) k += addToTray(full.summary.details.map((x, i) => ideaItem(x, i, st)), st);
+      if (j.params.action === "treatment" && full.summary?.versions) {
+        let dir = full.params.direction;  // (older jobs: the direction whose text was in the brief)
+        if (!dir) { dirs = dirs || await api("/api/directions"); dir = dirs.find((d) => d.text?.trim() && (full.params.brief || "").includes(d.text.trim()))?.name; }
+        const have = shared.get(versionsKey(st.id, dir || "Overlooked details"), null);
+        if (!have?.at || new Date(have.at) < new Date(full.ended)) { saveVersions(st.id, full.summary.versions, full.params.model, dir, { aspect: full.params.aspect, at: full.ended }); nv++; }
+      }
       markSeen(st.id, j.id);
     }
-    if (k && st === S) toast(`${k} new suggestion${k === 1 ? "" : "s"} from the AI's queued work`);
+    if (st !== S) return;
+    if (k) toast(`${k} new suggestion${k === 1 ? "" : "s"} from the AI's queued work`);
+    if (nv) { renderStory(); toast("The AI's versions are ready (made while this page was away): see Make versions"); }
   }
+  // a job finished while this editor is open (the page that started it may have been reloaded meanwhile)
+  const jobDone = (job) => { if (S && job.kind === "director" && S.id.startsWith(String(job.params?.photo || "-"))) mergeQueued(S).catch(() => {}); };
 
   // ---------- geometry ------------------------------------------------------------------------------
   const s = () => S.info.master.src_per_master;
@@ -1003,6 +1014,7 @@ export function createStudio(h) {
     const st = S, model = dirModel(), status = document.getElementById("dir-status");
     const params = { photo: st.id.slice(0, 12), action, model };
     const direction = dirNow();
+    if (action === "treatment" && direction) params.direction = direction.name;  // (so any page can keep the result)
     if (action !== "find") params.brief = [st.spec.brief || "", direction?.text || ""].map((x) => x.trim()).filter(Boolean).join("\n");
     if (action === "propose") params.n = 6;
     if (action === "find") {
@@ -1022,9 +1034,9 @@ export function createStudio(h) {
     st.usedDirector = true;
     try {
       const job = await directorJob(params, status);
-      if (action === "propose") markSeen(st.id, job.id);  // its ideas are added below; not again from the queue
+      if (["propose", "treatment"].includes(action)) markSeen(st.id, job.id);  // its results are kept below; not again from the queue
       if (st !== S && job.status === "done") {  // another photo is open now: keep the results for this one
-        if (action === "treatment") saveVersions(st.id, job.summary.versions, model, direction?.name);
+        if (action === "treatment") saveVersions(st.id, job.summary.versions, model, direction?.name, { aspect: params.aspect, at: job.ended });
         if (action === "propose") addToTray(job.summary.details.map((x, i) => ideaItem(x, i, st)), st);
       }
       if (st !== S) return;
@@ -1043,7 +1055,7 @@ export function createStudio(h) {
         status.textContent = (f.agrees === false ? `The closest match to "${params.query}" looks like ${f.seen ? `"${f.seen}"` : "something else"} up close: check it.` : `Found "${params.query}" in ${took}.`)
           + (k ? " It's in the suggestions." : " You already have it, or removed it before.");
       } else {
-        saveVersions(S.id, r.versions, model, direction?.name);
+        saveVersions(S.id, r.versions, model, direction?.name, { aspect: params.aspect, at: job.ended });
         renderStory();
         status.textContent = r.versions.some((v) => v.frames.length)
           ? `${r.versions.length} version(s) from ${r.details.length} verified details, in ${took}.` : "No detail in this photo was clear and rewarding enough. Draw your own frames, or try another direction.";
@@ -1055,7 +1067,8 @@ export function createStudio(h) {
 
   // versions are kept per photo and direction on the laptop, so you can come back and compare, on any device
   const versionsKey = (id, dir) => `photo.${id}.versions.${dir || "Overlooked details"}`;
-  const saveVersions = (id, versions, model, dir) => shared.set(versionsKey(id, dir), { versions, model, aspect: S?.aspect });
+  // (`at`: when the job ended, so an older job's versions never replace newer ones)
+  const saveVersions = (id, versions, model, dir, { aspect, at } = {}) => shared.set(versionsKey(id, dir), { versions, model, aspect: aspect || S?.aspect, at: at || new Date().toISOString() });
   const loadVersions = () => { const n = dirName(); return n ? shared.get(versionsKey(S.id, n), null) : null; };
   // an idea from the director: a composed frame (with its rank), or a subject to frame sharply
   const ideaItem = (x, i, st = S) => (x.compose ? trayItem(SIZE[x.band] || `#${i + 1}`, fitShape(x.box, x.band), x.name, x.why) : trayItem("Director", sharpFrame(x.box, st), x.name, x.why));
@@ -1141,5 +1154,5 @@ export function createStudio(h) {
     S?.stopPlay?.(); if (S?.viewer) S.viewer.destroy(); S = null;
   }
   document.addEventListener("keydown", keys);  // once per page; ignored unless the editor is open
-  return { view, leave };
+  return { view, leave, jobDone };
 }
