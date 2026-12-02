@@ -261,3 +261,8 @@
 - Touch editing: one finger draws (a second cancels, to zoom), drags the selected frame or its large corner handles; two fingers zoom. Found and fixed: pressing the selected frame re-selected and redrew it, so dragging a frame never worked, with a mouse too (checked against the last commit: 0 px). After a touch drag, OpenSeadragon flicked the photo (settings restored before it saw the lift).
 - Gate P in a browser at the S25 Ultra's size with real touch events, signed in through the phone port, on a scratch project: Library selection, a suggestion left on the laptop shows in the phone's tray, draw/move/resize/pinch, earlier, a second finger cancels drawing, autosave reaches the laptop, shape change, preview queued and played (27 s), export (26 s) listed; the laptop sees the same frames and tray. Not yet tried on the user's own phone.
 - Tests: 4 for the laptop store, 1 for the home-screen files before sign-in. Full suite on the GPU: 245 passed.
+
+<!-- 2026-12-02T21:40:01+05:30 [implementation] [working-on] PLAN_003: checked over real Tailscale -->
+- PLAN_003 checked over real Tailscale: the user set up Tailscale on the laptop and their S25 Ultra, an access rule that
+  lets only the phone reach laptop:443, Serve to 127.0.0.1:8766, and paired the phone; it opens and signs in. From the
+  laptop, the Serve address redirected to the sign-in page (remote detected). REMOTE.md: full-path tip for `tailscale`.

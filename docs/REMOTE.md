@@ -58,6 +58,9 @@ In a terminal on the laptop (once; it stays on after restarts):
 tailscale serve --bg http://127.0.0.1:8766
 ```
 `tailscale serve status` shows it; `tailscale serve reset` turns it off. Use `127.0.0.1`, not `localhost`.
+If `tailscale` isn't found, give its full path. In PowerShell:
+`& "C:\Program Files\Tailscale\tailscale.exe" serve --bg http://127.0.0.1:8766`; in the Command Prompt (cmd), the
+same without the leading `& `. The first request after this can time out while Tailscale gets the certificate; try again.
 Don't use `tailscale funnel`: that would put SSShots on the public internet.
 
 ### 5. Pair the phone
