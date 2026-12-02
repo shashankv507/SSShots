@@ -299,3 +299,9 @@
   (static/phoneplay.js: every <video> pointing at the laptop gets a Play button, also players added later; a 1-byte
   range request checks the ETag so an unchanged video isn't downloaded again; 4 kept in memory). At 150 ms / 2 Mbit/s:
   the 11 MB final in 48 s, then played without stalls; again in 0.2 s. Laptop unchanged.
+
+<!-- 2026-12-02T23:19:58+05:30 [implementation] [working-on] phone editors keep the bottom bar -->
+- The user missed the bottom bar (Videos, Library, Jobs, More) in the editors on the phone: R3 hid it to give the
+  photo room, but the editor page scrolls, so it cost nothing. It now stays; the editor's end got room above it
+  (its content ran past the body's spacing). Checked at 412 px: bar shown, Videos active, Jobs opens, editor ends
+  above the bar.

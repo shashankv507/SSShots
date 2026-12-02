@@ -565,10 +565,8 @@ p.warn { color: #d9a03a; }
   .up-foot button { flex: 1; min-height: 44px; }
   .pick-body { grid-template-columns: 1fr; height: auto; }
   .pick-places { max-height: 140px; }
-  /* editors: the bottom bar gives way; photo or video first, then the frames, then the details */
-  body.editing { padding-bottom: 0; }
-  body.editing .tabbar { display: none; }
-  body.editing main { padding: 8px; }
+  /* editors: photo or video first, then the frames, then the details (the bottom bar stays: the page scrolls) */
+  body.editing main { padding: 8px 8px calc(68px + env(safe-area-inset-bottom)); }
   .editor { display: flex; flex-direction: column; height: auto; min-height: 0; gap: 8px; }
   .ed-head { gap: 6px 10px; }
   .ed-head h1 { font-size: 16px; }
