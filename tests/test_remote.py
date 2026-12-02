@@ -197,3 +197,12 @@ def test_device_names():
           "Chrome/130.0.0.0 Mobile Safari/537.36")
     assert remote.device_name(ua) == "Android · Samsung Internet"
     assert remote.hostname("[::1]:8765") == "::1" and remote.hostname("Laptop.ts.net:443") == "laptop.ts.net"
+
+
+def test_phone_batches_use_only_project_files(setup):
+    store, app, local, phone, sign_in = setup
+    sign_in()
+    app.state.jobs.submit = lambda *a, **k: pytest.fail("nothing may be queued")
+    r = phone.post("/api/jobs/batch", json={"jobs": [{"kind": "doctor"}, {"kind": "doctor", "params": {"style": "C:/x.yaml"}}]},
+                   headers=OWN)
+    assert r.status_code == 403

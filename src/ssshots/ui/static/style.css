@@ -457,6 +457,11 @@ body.editing main { max-width: none; padding: 12px 16px; }
 .vhead .muted { font-weight: 400; font-size: 13px; margin-left: 6px; }
 .vgrid.exports { grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
 
+/* --- job queue (PLAN_003 R2) --- */
+.badge.cancelled, .badge.interrupted { color: var(--muted, #888); border-style: dashed; }
+.job-list li button.small { margin: 4px 6px 0 0; }
+.queue-note { font-size: .9em; }
+
 /* --- phone access (PLAN_003) --- */
 .login { max-width: 26rem; margin: 12vh auto; padding: 0 20px; }
 .login input { width: 100%; font-size: 1.1rem; padding: 10px; margin: 6px 0 14px; box-sizing: border-box; }

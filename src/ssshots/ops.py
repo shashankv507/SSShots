@@ -233,10 +233,11 @@ def archive_render(stream_dir: Path, name: str, keep: int = HISTORY_KEEP) -> Pat
 
 
 def render(ws: Workspace, stream: str, *, name: str = "final", height: int | None = None, quality: int = 18,
-           progress=lambda m: None) -> OpResult:
+           plan_path: Path | None = None, progress=lambda m: None) -> OpResult:
+    """`plan_path`: a frozen copy of the plan to render (a queued job renders the plan it was queued with)."""
     from .renderers.render_plan import load_plan, render_plan, write_render_report
 
-    plan_path = ws.stream_dir(stream) / "edit_plan.json"
+    plan_path = plan_path or ws.stream_dir(stream) / "edit_plan.json"
     if not plan_path.exists():
         raise FileNotFoundError(f"no plan yet for {stream}: plan it first")
     settings = {"stream": stream, "name": name, "height": height, "quality": quality}

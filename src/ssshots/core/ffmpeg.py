@@ -16,6 +16,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from .cancel import check as check_cancel
 from .tools import require_tool, run
 
 # FFmpeg 9 ignores output-side -color_trc/-color_primaries; colour tags must be set on the frames.
@@ -130,6 +131,7 @@ class FrameWriter:
     def write(self, frame) -> None:
         if frame.nbytes != self.frame_bytes:
             raise ValueError(f"frame has {frame.nbytes} bytes, expected {self.frame_bytes}")
+        check_cancel()  # a cancelled job stops here; __exit__ then kills the encoder
         assert self._proc.stdin is not None
         self._proc.stdin.write(memoryview(frame).cast("B") if frame.flags.c_contiguous else frame.tobytes())
         self.frames += 1

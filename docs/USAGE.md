@@ -87,7 +87,7 @@ excluding a file marks both.
 | Screen | What it shows / does |
 |---|---|
 | **Videos** (home) | **Exports:** every finished video; see [Exports](#exports). **In progress:** a card for the montage and one for the detail tour: player, length, status, **Edit**, the next step (**▶ Update preview** or **Export final**; both keep the settings the video was made with), **Compare versions**, and for the tour **Change photos**. A video not made yet offers **Make a montage** / **Choose photos…**. |
-| **Library** | Every photo and clip with its verdict and reasons. Filter by Kept, Rejected, Photos, Clips, a reason, or name; sort by capture time. With no files checked yet, it offers **Check photos & clips** (the analysis). **Make a montage** plans one (with the first track in `music/`) and opens it; **Make a detail tour…** lets you click photos in the order to visit them, then opens the tour editor. Click a file for the inspector: preview, quality curves against the limits, sound, metadata, every decision about it, and your choices: **Always include**, **Exclude**, and **Your verdict** (a label for tuning). |
+| **Library** | Every photo and clip with its verdict and reasons. Filter by Kept, Rejected, Photos, Clips, a reason, or name; sort by capture time. With no files checked yet, it offers **Check photos & clips** (the analysis). **Make a montage** plans one (with the first track in `music/`) and opens it; **Make a detail tour…** lets you click photos in the order to visit them, then opens the tour editor; with photos ticked, **Ask the AI for frames** queues the AI director for each of them (with your current direction and model), and the ideas wait in each photo's suggestions the next time you open it, on any device. Click a file for the inspector: preview, quality curves against the limits, sound, metadata, every decision about it, and your choices: **Always include**, **Exclude**, and **Your verdict** (a label for tuning). |
 | **Detail tour editor** | Frame the details of a photo by hand, with AI help; see [Detail Tour](#detail-tour). |
 | **Montage editor** | The montage as picture, clip-sound and music lanes under its video: always include, exclude, reorder. See [Montage timeline](#montage-timeline). |
 | ⚙ **Settings** | Every setting by pipeline section, with live effect and profiles; see [Settings](#settings). |
@@ -96,7 +96,7 @@ excluding a file marks both.
 | ⚙ **Compare videos** | Two renders side by side; see [Montage timeline](#montage-timeline). |
 | ⚙ **Files & render reports** | Every output file of the videos in progress, and the render reports. |
 | ⚙ **System check** | Machine checks (`doctor`) on demand, the encoder in use, and all known folders. |
-| **Status** (top right) | What's running ("Making preview…"); click for the queue and live logs. One job runs at a time (one model on the GPU). A failed job shows its error. |
+| **Status** (top right) | What's running ("Making preview…"); click for the queue and live logs, updated live. Jobs run one at a time (one model on the GPU), in the order queued, and keep running with the page closed. **Cancel** a waiting or running job (a running one stops at its next step; nothing it made replaces your videos or edits); **Retry** a failed, cancelled or interrupted one. The queue survives restarting SSShots: waiting jobs carry on, and a job that was running is marked *interrupted*. A queued plan uses your edits as they were when you queued it, and a queued preview or export the plan as it was then (or the plan from a planning job queued just before it). |
 
 ### Montage timeline
 
@@ -302,6 +302,7 @@ The panel on the right has three tabs:
 │   ├── capabilities.json           what this machine's FFmpeg/GPU can do (from `doctor`)
 │   ├── models/                     small model files (LAION aesthetic head)
 │   └── assets/<id[:2]>/<id>/       per file: metadata, measurements, embeddings, preview copies, 6144 px photo master
+├── out/_jobs/                      the UI's job queue: one record per job (the last 200 finished are kept)
 └── out/<folder>-<hash>/            one per input folder
     ├── media_index/
     │   ├── assets.json             every file: metadata, verdict, reasons

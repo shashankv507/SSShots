@@ -35,6 +35,7 @@ def input_slug(input_dir: Path) -> str:
 class Workspace:
     project_dir: Path
     input_dir: Path
+    overrides_file: Path | None = None  # a frozen copy of overrides.yaml (a queued job plans from the edits it was queued with)
 
     def __post_init__(self) -> None:
         self.project_dir = self.project_dir.resolve()
@@ -58,7 +59,7 @@ class Workspace:
 
     @property
     def overrides_path(self) -> Path:
-        return self.out_dir / "overrides.yaml"
+        return self.overrides_file or self.out_dir / "overrides.yaml"
 
     def stream_dir(self, stream: str) -> Path:
         return self.out_dir / stream

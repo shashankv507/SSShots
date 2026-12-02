@@ -30,7 +30,7 @@ from ..core.schema import MediaIndex, MediaKind
 from ..core.workspace import Workspace
 from ..ingest import proxies
 from . import edits, folders, remote, studio, tune
-from .jobs import JobManager
+from .jobs import FINISHED, KINDS, JobManager
 
 STATIC = Path(__file__).parent / "static"
 STREAMS = ("detail_tour", "smart_montage")
@@ -826,9 +826,67 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None, *, remote_po
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
 
+    @app.post("/api/jobs/batch")
+    def job_batch(request: Request, body: dict = Body(...)) -> list[dict]:
+        """Several jobs in one step (e.g. suggestions for the photos ticked in the Library), queued one after another."""
+        items = body.get("jobs")
+        if not isinstance(items, list) or not items or len(items) > 200:
+            raise HTTPException(400, "jobs: a list of 1 to 200 jobs")
+        for i in items:
+            if not isinstance(i, dict) or i.get("kind") not in KINDS:
+                raise HTTPException(400, f"each job: {{kind, slug, params}}, with kind one of {', '.join(KINDS)}")
+        for i in items:
+            if i.get("kind") != "doctor":
+                reg.get(i.get("slug", ""))
+            phone_paths_ok(request, i.get("slug", "") if i.get("kind") != "doctor" else "", i.get("params") or {})
+        try:
+            return [j.public() for j in jobs.submit_many(items)]
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+
     @app.get("/api/jobs")
-    def job_list() -> list[dict]:
-        return jobs.list()
+    def job_list(kind: str | None = None, photo: str | None = None, status: str | None = None) -> list[dict]:
+        return jobs.list(kind=kind, photo=photo, status=status)
+
+    @app.get("/api/jobs/stream")
+    async def job_stream():
+        """Server-sent events for the whole queue: every job at first ("all"), then the jobs that changed (about once a
+        second while something runs), and a comment every 15 s so connections through proxies stay open."""
+        async def stream():
+            seen = jobs.version
+            yield f"event: all\ndata: {json.dumps(jobs.list())}\n\n"
+            quiet = 0.0
+            while True:
+                await asyncio.sleep(1.0)
+                now = jobs.version
+                if now != seen:
+                    changed, seen, quiet = jobs.changed_since(seen), now, 0.0
+                    yield f"data: {json.dumps(changed)}\n\n"
+                else:
+                    quiet += 1.0
+                    if quiet >= 15:
+                        quiet = 0.0
+                        yield ": still here\n\n"
+
+        return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+    @app.post("/api/jobs/{job_id}/cancel")
+    def job_cancel(job_id: str) -> dict:
+        try:
+            return jobs.cancel(job_id).public()
+        except KeyError as e:
+            raise HTTPException(404, "unknown job") from e
+        except ValueError as e:
+            raise HTTPException(409, str(e)) from e
+
+    @app.post("/api/jobs/{job_id}/retry")
+    def job_retry(job_id: str) -> dict:
+        try:
+            return jobs.retry(job_id).public()
+        except KeyError as e:
+            raise HTTPException(404, "unknown job") from e
+        except ValueError as e:
+            raise HTTPException(409, str(e)) from e
 
     @app.get("/api/jobs/{job_id}")
     def job_get(job_id: str) -> dict:
@@ -850,7 +908,7 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None, *, remote_po
                 while sent < len(j.log):
                     yield f"data: {json.dumps({'line': j.log[sent]})}\n\n"
                     sent += 1
-                if j.status in ("done", "failed"):
+                if j.status in FINISHED:
                     yield f"event: end\ndata: {json.dumps(j.public())}\n\n"
                     return
                 await asyncio.sleep(0.3)

@@ -246,3 +246,11 @@
 - Laptop UI: ⚙ → Phone access (pair, sessions, settings); phone: login page; `ssshots remote status|pair|reset|host|folders`. Guide: docs/REMOTE.md. New dependency: segno (QR).
 - Tests: 17 in test_remote.py (gate S); existing UI tests now use the local address and the header. Full suite: 220 passed, 1 skipped. Browser run at the S25 Ultra's size: pairing link, wrong code, sign-out-all; the QR decodes to the link shown. Found and fixed: a pairing link didn't react when the login page was already open; the QR's margin was too thin to decode from a screenshot.
 - Not yet checked over real Tailscale (not installed on the laptop yet).
+
+<!-- 2026-12-02T19:25:51+05:30 [implementation] [plan_003-R2] Job queue on disk, cancel, retry, batches, live updates -->
+- Built PLAN_003 R2: jobs kept in out/_jobs/ (queued ones carry on after a restart, running ones become interrupted), cancel (core/cancel.py: checked at progress messages, every encoded frame and every external tool, which is stopped), retry, batch endpoint, one live event stream for the queue (compact for mobile data). A queued plan uses the edits as they were when queued; a queued preview/render the plan as it was then (unless a plan for the same video is queued ahead).
+- UI: Cancel/Retry in the status drawer; Library: tick photos, **Ask the AI for frames** queues the director for each; the tour editor adds finished queued ideas to the photo's suggestions once, on any device.
+- Found: the suggestions tray, versions, tour photo set and direction live in each browser's storage, so phone and laptop would differ; moved into R3.
+- Bugs found and fixed while testing: the request thread and the worker saved the same job file at once and Windows refused the replace (saves now take turns, with a short retry); a stopped background test left python running (memory note added).
+- Measured (GPU, one of the user's photos copied to a scratch project): AI director alone 28 s, beside a CPU render 97 s; render 100 s alone, 118 s beside it. One lane kept.
+- Tests: 18 queue tests (gate Q, incl. a real render cancelled midway: video, history and edits byte-identical, retry works), one more phone-access test; every test file passes on the GPU (about 240 tests, run file by file because memory was short).

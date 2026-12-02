@@ -12,7 +12,7 @@ supersedes: PLAN_002
 |---|---|
 | R0 Decisions | **Done** (2026-12-02): the user accepted all five recommendations; phone: Samsung Galaxy S25 Ultra (Android) |
 | R1 Security | **Built** (2026-12-02): gate S met in tests and a browser run at phone size; the check over real Tailscale waits on the user's setup (`docs/REMOTE.md`) |
-| R2 Job queue | Not started |
+| R2 Job queue | **Built** (2026-12-02): gate Q met in tests (incl. a real render cancelled midway). The queue is the status drawer (top right, on every screen) rather than a separate page. One lane, by measurement: a CPU render beside the AI director made the director 3.4× slower (97 s instead of 28 s) and the render 18% slower, saving only 10 s in total |
 | R3 Phone layout | Not started |
 | R4 Uploads from the phone | Not started (added 2026-12-02 at the user's request) |
 | R5 Media and downloads | Not started |
@@ -141,6 +141,10 @@ Answer the five open questions at the end. The recommended answers are what the 
 - Reorder frames and suggestions with up/down buttons (drag on touch is error-prone in a scrolling list), plus drag
   where it works.
 - Montage timeline: the lanes scroll sideways; pin, ban and reorder as buttons on the selected shot.
+- **Move per-browser state to the laptop** (found in R2): the suggestions tray, the AI's versions, the detail tour's photo
+  set and the chosen direction/model live in each browser's localStorage, so the phone and the laptop see different
+  trays. They go into the project on the laptop (N2), with the same conflict check as `overrides.yaml`. (R2 already makes
+  ideas from queued director jobs reach every device.)
 - Same journey and plain language as the laptop (project, photo, suggestions, edit, preview, export).
 - Optional: web app manifest and icons for *Add to home screen* (no offline editing, no caching of API data).
 - **Gate P:** Playwright with Edge's phone emulation at the S25 Ultra's screen size (about 412 × 891 CSS pixels,

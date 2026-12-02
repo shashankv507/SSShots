@@ -191,6 +191,26 @@ export function createStudio(h) {
     renderPhotos();
     refresh(true);
     showStatus(api, state.slug, "detail_tour");
+    mergeQueued(S).catch(() => {});
+  }
+
+  // ideas the AI director found in queued jobs (e.g. asked for many photos at once from the Library), from any device:
+  // added to the suggestions once, the first time the photo is opened after the job finished
+  const seenKey = (id) => `ssshots.trayJobs.${state.slug}.${id}`;
+  const seenJobs = (id) => { try { return new Set(JSON.parse(localStorage.getItem(seenKey(id)) || "[]")); } catch { return new Set(); } };
+  const markSeen = (id, jobId) => { const s = seenJobs(id); s.add(jobId); localStorage.setItem(seenKey(id), JSON.stringify([...s].slice(-200))); };
+  async function mergeQueued(st) {
+    const seen = seenJobs(st.id);
+    const jobs = (await api(`/api/jobs?kind=director&status=done&photo=${encodeURIComponent(st.id.slice(0, 12))}`))
+      .filter((j) => j.params.action === "propose" && !seen.has(j.id));
+    let k = 0;
+    for (const j of jobs.reverse()) {  // oldest first
+      if (st !== S) return;
+      const full = await api(`/api/jobs/${j.id}`);
+      if (full.summary?.details) k += addToTray(full.summary.details.map((x, i) => ideaItem(x, i, st)), st);
+      markSeen(st.id, j.id);
+    }
+    if (k && st === S) toast(`${k} new suggestion${k === 1 ? "" : "s"} from the AI's queued work`);
   }
 
   // ---------- geometry ------------------------------------------------------------------------------
@@ -950,6 +970,7 @@ export function createStudio(h) {
     st.usedDirector = true;
     try {
       const job = await directorJob(params, status);
+      if (action === "propose") markSeen(st.id, job.id);  // its ideas are added below; not again from the queue
       if (st !== S && job.status === "done") {  // another photo is open now: keep the results for this one
         if (action === "treatment") saveVersions(st.id, job.summary.versions, model, direction?.name);
         if (action === "propose") addToTray(job.summary.details.map((x, i) => ideaItem(x, i, st)), st);

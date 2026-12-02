@@ -165,10 +165,13 @@ const PLAIN = { all: "All", keep: "Kept", reject: "Rejected", image: "Photos", v
   overexposed: "Too bright", underexposed: "Too dark", trimmed: "Trimmed" };
 const plain = (k) => PLAIN[k] || k.replace(/_/g, " ");
 
+const FINISHED = ["done", "failed", "cancelled", "interrupted"];
+const ACTION_WORDS = { propose: "ideas for frames", treatment: "versions", find: "finding", name: "naming frames" };
+const STATUS_WORDS = { queued: "waiting", running: "running", done: "done", failed: "failed", cancelled: "cancelled", interrupted: "interrupted" };
 async function waitJob(id) {
   for (;;) {
     const j = await api(`/api/jobs/${id}`);
-    if (j.status === "done" || j.status === "failed") return j;
+    if (FINISHED.includes(j.status)) return j;
     await new Promise((r) => setTimeout(r, 700));
   }
 }
@@ -190,18 +193,36 @@ $("#drawer-close").addEventListener("click", () => closeDrawer());
 function closeDrawer() { $("#drawer").hidden = true; $("#job-pill").setAttribute("aria-expanded", "false"); }
 
 let lastBusy = false;
-async function refreshJobs() {
-  const jobs = await api("/api/jobs");
+async function refreshJobs() { state.jobList = await api("/api/jobs"); renderJobs(); }
+// the queue, live: every job once, then the ones that change (server-sent events; the browser reconnects by itself)
+function connectJobs() {
+  if (!window.EventSource) { setInterval(guard(refreshJobs), 2000); return; }
+  const es = new EventSource("/api/jobs/stream");
+  es.addEventListener("all", (ev) => { state.jobList = JSON.parse(ev.data); renderJobs(); });
+  es.onmessage = (ev) => {
+    const byId = new Map((state.jobList || []).map((j) => [j.id, j]));
+    for (const j of JSON.parse(ev.data)) byId.set(j.id, j);
+    state.jobList = [...byId.values()].sort((a, b) => (a.created < b.created ? 1 : a.created > b.created ? -1 : a.id < b.id ? 1 : -1));
+    renderJobs();
+  };
+}
+function renderJobs() {
+  const jobs = state.jobList || [];
   const running = jobs.find((j) => j.status === "running") || jobs.find((j) => j.status === "queued");
   const pill = $("#job-pill");
   pill.className = "job-pill" + (running ? " running" : jobs[0]?.status === "failed" ? " failed" : "");
   $("#job-pill-text").textContent = running ? `${jobName(running.kind)}${running.status === "queued" ? " (waiting)" : "…"}`
     : jobs.length ? `${jobName(jobs[0].kind)}: ${jobs[0].status === "done" ? "done ✓" : jobs[0].status}` : "Idle";
   pill.title = "Background work: click for details and logs";
-  $("#job-list").innerHTML = jobs.map((j) => `<li data-id="${esc(j.id)}" class="${j.id === state.jobSel ? "sel" : ""}">
-      <span class="badge ${esc(j.status)}">${esc(j.status)}</span> <strong>${esc(jobName(j.kind))}</strong>
-      ${j.params?.stream ? `<span class="muted">${esc(j.params.stream)}</span>` : ""}<br>
-      <span class="muted">${when(j.created)}</span></li>`).join("") || `<li class="muted">No jobs yet</li>`;
+  const waiting = jobs.filter((j) => j.status === "queued").length;
+  $("#job-list").innerHTML = (waiting > 1 ? `<li class="muted queue-note">${waiting} jobs waiting; they run one after another, also with this page closed.</li>` : "")
+    + jobs.map((j) => `<li data-id="${esc(j.id)}" class="${j.id === state.jobSel ? "sel" : ""}">
+      <span class="badge ${esc(j.status)}">${esc(STATUS_WORDS[j.status] || j.status)}</span> <strong>${esc(jobName(j.kind))}</strong>
+      ${j.params?.stream ? `<span class="muted">${esc(j.params.stream)}</span>` : ""}${j.params?.action ? `<span class="muted">${esc(ACTION_WORDS[j.params.action] || j.params.action)}</span>` : ""}<br>
+      <span class="muted">${when(j.created)}</span>
+      ${["queued", "running"].includes(j.status) ? `<button class="ghost small" data-cancel="${esc(j.id)}">Cancel</button>` : ""}
+      ${["failed", "cancelled", "interrupted"].includes(j.status) ? `<button class="ghost small" data-retry="${esc(j.id)}">Retry</button>` : ""}</li>`).join("")
+    || `<li class="muted">No jobs yet</li>`;
   if (lastBusy && !running) {  // a job just finished: refresh what's on screen ...
     loadInputs();
     if (jobs[0]?.status === "failed") toast(`${jobName(jobs[0].kind)} failed: ${jobs[0].error || "see details"} (click the status at top right for the log)`, true);
@@ -210,7 +231,16 @@ async function refreshJobs() {
   }
   lastBusy = !!running;
 }
-$("#job-list").addEventListener("click", (e) => { const li = e.target.closest("li[data-id]"); if (li) selectJob(li.dataset.id); });
+$("#job-list").addEventListener("click", guard(async (e) => {
+  const c = e.target.closest("[data-cancel]"), r = e.target.closest("[data-retry]");
+  if (c) {
+    const j = (state.jobList || []).find((x) => x.id === c.dataset.cancel);
+    if (j?.status === "running" && !confirm(`Stop "${jobName(j.kind)}"? What it has made so far is thrown away; your videos and edits stay as they are.`)) return;
+    await api(`/api/jobs/${c.dataset.cancel}/cancel`, { method: "POST", body: {} }); toast("Cancelled"); return refreshJobs();
+  }
+  if (r) { const j = await api(`/api/jobs/${r.dataset.retry}/retry`, { method: "POST", body: {} }); toast("Queued again"); state.jobSel = j.id; return refreshJobs(); }
+  const li = e.target.closest("li[data-id]"); if (li) selectJob(li.dataset.id);
+}));
 async function selectJob(id) {
   state.jobSel = id; state.es?.close();
   const log = $("#job-log");
@@ -228,7 +258,7 @@ async function selectJob(id) {
   if (job.error) log.textContent += `\n\nERROR: ${job.error}`;
   log.scrollTop = log.scrollHeight; refreshJobs();
 }
-setInterval(guard(refreshJobs), 2000);
+connectJobs();
 
 // ---------- router -----------------------------------------------------------------------------------
 let studio, tune, timeline;
@@ -351,8 +381,9 @@ async function viewMedia(assetId) {
           <span class="muted">${a.width ?? "?"}×${a.height ?? "?"}${a.duration_s ? ` · ${a.duration_s.toFixed(1)} s` : ""}${a.hdr && a.hdr !== "sdr" ? ` · ${esc(a.hdr.toUpperCase())}` : ""}</span>
         </span></button>`).join("")}</div>
     <div class="select-bar" id="select-bar" hidden><strong id="sel-n">0 photos</strong>
-      <span class="muted small-note">Click kept photos in the order the tour should visit them.</span><span style="flex:1"></span>
-      <button id="sel-cancel">Cancel</button><button class="primary" id="sel-go" disabled>Make the tour</button></div>`;
+      <span class="muted small-note">Click kept photos in the order the tour should visit them, or to ask the AI about them.</span><span style="flex:1"></span>
+      <button id="sel-cancel">Cancel</button><button id="sel-ai" disabled title="The AI director looks at each ticked photo, one after another, also with this page closed; the ideas wait in each photo's suggestions">Ask the AI for frames</button>
+      <button class="primary" id="sel-go" disabled>Make the tour</button></div>`;
   const runAnalyze = guard(async (e) => {
     const b = e.currentTarget; b.setAttribute("aria-busy", "true"); b.disabled = true; b.textContent = "Checking…";
     const j = await waitJob((await submitJob("analyze")).id);
@@ -378,7 +409,7 @@ async function viewMedia(assetId) {
       const k = picked.indexOf(c.dataset.id); c.classList.toggle("picked", k >= 0);
       c.querySelector(".pick").textContent = k >= 0 ? k + 1 : "";
     });
-    $("#sel-n").textContent = `${picked.length} photo${picked.length === 1 ? "" : "s"}`; $("#sel-go").disabled = !picked.length;
+    $("#sel-n").textContent = `${picked.length} photo${picked.length === 1 ? "" : "s"}`; $("#sel-go").disabled = $("#sel-ai").disabled = !picked.length;
   };
   const selecting = (on) => { main.classList.toggle("selecting", on); $("#select-bar").hidden = !on; $("#sel-tour") && ($("#sel-tour").hidden = on); if (!on) { picked = []; showPicked(); } };
   $("#sel-tour")?.addEventListener("click", () => selecting(!main.classList.contains("selecting")));
@@ -388,6 +419,16 @@ async function viewMedia(assetId) {
     selecting(true); showPicked(); history.replaceState(null, "", "#/media");
   }
   $("#sel-cancel").addEventListener("click", () => selecting(false));
+  $("#sel-ai").addEventListener("click", guard(async () => {  // one AI director job per photo, queued in one step
+    const dirs = await api("/api/directions"), models = await api("/api/director/models");
+    const name = localStorage.getItem(`ssshots.direction.${state.slug}`) || localStorage.getItem("ssshots.direction");
+    const dir = dirs.find((d) => d.name === name) || dirs[0];
+    const model = localStorage.getItem("ssshots.directorModel") || models.find((m) => m.default)?.key || "qwen3-vl-4b";
+    const jobs = picked.map((id) => ({ kind: "director", slug: state.slug, params: { photo: id.slice(0, 12), action: "propose", model, n: 6, brief: dir?.text || "" } }));
+    await api("/api/jobs/batch", { method: "POST", body: { jobs } });
+    toast(`Queued for ${jobs.length} photo${jobs.length === 1 ? "" : "s"}${dir ? ` (direction: ${dir.name})` : ""}. The ideas appear in each photo's suggestions.`);
+    selecting(false); refreshJobs();
+  }));
   $("#sel-go").addEventListener("click", () => {
     localStorage.setItem(`ssshots.tour.${state.slug}`, JSON.stringify(picked));  // the Detail Tour's multi-photo set
     const first = picked[0]; selecting(false); location.hash = `#/edit/tour/${first}`;
@@ -724,7 +765,7 @@ async function viewStatus() {
     const job = await submitJob("doctor");
     const poll = setInterval(guard(async () => {
       const j = await api(`/api/jobs/${job.id}`);
-      if (j.status === "done" || j.status === "failed") {
+      if (FINISHED.includes(j.status)) {
         clearInterval(poll);
         $("#checks").innerHTML = j.summary?.checks ? `<table><tr><th>check</th><th>status</th><th>detail</th><th>fix</th></tr>${j.summary.checks.map((c) =>
           `<tr><td>${esc(c.name)}</td><td><span class="badge ${esc(c.status)}">${esc(c.status)}</span></td><td>${esc(c.detail)}</td><td class="muted">${esc(c.fix)}</td></tr>`).join("")}</table>` : esc(j.error);

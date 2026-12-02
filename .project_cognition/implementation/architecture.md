@@ -7,7 +7,7 @@ state: plan-002-built-and-extended
 
 **Status:** PLAN_001 (MVP) and PLAN_002 (UI-1..UI-4) are built, then extended at the user's request: workflow-based UI,
 tour controls, video formats, AI director, directions, frame sizes, whole-photo framing, exports, folder dialog.
-**Next:** PLAN_003, remote control from a phone, with uploads from the phone (R1 phone sign-in and access checks built; R2 job queue next). **Open:** gate G1 (the user's labels). Gate G2 was met on real photos. User guide: `docs/USAGE.md`.
+**Next:** PLAN_003, remote control from a phone, with uploads from the phone (R1 phone sign-in and R2 job queue built; R3 phone layout next). **Open:** gate G1 (the user's labels). Gate G2 was met on real photos. User guide: `docs/USAGE.md`.
 
 ## Key design points (AI director, directions, frame sizes)
 - **One approach, many directions.** A direction is a text file of parts; `parse_brief` gives each step only its own parts.
@@ -44,6 +44,20 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
 - Phone limits on paths: `POST /api/inputs` only inside `photo_roots`; job `style`/`labels`/`set.music` and saved
   profiles' `music` only inside the project (`phone_paths_ok`).
 - Ports are fixed in remote mode (no silent move to a free port).
+
+## Key design points (job queue, PLAN_003 R2)
+- `ui/jobs.py`: one worker thread (so one GPU model at a time); each job is a JSON record in `out/_jobs/` (atomic writes:
+  on every state change, and at most every 2 s for log lines; logs capped to 2,000 lines; 200 finished jobs kept). On
+  start, queued jobs resume in order, running ones become `interrupted`. Ids: `j<date>-<time>-<n>`.
+- Cancel: `core/cancel.py` (a thread-local token; `Cancelled` derives from BaseException so skip-this-file handlers
+  don't swallow it), checked by job progress messages, `FrameWriter.write` and `tools.run` (Popen polled every 0.25 s,
+  killed on cancel). Renders write to `.part` files and swap at the end, so a cancelled render replaces nothing.
+- Frozen inputs: a plan job copies `overrides.yaml` at submit (`Workspace.overrides_file`), a preview/render job copies
+  `edit_plan.json` (`ops.render(plan_path=)`) unless a plan job for the same video is still queued ahead. Copies are
+  deleted when the job ends; retry takes fresh copies.
+- Live: `GET /api/jobs/stream` (SSE) sends every job, then changed jobs about once a second, compact (no results, small
+  params only). Batch: `POST /api/jobs/batch`. The tour editor adds ideas from finished director `propose` jobs for the
+  photo once (job ids remembered per photo), so a batch from the Library reaches the suggestions on any device.
 
 ## Key design points (exports)
 - ffmpeg writes `final.mp4` in place, so a render counts as complete only when its report is at least as new as the video.
@@ -113,7 +127,9 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
 | `ops.py` | Shared analyze / plan / render / suggest / caption / director operations, and the exports list (`exports`, `delete_export`), used by the CLI **and** UI jobs (one code path, one run record each) |
 | `core/runs.py` | Run records `out/<input>/runs/<ts>-<command>.json`: stages, recompute counts, GPU models + peaks, summary, log, errors |
 | `ui/server.py` | FastAPI app (127.0.0.1): inputs registry, assets/inspector, thumbs and seekable proxies, decisions, runs, videos, exports, outputs (stale-render check), directions, folder browser, guarded edits, jobs + SSE; path-traversal guard; pages sent with `no-cache` |
-| `ui/remote.py` | Phone access (PLAN_003 R1): `RemoteStore` (pairing token and sessions as SHA-256 hashes in `%LOCALAPPDATA%\SSShotsemote.json`, 30-day sliding sessions, 5 wrong codes per 15 min), device names, `tailscale_name()`, pairing QR (segno) |
+| `core/cancel.py` | Cancelling a running job: thread-local token, `Cancelled` (BaseException), `check()` |
+| `ui/remote.py` | Phone access (PLAN_003 R1): `RemoteStore` (pairing token and sessions as SHA-256 hashes in `%LOCALAPPDATA%\SSShots
+emote.json`, 30-day sliding sessions, 5 wrong codes per 15 min), device names, `tailscale_name()`, pairing QR (segno) |
 | `ui/folders.py` | Add folder: places, listing with time-limited recursive photo/clip counts, Windows' folder window (Tk in its own process) |
 | `ui/jobs.py` | Single-worker job queue (keeps one GPU model at a time) over `ops`, live logs incl. pipeline warnings |
 | `ui/edits.py` | Round-trip (comment-preserving) edits of `overrides.yaml` (ban/pin/order/tour) and `labels.yaml`, guarded by a version stamp (409 on conflict), validated before write; directions in `config/directions/` (built-ins restorable) |
