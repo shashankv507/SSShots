@@ -7,7 +7,7 @@ state: plan-002-built-and-extended
 
 **Status:** PLAN_001 (MVP) and PLAN_002 (UI-1..UI-4) are built, then extended at the user's request: workflow-based UI,
 tour controls, video formats, AI director, directions, frame sizes, whole-photo framing, exports, folder dialog.
-**Next:** PLAN_003, remote control from a phone, with uploads from the phone (R1 phone sign-in and R2 job queue built; R3 phone layout next). **Open:** gate G1 (the user's labels). Gate G2 was met on real photos. User guide: `docs/USAGE.md`.
+**Next:** PLAN_003, remote control from a phone, with uploads from the phone (R1 phone sign-in, R2 job queue, R3 phone layout built; R4 uploads from the phone next). **Open:** gate G1 (the user's labels). Gate G2 was met on real photos. User guide: `docs/USAGE.md`.
 
 ## Key design points (AI director, directions, frame sizes)
 - **One approach, many directions.** A direction is a text file of parts; `parse_brief` gives each step only its own parts.
@@ -44,6 +44,19 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
 - Phone limits on paths: `POST /api/inputs` only inside `photo_roots`; job `style`/`labels`/`set.music` and saved
   profiles' `music` only inside the project (`phone_paths_ok`).
 - Ports are fixed in remote mode (no silent move to a free port).
+
+## Key design points (phone layout, PLAN_003 R3)
+- Editor state that must be the same on every device lives on the laptop: `ui/uistate.py` (whitelisted keys
+  `tour_set`, `direction`, `photo.<id>.{tray,seen,versions.<direction>}`, one JSON file each in `out/<folder>/ui_state/`)
+  and `static/shared.js` (loaded when a screen opens, read synchronously from memory, saved 400 ms after a change; a load
+  never replaces a value not saved yet; browser localStorage copies are migrated once). Display preferences stay local.
+- One CSS breakpoint (640 px): bottom tab bar, editors as one column (photo, strip, side panel), the selected frame's
+  bar under the photo (`#frame-bar`), photo area sized to the video's shape (`fitOsdToPhone`).
+- Touch: `.draw-layer` has `touch-action: none`; a second finger cancels drawing. Dragging the selected frame by touch
+  turns OpenSeadragon's `dragToPan`/`flickEnabled` off for that finger (restored after the lift has reached OSD, else it
+  flicks); a second finger anywhere puts the frame back and lets OSD pinch. Handles get a 44 px grab area on coarse
+  pointers. Fixed on the way: pressing the selected frame re-selected it, which redrew it and lost every drag (mouse too).
+- Web app manifest and icons are open before sign-in (browsers fetch them without the cookie).
 
 ## Key design points (job queue, PLAN_003 R2)
 - `ui/jobs.py`: one worker thread (so one GPU model at a time); each job is a JSON record in `out/_jobs/` (atomic writes:
@@ -128,6 +141,7 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
 | `core/runs.py` | Run records `out/<input>/runs/<ts>-<command>.json`: stages, recompute counts, GPU models + peaks, summary, log, errors |
 | `ui/server.py` | FastAPI app (127.0.0.1): inputs registry, assets/inspector, thumbs and seekable proxies, decisions, runs, videos, exports, outputs (stale-render check), directions, folder browser, guarded edits, jobs + SSE; path-traversal guard; pages sent with `no-cache` |
 | `core/cancel.py` | Cancelling a running job: thread-local token, `Cancelled` (BaseException), `check()` |
+| `ui/uistate.py` | Editor state kept on the laptop for every device (tray, versions, tour photos, direction) |
 | `ui/remote.py` | Phone access (PLAN_003 R1): `RemoteStore` (pairing token and sessions as SHA-256 hashes in `%LOCALAPPDATA%\SSShots
 emote.json`, 30-day sliding sessions, 5 wrong codes per 15 min), device names, `tailscale_name()`, pairing QR (segno) |
 | `ui/folders.py` | Add folder: places, listing with time-limited recursive photo/clip counts, Windows' folder window (Tk in its own process) |

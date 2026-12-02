@@ -32,7 +32,8 @@ REFRESH_S = 3600  # a session's expiry moves forward at most once an hour (fewer
 FAIL_LIMIT, FAIL_WINDOW_S = 5, 15 * 60  # wrong tokens allowed per window, then a wait
 LOCAL_NAMES = frozenset({"127.0.0.1", "localhost", "::1"})
 PROXY_HEADERS = ("tailscale-user-login", "tailscale-user-name", "x-forwarded-for", "x-forwarded-host", "forwarded")
-OPEN_PATHS = frozenset({"/login.html", "/login.js", "/style.css", "/api/login", "/api/session"})
+OPEN_PATHS = frozenset({"/login.html", "/login.js", "/style.css", "/api/login", "/api/session",
+                        "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"})  # (browsers fetch these without the cookie)
 LAPTOP_ONLY = ("/api/fs", "/api/remote", "/api/docs", "/openapi.json")  # prefixes refused to a phone
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 

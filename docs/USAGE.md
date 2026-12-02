@@ -58,6 +58,21 @@ pages from anywhere while the laptop does the work. Setup and safety: [REMOTE.md
 something are accepted only from SSShots' own page, and only at its own addresses (`127.0.0.1`, `localhost`, and the
 laptop's Tailscale name with phone access on).
 
+**On a phone** (any screen up to 640 px wide) the pages take one column: the project and **＋** (add a folder) at the
+top, **Videos · Library · Jobs · More** along the bottom. In the editors the photo or video comes first, then the
+frames (or shots), then the details. In the detail tour editor:
+- the photo area takes the video's shape; one finger moves the photo, two fingers zoom;
+- **＋ Draw frame**, then draw with one finger (a second finger stops drawing, so you can zoom instead);
+- tap a frame (on the photo or in the strip) to select it: drag it with one finger, or its corners (large handles) to
+  resize; a bar under the photo has **← →** (earlier, later), **Make sharp**, **Take out**, **Delete** and **Done**;
+- in the montage editor, **← Earlier** and **Later →** in a shot's details reorder it (dragging works with a mouse).
+Add the page to the phone's home screen to open it like an app (no offline use).
+
+**Kept on the laptop, the same on every device:** each photo's suggestions, the AI's versions, the detail tour's
+photos, the chosen direction, and which queued AI ideas were already added (`out/<folder>/ui_state/`). What this
+browser kept before is copied there the first time. Display choices (the format shown, open tabs, viewfinder, sort,
+zoom, model) stay per device.
+
 It's an optional layer: the pipeline stays fully automatic and the CLI keeps working. UI jobs run the same code as
 the CLI and write the same plans, renders and run records. Your choices go to `overrides.yaml` and `labels.yaml` (keeping
 your comments), settings profiles to `config/styles/` and directions to `config/directions/`. Your photos and clips are
@@ -302,6 +317,7 @@ The panel on the right has three tabs:
 │   ├── capabilities.json           what this machine's FFmpeg/GPU can do (from `doctor`)
 │   ├── models/                     small model files (LAION aesthetic head)
 │   └── assets/<id[:2]>/<id>/       per file: metadata, measurements, embeddings, preview copies, 6144 px photo master
+├── out/<folder>-<hash>/ui_state/   the editors' suggestions, versions, tour photos, direction (shared by every device)
 ├── out/_jobs/                      the UI's job queue: one record per job (the last 200 finished are kept)
 └── out/<folder>-<hash>/            one per input folder
     ├── media_index/

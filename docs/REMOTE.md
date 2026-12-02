@@ -10,8 +10,9 @@ There are two locks:
 
 The laptop itself needs no sign-in.
 
-Status: the sign-in and the access checks are built (PLAN_003 phase R1). The phone layout, the job queue that survives a
-restart, uploads from the phone and light previews come in the next phases.
+Status (PLAN_003): built: the sign-in and access checks (R1), the job queue that survives restarts (R2), and the phone
+layout with finger editing (R3). Next: uploads from the phone (R4), light previews and downloads (R5), auto-start and
+keeping the laptop awake (R6). See [USAGE.md](USAGE.md#the-ui) for using the pages on a phone.
 
 ## One-time setup
 

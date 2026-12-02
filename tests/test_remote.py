@@ -206,3 +206,15 @@ def test_phone_batches_use_only_project_files(setup):
     r = phone.post("/api/jobs/batch", json={"jobs": [{"kind": "doctor"}, {"kind": "doctor", "params": {"style": "C:/x.yaml"}}]},
                    headers=OWN)
     assert r.status_code == 403
+
+
+def test_home_screen_files_open_before_sign_in(setup):
+    """Browsers fetch the web app manifest and its icons without the cookie: only these extra files are open."""
+    store, app, local, phone, _ = setup
+    r = phone.get("/manifest.webmanifest")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/manifest+json")
+    assert r.json()["start_url"] == "/" and r.json()["display"] == "standalone"
+    for icon in ("/icon-192.png", "/icon-512.png"):
+        r = phone.get(icon)
+        assert r.status_code == 200 and r.content[:8] == b"\x89PNG\r\n\x1a\n"
+    assert phone.get("/app.js", follow_redirects=False).status_code == 303 and phone.get("/index.html", follow_redirects=False).status_code == 303

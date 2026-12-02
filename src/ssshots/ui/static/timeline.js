@@ -118,16 +118,7 @@ export function createTimeline(h) {
     tl.addEventListener("dragover", (e) => { if (e.target.closest(".clip")) e.preventDefault(); });
     tl.addEventListener("drop", guard(async (e) => {
       e.preventDefault();
-      const to = +e.target.closest(".clip")?.dataset.i;
-      if (!Number.isInteger(from) || !Number.isInteger(to) || from === to) return;
-      const seq = V.t.items.map((it) => it.src);
-      const [moved] = seq.splice(from, 1); seq.splice(to, 0, moved);
-      const order = [...new Set(seq.map((s) => s.slice(0, 12)))];
-      await api(`/api/${state.slug}/overrides/order`, { method: "POST", body: { order, mtime: V.t.overrides_mtime } })
-        .then((r) => (V.t.overrides_mtime = r.mtime));
-      const [it] = V.t.items.splice(from, 1); V.t.items.splice(to, 0, it);
-      let f = 0; V.t.items.forEach((x) => { x.start_f = f; f += x.dur_f; });  // provisional layout until re-planned
-      pending(); draw(); toast("New order saved: update the preview to see it");
+      await reorder(from, +e.target.closest(".clip")?.dataset.i);
     }));
     if (video) video.addEventListener("timeupdate", () => {
       const head = document.getElementById("tl-head"); if (head) head.style.left = `${video.currentTime * V.pps}px`;
@@ -156,6 +147,19 @@ export function createTimeline(h) {
     main.querySelector("#ed-export").addEventListener("click", guard(replan("render")));
   }
 
+  // move a shot (by drag on a laptop, or Earlier / Later, which also works by touch)
+  async function reorder(from, to) {
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from === to || to < 0 || to >= V.t.items.length) return;
+    const seq = V.t.items.map((it) => it.src);
+    const [moved] = seq.splice(from, 1); seq.splice(to, 0, moved);
+    const order = [...new Set(seq.map((s) => s.slice(0, 12)))];
+    await api(`/api/${state.slug}/overrides/order`, { method: "POST", body: { order, mtime: V.t.overrides_mtime } })
+      .then((r) => (V.t.overrides_mtime = r.mtime));
+    const [it] = V.t.items.splice(from, 1); V.t.items.splice(to, 0, it);
+    let f = 0; V.t.items.forEach((x) => { x.start_f = f; f += x.dur_f; });  // provisional layout until re-planned
+    pending(); if (V.sel === from) V.sel = to; draw(); toast("New order saved: update the preview to see it");
+  }
+
   function pending() { V.pending = true; document.getElementById("tl-pending").hidden = false; showStatus(api, state.slug, V.stream); }
 
   function select(i, seek) {
@@ -174,6 +178,7 @@ export function createTimeline(h) {
       <div class="row" style="margin-top:10px">
         <button id="d-pin" class="toggle" aria-pressed="${it.pinned}" title="${it.kind === "clip" ? "Always include this part of the clip" : "Always include this photo"}">${it.pinned ? "✓ Always included" : "Always include"}</button>
         <button id="d-ban" class="danger" aria-pressed="${it.banned}" title="Never use this file in any video">${it.banned ? "✕ Excluded" : "Exclude file"}</button>
+        <button id="d-earlier" ${i ? "" : "disabled"}>← Earlier</button><button id="d-later" ${i < V.t.items.length - 1 ? "" : "disabled"}>Later →</button>
         <a class="link" href="#/media/${esc(it.src)}">Open in Library</a>
         ${it.kind === "photo" ? `<a class="link" href="#/edit/tour/${esc(it.src)}">Detail tour of this photo</a>` : ""}</div>
       <p class="small-note muted">Saved to overrides.yaml; shows up when you update the preview.</p>`;
@@ -192,6 +197,8 @@ export function createTimeline(h) {
     const pinValue = it.kind === "clip" ? `${id12}@${it.src_in_s.toFixed(1)}-${(it.src_in_s + secs(it.dur_f)).toFixed(1)}` : id12;
     document.getElementById("d-pin").addEventListener("click", toggle("pin", pinValue, !it.pinned));
     document.getElementById("d-ban").addEventListener("click", toggle("ban", id12, !it.banned));
+    document.getElementById("d-earlier").addEventListener("click", guard(async () => { await reorder(i, i - 1); select(i - 1, false); }));
+    document.getElementById("d-later").addEventListener("click", guard(async () => { await reorder(i, i + 1); select(i + 1, false); }));
   }
 
   // ---------- compare -------------------------------------------------------------------------------------------------

@@ -8,12 +8,12 @@
 import { editShell, showStatus, busy } from "./edit.js";
 
 export function createStudio(h) {
-  const { api, esc, toast, guard, submitJob, waitJob, state } = h;
+  const { api, esc, toast, guard, submitJob, waitJob, state, shared } = h;
   let S = null; // editor state for the open photo
 
-  const tourKey = () => `ssshots.tour.${state.slug}`;
-  const tourSet = () => JSON.parse(localStorage.getItem(tourKey()) || "[]");
-  const saveTourSet = (ids) => localStorage.setItem(tourKey(), JSON.stringify(ids));
+  // kept on the laptop (shared.js), so every device sees the same tour, suggestions and versions
+  const tourSet = () => shared.get("tour_set", []);
+  const saveTourSet = (ids) => shared.set("tour_set", ids);
   const FORMATS = [["16:9", "16:9 · YouTube, landscape"], ["9:16", "9:16 · Reels, Shorts, TikTok"], ["1:1", "1:1 · Instagram square"],
                    ["4:5", "4:5 · Instagram portrait"], ["4:3", "4:3 · Classic"], ["3:2", "3:2 · Photo"], ["21:9", "21:9 · Cinematic"]];
   const ARRIVE = { push: ["Push in", "Arrive slightly wide and creep in while resting"], hold: ["Hold still", "Rest on the frame without moving"],
@@ -53,7 +53,8 @@ export function createStudio(h) {
     if (S) leave();
     if (!assetId) { location.hash = "#/media/select"; return; }  // a tour starts by choosing photos
     const aspect = localStorage.getItem("ssshots.aspect") || "16:9";
-    const info = await api(`/api/${state.slug}/tour/${assetId}?aspect=${encodeURIComponent(aspect)}`);
+    const [info] = await Promise.all([api(`/api/${state.slug}/tour/${assetId}?aspect=${encodeURIComponent(aspect)}`),
+                                      shared.load({ keys: ["tour_set", "direction"], prefix: `photo.${assetId}.` })]);
     if (info.saved === undefined) throw new Error("The app was updated while it was running. Close it, start `ssshots ui` again, then reload this page.");
     S = { id: assetId, info, aspect, spec: structuredClone(info.spec), saved: JSON.stringify(info.spec), mtime: info.overrides_mtime,
           history: [], tray: loadTray(assetId), req: 0, saving: false, saveError: null, conflict: null,
@@ -77,7 +78,8 @@ export function createStudio(h) {
         <label class="row" style="gap:6px"><input type="checkbox" id="show-path" checked> camera path</label>
         <label class="row" style="gap:6px"><input type="checkbox" id="show-tray" checked> suggestions</label>
       </div>
-      <div id="osd" class="osd" aria-label="Photo: scroll to zoom, drag to pan"></div>
+      <div id="osd" class="osd" aria-label="Photo: scroll or pinch to zoom, drag to pan"></div>
+      <div class="frame-bar" id="frame-bar" hidden></div>
       <div class="scrub">
         <button id="play" class="small" aria-label="Play the camera move">▶</button>
         <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Position in the tour">
@@ -196,9 +198,9 @@ export function createStudio(h) {
 
   // ideas the AI director found in queued jobs (e.g. asked for many photos at once from the Library), from any device:
   // added to the suggestions once, the first time the photo is opened after the job finished
-  const seenKey = (id) => `ssshots.trayJobs.${state.slug}.${id}`;
-  const seenJobs = (id) => { try { return new Set(JSON.parse(localStorage.getItem(seenKey(id)) || "[]")); } catch { return new Set(); } };
-  const markSeen = (id, jobId) => { const s = seenJobs(id); s.add(jobId); localStorage.setItem(seenKey(id), JSON.stringify([...s].slice(-200))); };
+  const seenKey = (id) => `photo.${id}.seen`;
+  const seenJobs = (id) => new Set(shared.get(seenKey(id), []));
+  const markSeen = (id, jobId) => { const s = seenJobs(id); s.add(jobId); shared.set(seenKey(id), [...s].slice(-200)); };
   async function mergeQueued(st) {
     const seen = seenJobs(st.id);
     const jobs = (await api(`/api/jobs?kind=director&status=done&photo=${encodeURIComponent(st.id.slice(0, 12))}`))
@@ -277,6 +279,7 @@ export function createStudio(h) {
 
   // ---------- viewer & overlays ----------------------------------------------------------------------
   function openViewer() {
+    fitOsdToPhone();
     S.viewer = OpenSeadragon({
       element: document.getElementById("osd"), tileSources: `/api/${state.slug}/tiles/${S.id}.dzi`,
       showNavigationControl: false, showNavigator: true, navigatorPosition: "BOTTOM_RIGHT",
@@ -285,20 +288,33 @@ export function createStudio(h) {
     });
     S.viewer.addHandler("open", () => { showWhole(true); drawOverlays(); drawPath(); placeViewfinder(); });
     S.viewer.addHandler("resize", placeViewfinder);
+    // a second finger while a frame is being moved: the frame goes back, and the two fingers zoom the photo
+    S.viewer.element.addEventListener("pointerdown", (e) => {
+      if (S.drag && e.pointerType === "touch" && e.pointerId !== S.drag.id) S.drag.cancel();
+    }, true);
     const layer = document.createElement("div");
     layer.className = "draw-layer"; layer.hidden = true;
     S.viewer.element.appendChild(layer);
     S.layer = layer;
     let start = null, temp = null;
-    layer.addEventListener("pointerdown", (ev) => { start = imgPt(ev); layer.setPointerCapture(ev.pointerId); });
+    const fingers = new Set();
+    const stop = () => { if (temp) { S.viewer.removeOverlay(temp); temp = null; } start = null; fingers.clear(); setDraw(false); };
+    layer.addEventListener("pointerdown", (ev) => {
+      fingers.add(ev.pointerId);
+      if (fingers.size > 1) { stop(); return toast("Drawing stopped: two fingers zoom the photo. Tap Draw frame to draw again."); }
+      start = imgPt(ev); layer.setPointerCapture(ev.pointerId);
+    });
+    layer.addEventListener("pointercancel", stop);
     layer.addEventListener("pointermove", (ev) => {
-      if (!start) return;
+      if (!start || !fingers.has(ev.pointerId)) return;
       const b = boxFrom(start, imgPt(ev));
       if (!temp) { temp = document.createElement("div"); temp.className = "frame drawing"; S.viewer.addOverlay(temp, toVp(b)); }
       S.viewer.updateOverlay(temp, toVp(b));
       temp.dataset.box = JSON.stringify(b);
     });
-    layer.addEventListener("pointerup", () => {
+    layer.addEventListener("pointerup", (ev) => {
+      if (!fingers.has(ev.pointerId)) return;
+      fingers.clear();
       if (temp) {
         const b = JSON.parse(temp.dataset.box); S.viewer.removeOverlay(temp); temp = null;
         if (b[2] - b[0] > 40) { addFrame({ box: b }); showTab("frame"); }
@@ -314,8 +330,17 @@ export function createStudio(h) {
     if (h > H0 * (1 - 2 * m)) { h = H0 * (1 - 2 * m); w = h * A(); }
     return { x: (W0 - w) / 2, y: (H0 - h) / 2, w, h };
   }
+  // phones: the photo area takes the video's shape (a 16:9 video doesn't need a tall, mostly black area)
+  function fitOsdToPhone() {
+    const el = document.getElementById("osd");
+    if (!el) return;
+    if (!matchMedia("(max-width: 640px)").matches) { el.style.height = ""; return; }
+    const h = Math.round(Math.min(window.innerHeight * 0.62, Math.max(260, (el.clientWidth / A()) * 1.14)));
+    if (el.style.height !== `${h}px`) el.style.height = `${h}px`;
+  }
   function placeViewfinder() {
     if (!S?.viewer) return;
+    fitOsdToPhone();
     let vf = S.viewer.element.querySelector(".viewfinder");
     if (!vf) { vf = document.createElement("div"); vf.className = "viewfinder"; vf.innerHTML = `<span></span>`; S.viewer.element.appendChild(vf); }
     vf.hidden = !vfOn();
@@ -335,7 +360,8 @@ export function createStudio(h) {
   function setDraw(on) {
     S.layer.hidden = !on; S.viewer.setMouseNavEnabled(!on);
     const b = document.getElementById("draw");
-    b.setAttribute("aria-pressed", on); b.textContent = on ? "Drag on the photo… (Esc to cancel)" : "＋ Draw frame";
+    b.setAttribute("aria-pressed", on);
+    b.textContent = on ? (matchMedia("(pointer: coarse)").matches ? "Draw with one finger… (tap to stop)" : "Drag on the photo… (Esc to cancel)") : "＋ Draw frame";
   }
 
   function drawOverlays() {
@@ -366,23 +392,33 @@ export function createStudio(h) {
   }
 
   function bindFrame(el, i) {
+    // (only the selected frame is bound: pressing it must not select it again, which would redraw it mid-drag)
     el.addEventListener("pointerdown", (ev) => {
-      if (ev.button !== 0) return;
-      ev.stopPropagation(); ev.preventDefault();
-      S.viewer.setMouseNavEnabled(false); el.setPointerCapture(ev.pointerId);
-      select(i);
+      if (ev.button !== 0 || S.drag) return;
+      const touch = ev.pointerType === "touch";
+      const gs = S.viewer.gestureSettingsTouch, was = { dragToPan: gs.dragToPan, flickEnabled: gs.flickEnabled };
+      if (touch) Object.assign(gs, { dragToPan: false, flickEnabled: false });  // one finger moves the frame (the photo stays); two still pinch
+      else { ev.stopPropagation(); ev.preventDefault(); S.viewer.setMouseNavEnabled(false); }
+      el.setPointerCapture(ev.pointerId);
       const f = S.spec.frames[i], b0 = [...f.box], p0 = imgPt(ev), handle = ev.target.dataset.h;
       const anchor = handle ? { x: handle.includes("w") ? b0[2] : b0[0], y: handle.includes("n") ? b0[3] : b0[1] } : null;
       const move = (e) => {
+        if (e.pointerId !== ev.pointerId) return;
         const p = imgPt(e);
         f.box = handle ? boxFrom(anchor, p) : clampBox([b0[0] + p.x - p0.x, b0[1] + p.y - p0.y, b0[2] + p.x - p0.x, b0[3] + p.y - p0.y]);
         S.viewer.updateOverlay(el, toVp(f.box));
       };
-      const up = () => {
-        el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up);
-        S.viewer.setMouseNavEnabled(true); changed();
+      const end = (keep) => {
+        el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", cancel);
+        S.drag = null;
+        if (touch) setTimeout(() => Object.assign(gs, was));  // after the photo has seen this lift too: else it flicks
+        else S.viewer.setMouseNavEnabled(true);
+        if (keep) changed(); else { f.box = b0; S.viewer.updateOverlay(el, toVp(b0)); }
       };
-      el.addEventListener("pointermove", move); el.addEventListener("pointerup", up);
+      const up = (e) => { if (e.pointerId === ev.pointerId) end(true); };
+      const cancel = (e) => { if (e.pointerId === ev.pointerId) end(false); };
+      S.drag = { id: ev.pointerId, cancel: () => end(false) };
+      el.addEventListener("pointermove", move); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", cancel);
     });
   }
 
@@ -410,9 +446,9 @@ export function createStudio(h) {
 
   // ---------- the tray: suggestions, kept per photo in this browser; never in the video until added -------------
   // It changes only when the user asks for more, adds or removes: nothing refills or reorders it.
-  const trayKey = (id) => `ssshots.tray.${state.slug}.${id}`;
-  const loadTray = (id) => { try { return JSON.parse(localStorage.getItem(trayKey(id)) || "[]"); } catch { return []; } };
-  const storeTray = (id, tray) => localStorage.setItem(trayKey(id), JSON.stringify(tray));
+  const trayKey = (id) => `photo.${id}.tray`;
+  const loadTray = (id) => structuredClone(shared.get(trayKey(id), []));
+  const storeTray = (id, tray) => shared.set(trayKey(id), structuredClone(tray));
   const snap = () => JSON.stringify({ spec: S.spec, tray: S.tray });
   const iou = (a, b) => {
     const ix = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])), iy = Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
@@ -512,7 +548,7 @@ export function createStudio(h) {
     if (i != null) showTab("frame");
     document.querySelectorAll("#fstrip .fcard[data-i]").forEach((c) => c.classList.toggle("sel", +c.dataset.i === i));
     drawOverlays();  // the selected frame gets the handles and goes on top
-    renderSelected();
+    renderSelected(); renderFrameBar();
   }
   function move(from, to) {
     const [f] = S.spec.frames.splice(from, 1); S.spec.frames.splice(to, 0, f);
@@ -725,10 +761,10 @@ export function createStudio(h) {
       const c = e.target.closest(".fcard[data-t]"); if (c) S.els.get(`t${c.dataset.t}`)?.classList.toggle("hot", on);
     });
 
-    // side panel: selected frame, AI, photos (delegated: these parts re-render)
+    // side panel and the bar under the photo: selected frame, AI, photos (delegated: these parts re-render)
     const side = q("#ed-side");
-    side.addEventListener("click", guard(async (e) => {
-      const act = e.target.dataset.act; if (!act) return;
+    const frameAct = guard(async (e) => {
+      const act = e.target.closest("[data-act]")?.dataset.act; if (!act) return;
       const i = S.sel, f = S.spec.frames[i];
       if (act === "up" && i > 0) move(i, i - 1);
       else if (act === "down" && i < S.spec.frames.length - 1) move(i, i + 1);
@@ -740,7 +776,9 @@ export function createStudio(h) {
       else if (act === "drop-photo") {
         saveTourSet(tourSet().filter((x) => x !== e.target.dataset.id)); renderPhotos();
       }
-    }));
+    });
+    side.addEventListener("click", frameAct);
+    q("#frame-bar").addEventListener("click", frameAct);
     side.addEventListener("change", (e) => {
       const k = e.target.dataset.k, f = S.spec.frames[S.sel]; if (!k || !f) return;
       if (k === "label") f.label = e.target.value.trim();
@@ -779,14 +817,15 @@ export function createStudio(h) {
     root.querySelector("#pace-len").textContent = S.path ? `· video ${S.path.duration_s.toFixed(1)} s` : "";
     root.querySelectorAll('input[name="order"]').forEach((r) => (r.checked = r.value === S.spec.order));
     if (S.sel != null && S.sel >= S.spec.frames.length) S.sel = null;
-    renderStrip(); renderTray(); renderSelected(); renderSaveState(); renderStory();
+    renderStrip(); renderTray(); renderSelected(); renderFrameBar(); renderSaveState(); renderStory();
     document.getElementById("duration").textContent = S.path ? `tour length ${S.path.duration_s.toFixed(1)} s` : S.pathError || "";
     document.getElementById("preview").title = S.path?.reason || "";
   }
 
   function renderStrip() {
     const el = document.getElementById("fstrip"); if (!el) return;
-    document.getElementById("strip-note").textContent = S.spec.frames.length ? "plays in this order · click to edit · drag to reorder" : "";
+    document.getElementById("strip-note").textContent = !S.spec.frames.length ? "" : matchMedia("(pointer: coarse)").matches
+      ? "plays in this order · tap to edit · ← → under the photo to reorder" : "plays in this order · click to edit · drag to reorder";
     if (!S.spec.frames.length) {
       el.innerHTML = `<div class="start"><span>Nothing in the video yet. Start with:</span><button data-start="brief">Make versions</button>
         <button data-start="quick">Suggest frames</button><button data-start="draw">Draw my own</button></div>`;
@@ -813,6 +852,19 @@ export function createStudio(h) {
       <span class="cap"><span class="txt">${t.label ? esc(t.label) : t.unnamed ? `<span class="muted">naming…</span>` : "unnamed"}</span></span>
       <span class="acts"><button class="mini" data-act="add">＋ Add</button><button class="mini" data-act="remove" title="Remove this suggestion" aria-label="Remove this suggestion">✕</button></span></div>`).join("");
     if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; }  // unchanged cards stay put under the pointer
+  }
+
+  function renderFrameBar() {  // the selected frame's main actions, right under the photo (shown on phones)
+    const el = document.getElementById("frame-bar"); if (!el) return;
+    const i = S.sel, f = S.spec.frames[i];
+    el.hidden = f == null;
+    if (f == null) return;
+    const n = S.spec.frames.length, soft = chk(f)?.below_budget && !f.keep_soft && chk(f)?.fix_box;
+    el.innerHTML = `<strong>Frame ${i + 1} of ${n}</strong>
+      <button data-act="up" ${i ? "" : "disabled"} aria-label="Earlier">←</button><button data-act="down" ${i < n - 1 ? "" : "disabled"} aria-label="Later">→</button>
+      ${soft ? `<button data-act="fix" title="Same centre, zoomed out just enough to be sharp">Make sharp</button>` : ""}
+      <button data-act="out" title="Back to the suggestions">Take out</button><button data-act="del" class="danger">Delete</button>
+      <button data-act="deselect" class="primary">Done</button>`;
   }
 
   function renderSelected() {
@@ -869,8 +921,8 @@ export function createStudio(h) {
   const modelName = (k) => MODELS.find((m) => m.key === k)?.name || k;
   // directions: named briefs; the text's SEARCH and ORDER lines are shown as choices
   let DIRS = [];
-  const dirKey = () => `ssshots.direction.${state.slug}`;
-  const dirName = () => { const n = localStorage.getItem(dirKey()) || localStorage.getItem("ssshots.direction"); return DIRS.some((d) => d.name === n) ? n : DIRS[0]?.name; };
+  const dirName = () => { const n = shared.get("direction") || localStorage.getItem("ssshots.direction"); return DIRS.some((d) => d.name === n) ? n : DIRS[0]?.name; };
+  const setDir = (name) => { shared.set("direction", name); localStorage.setItem("ssshots.direction", name); };  // (the latter: for new projects)
   const dirNow = () => DIRS.find((d) => d.name === dirName());
   const dirPart = (t, k) => (t.match(new RegExp(`^\\s*${k}\\s*:\\s*(.*)$`, "im"))?.[1] || "").trim().toLowerCase();
   const dirBody = (t) => t.replace(/^\s*(SEARCH|ORDER)\s*:.*$/gim, "").trim();
@@ -888,7 +940,7 @@ export function createStudio(h) {
     const load = async () => { DIRS = await api("/api/directions"); show(); };
     const store = async (name, text) => {
       await api(`/api/directions/${encodeURIComponent(name)}`, { method: "PUT", body: { text } });
-      for (const k of [dirKey(), "ssshots.direction"]) localStorage.setItem(k, name);
+      setDir(name);
       await load();
     };
     const save = guard(async () => {
@@ -896,7 +948,7 @@ export function createStudio(h) {
       if (!q("#dir-text").value.trim()) { show(); return toast("A direction can't be empty", true); }
       await store(d.name, text); toast(`"${d.name}" saved`);
     });
-    q("#dir-sel").addEventListener("change", (e) => { for (const k of [dirKey(), "ssshots.direction"]) localStorage.setItem(k, e.target.value); show(); });
+    q("#dir-sel").addEventListener("change", (e) => { setDir(e.target.value); show(); });
     for (const id of ["#dir-text", "#dir-search", "#dir-order"]) q(id).addEventListener("change", save);
     q("#dir-new").addEventListener("click", guard(async () => {
       const name = prompt("Name of the new direction:")?.trim(); if (!name) return;
@@ -1001,13 +1053,10 @@ export function createStudio(h) {
     }
   }
 
-  // versions are kept per photo in this browser, so you can come back and compare
-  const versionsKey = (id, dir) => `ssshots.versions.${state.slug}.${id}${dir ? `.${dir}` : ""}`;
-  const saveVersions = (id, versions, model, dir) => localStorage.setItem(versionsKey(id, dir), JSON.stringify({ versions, model, aspect: S?.aspect }));
-  const loadVersions = () => {  // of the chosen direction (those from before directions were for overlooked details)
-    const n = dirName(); if (!n) return null;
-    try { return JSON.parse(localStorage.getItem(versionsKey(S.id, n)) || (n === "Overlooked details" && localStorage.getItem(versionsKey(S.id))) || "null"); } catch { return null; }
-  };
+  // versions are kept per photo and direction on the laptop, so you can come back and compare, on any device
+  const versionsKey = (id, dir) => `photo.${id}.versions.${dir || "Overlooked details"}`;
+  const saveVersions = (id, versions, model, dir) => shared.set(versionsKey(id, dir), { versions, model, aspect: S?.aspect });
+  const loadVersions = () => { const n = dirName(); return n ? shared.get(versionsKey(S.id, n), null) : null; };
   // an idea from the director: a composed frame (with its rank), or a subject to frame sharply
   const ideaItem = (x, i, st = S) => (x.compose ? trayItem(SIZE[x.band] || `#${i + 1}`, fitShape(x.box, x.band), x.name, x.why) : trayItem("Director", sharpFrame(x.box, st), x.name, x.why));
   const SIZE = { close: "Close", medium: "Medium", wide: "Wide" }, BANDS = { close: [0.08, 0.25], medium: [0.25, 0.5], wide: [0.5, 0.85] };

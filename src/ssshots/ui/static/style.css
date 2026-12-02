@@ -473,3 +473,102 @@ label.block textarea { display: block; width: 100%; box-sizing: border-box; marg
 .pair .token { word-break: break-all; user-select: all; }
 #more .menu button.link { display: block; width: 100%; text-align: left; }
 p.warn { color: #d9a03a; }
+
+/* ---------- phones (PLAN_003 R3): one column, a bar along the bottom, large touch targets ---------- */
+.tabbar, .frame-bar { display: none; }
+.draw-layer { touch-action: none; }  /* one finger draws instead of scrolling the page */
+@media (pointer: coarse) {
+  /* frame handles big enough for a finger: a 44 px invisible grab area around a visible 18 px square */
+  .frame .h { width: 18px; height: 18px; }
+  .frame .h::before { content: ""; position: absolute; inset: -13px; }
+  .frame .h.nw { left: -10px; top: -10px; } .frame .h.se { right: -10px; bottom: -10px; }
+  .frame .h.ne { right: -10px; top: -10px; } .frame .h.sw { left: -10px; bottom: -10px; }
+}
+@media (max-width: 640px) {
+  body { font-size: 15px; padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
+  button, select, a.button, input[type=text], input[type=search] { min-height: 40px; }
+  button.small, button.mini, .mini { min-height: 32px; }
+  main { padding: 12px; }
+  /* top bar: the project and adding a folder; the rest moves to the bottom bar */
+  .top { gap: 8px; padding: 6px 10px; }
+  .brand { display: none; }
+  .input-pick { flex: 1; min-width: 0; } .input-pick > span { display: none; }
+  .input-pick select { max-width: none; width: 100%; }
+  #add-input { font-size: 0; padding: 0 12px; } #add-input::before { content: "＋"; font-size: 18px; }
+  #nav, .job-pill, .more > summary { display: none; }
+  .more .menu { position: fixed; left: 8px; right: 8px; top: auto; bottom: calc(66px + env(safe-area-inset-bottom)); min-width: 0;
+    max-height: 70vh; overflow-y: auto; }
+  .more .menu a { padding: 11px 12px; }
+  .tabbar { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 7; background: var(--panel); border-top: 1px solid var(--line);
+    padding-bottom: env(safe-area-inset-bottom); }
+  .tabbar > a, .tabbar > button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+    min-height: 58px; border: 0; border-radius: 0; background: none; color: var(--muted); text-decoration: none; font-size: 12px; padding: 4px 0; }
+  .tabbar .ico { font-size: 19px; line-height: 1.1; }
+  .tabbar a.active { color: var(--accent); font-weight: 600; }
+  .tabbar .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--trim); margin: 5px 0 4px; }
+  #tab-jobs.running .dot { background: var(--accent); animation: pulse 1s infinite alternate; }
+  #tab-jobs.running { color: var(--ink); } #tab-jobs.failed .dot { background: var(--reject); }
+  .toast { bottom: calc(76px + env(safe-area-inset-bottom)); max-width: 92vw; }
+  .drawer { left: 6px; right: 6px; width: auto; bottom: calc(66px + env(safe-area-inset-bottom)); max-height: 72vh; }
+  .drawer-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; overflow-y: auto; }
+  .job-list { border-right: 0; border-bottom: 1px solid var(--line); max-height: 44vh; }
+  .job-list li { padding: 10px 12px; font-size: 13.5px; }
+  .log { min-height: 0; max-height: 30vh; }
+  .inspector { width: 100%; padding: 12px 12px 90px; }
+  .panel { overflow-x: auto; }
+  .page-head { gap: 8px; } .page-head .spacer { display: none; }
+  .page-head h1 { width: 100%; }
+  /* Videos and Library */
+  .vgrid, .vgrid.exports { grid-template-columns: minmax(0, 1fr); }
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .card img { height: 110px; }
+  .card .pick { width: 30px; height: 30px; font-size: 15px; }
+  .select-bar { bottom: calc(66px + env(safe-area-inset-bottom)); padding: 8px 10px; gap: 8px; }
+  .select-bar .small-note { display: none; }
+  .select-bar > span[style] { display: none; }
+  .select-bar button { flex: 1 1 40%; }
+  .chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+  .chip { flex: none; }
+  .next-step p { min-width: 0; }
+  .kv { grid-template-columns: 110px 1fr; }
+  .split, .cmp, .tune { grid-template-columns: minmax(0, 1fr); }
+  dialog.picker { width: 100vw; max-width: 100vw; max-height: 100vh; height: 100vh; border-radius: 0; margin: 0; }
+  .pick-body { grid-template-columns: 1fr; height: auto; }
+  .pick-places { max-height: 140px; }
+  /* editors: the bottom bar gives way; photo or video first, then the frames, then the details */
+  body.editing { padding-bottom: 0; }
+  body.editing .tabbar { display: none; }
+  body.editing main { padding: 8px; }
+  .editor { display: flex; flex-direction: column; height: auto; min-height: 0; gap: 8px; }
+  .ed-head { gap: 6px 10px; }
+  .ed-head h1 { font-size: 16px; }
+  .ed-sub { max-width: 50vw; }
+  .ed-head .spacer { display: none; }
+  .ed-head #ed-export, .ed-head #ed-preview { flex: 1 1 40%; }
+  .ed-main { order: 1; }
+  .ed-bottom { order: 2; }
+  .ed-side { order: 3; max-height: none; }
+  .ed-side.tabbed { overflow: visible; }
+  .side-pane { overflow: visible; }
+  .side-tabs button { min-height: 46px; }
+  .studio-bar { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+  .studio-bar > * { flex: none; }
+  .ed-main .osd { flex: none; height: 56vh; min-height: 300px; }
+  .scrub { gap: 8px; }
+  .frame-bar:not([hidden]) { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 6px 8px; border: 1px solid var(--accent);
+    border-radius: 8px; background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
+  .frame-bar strong { flex: 1 0 100%; font-size: 13px; }
+  .frame-bar button { flex: 1 1 auto; min-height: 42px; }
+  #ed-bottom .fcard { width: 132px; }
+  .fcard.sug .acts .mini { min-height: 34px; padding: 2px 10px; }
+  .fcard .cap .mini { min-height: 28px; }
+  .timeline { -webkit-overflow-scrolling: touch; }
+  .ed-main .player { max-height: 50vh; }
+}
+@media (max-width: 640px) {
+  .tabbar { margin: 0; gap: 0; }
+  .tabbar a.active { background: none; box-shadow: none; }
+}
+@media (max-width: 640px) {
+  .page-head > .where { display: none; }  /* the folder's full path: the project picker above names it */
+}

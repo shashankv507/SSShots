@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import mimetypes
 import re
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -29,10 +30,11 @@ from ..core.runs import list_runs
 from ..core.schema import MediaIndex, MediaKind
 from ..core.workspace import Workspace
 from ..ingest import proxies
-from . import edits, folders, remote, studio, tune
+from . import edits, folders, remote, studio, tune, uistate
 from .jobs import FINISHED, KINDS, JobManager
 
 STATIC = Path(__file__).parent / "static"
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 STREAMS = ("detail_tour", "smart_montage")
 
 
@@ -813,6 +815,22 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None, *, remote_po
         except ValueError as e:
             raise HTTPException(404, str(e)) from e
         return Response(data, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
+
+    # --- editor state kept on the laptop (PLAN_003 R3): the same suggestions, versions and tour on every device --------
+    @app.get("/api/{slug}/uistate")
+    def uistate_get(slug: str, keys: str = "", prefix: str = "") -> dict:
+        try:
+            return uistate.read(reg.get(slug), [k for k in keys.split(",") if k], prefix or None)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.put("/api/{slug}/uistate/{key}")
+    def uistate_put(slug: str, key: str, body: dict = Body(...)) -> dict:
+        try:
+            uistate.write(reg.get(slug), key, body.get("value"))
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return {"saved": key}
 
     # --- jobs -----------------------------------------------------------------------------------------------
     @app.post("/api/jobs")

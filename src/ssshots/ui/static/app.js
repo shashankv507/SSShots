@@ -4,8 +4,10 @@
 import { createStudio } from "./studio.js";
 import { createTune } from "./tune.js";
 import { createTimeline } from "./timeline.js";
+import { createShared } from "./shared.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
+let shared;  // editor state kept on the laptop (shared.js), made once api() exists
 const main = $("#main");
 const state = { remote: false, slug: new URLSearchParams(location.search).get("input") || localStorage.getItem("ssshots.slug") || "", inputs: [], config: null, jobSel: null, es: null };
 
@@ -34,7 +36,7 @@ function toast(msg, isError = false) {
   t.textContent = msg; t.className = "toast" + (isError ? " error" : ""); t.hidden = false;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), isError ? 6000 : 2500);
 }
-const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message, true); } };
+const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { console.error(e); toast(e.message, true); } };
 
 function parseSets(text) {
   const out = {};
@@ -52,8 +54,13 @@ async function loadInputs() {
   state.inputs = await api("/api/inputs");
   if (!state.inputs.find((i) => i.slug === state.slug)) state.slug = state.inputs[0]?.slug || "";
   const sel = $("#input-select");
-  sel.innerHTML = state.inputs.map((i) =>
-    `<option value="${esc(i.slug)}" ${i.slug === state.slug ? "selected" : ""}>${esc(i.input_dir)} (${i.assets})</option>`).join("")
+  // the folder's own name (with its parent when two have the same name); the full path when pointed at
+  const parts = (i) => i.input_dir.split(/[\\/]/).filter(Boolean);
+  const names = state.inputs.map((i) => parts(i).slice(-1)[0] || i.input_dir);
+  sel.innerHTML = state.inputs.map((i, k) => {
+    const twin = names.filter((n) => n === names[k]).length > 1, label = twin ? parts(i).slice(-2).join("/") : names[k];
+    return `<option value="${esc(i.slug)}" title="${esc(i.input_dir)}" ${i.slug === state.slug ? "selected" : ""}>${esc(label)} (${i.assets})</option>`;
+  }).join("")
     || `<option value="">no inputs yet: add a folder</option>`;
 }
 $("#input-select").addEventListener("change", (e) => { state.slug = e.target.value; localStorage.setItem("ssshots.slug", state.slug); route(); });
@@ -214,6 +221,9 @@ function renderJobs() {
   $("#job-pill-text").textContent = running ? `${jobName(running.kind)}${running.status === "queued" ? " (waiting)" : "…"}`
     : jobs.length ? `${jobName(jobs[0].kind)}: ${jobs[0].status === "done" ? "done ✓" : jobs[0].status}` : "Idle";
   pill.title = "Background work: click for details and logs";
+  $("#tab-jobs").className = pill.className.replace("job-pill", "");
+  $("#tab-jobs-text").textContent = running ? (jobs.filter((j) => ["queued", "running"].includes(j.status)).length > 1
+    ? `${jobs.filter((j) => ["queued", "running"].includes(j.status)).length} jobs` : "Working…") : "Jobs";
   const waiting = jobs.filter((j) => j.status === "queued").length;
   $("#job-list").innerHTML = (waiting > 1 ? `<li class="muted queue-note">${waiting} jobs waiting; they run one after another, also with this page closed.</li>` : "")
     + jobs.map((j) => `<li data-id="${esc(j.id)}" class="${j.id === state.jobSel ? "sel" : ""}">
@@ -271,7 +281,7 @@ async function route() {
   const [name, ...rest] = (location.hash.replace(/^#\//, "") || "videos").split("/");
   const ctx = name === "edit" ? rest[0] : name === "tour" ? "tour" : name === "timeline" ? "montage" : name;  // which editor, if any
   const section = ["edit", "tour", "timeline", "compare"].includes(name) ? "videos" : name;
-  document.querySelectorAll("#nav a, #more a").forEach((a) => a.classList.toggle("active", a.dataset.view === section || a.dataset.view === name));
+  document.querySelectorAll("#nav a, #more a, #tabbar a").forEach((a) => a.classList.toggle("active", a.dataset.view === section || a.dataset.view === name));
   $("#more").classList.toggle("active", !!document.querySelector("#more a.active")); $("#more").open = false;
   if (ctx !== "tour") studio?.leave();
   if (name !== "tune") tune?.leave();
@@ -286,7 +296,10 @@ async function route() {
   try { await (views[name] || viewVideos)(...rest); } catch (e) { main.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
 }
 window.addEventListener("hashchange", route);
-document.addEventListener("click", (e) => { if (!e.target.closest("#more")) $("#more").open = false; });
+document.addEventListener("click", (e) => { if (!e.target.closest("#more, #tab-more")) $("#more").open = false; });
+// phones: a bar along the bottom (Videos, Library, Jobs, More) instead of the top bar's links
+$("#tab-jobs").addEventListener("click", () => $("#job-pill").click());
+$("#tab-more").addEventListener("click", () => { $("#more").open = !$("#more").open; });
 
 // ---------- Runs -------------------------------------------------------------------------------------------
 async function viewRuns(runId) {
@@ -415,13 +428,14 @@ async function viewMedia(assetId) {
   $("#sel-tour")?.addEventListener("click", () => selecting(!main.classList.contains("selecting")));
   if (assetId === "select") {  // from a video card or the tour editor: choose photos, starting from the current tour's
     const kept = new Set(photos.map((a) => a.id));
-    picked = JSON.parse(localStorage.getItem(`ssshots.tour.${state.slug}`) || "[]").filter((id) => kept.has(id));
+    await shared.load({ keys: ["tour_set"] });
+    picked = shared.get("tour_set", []).filter((id) => kept.has(id));
     selecting(true); showPicked(); history.replaceState(null, "", "#/media");
   }
   $("#sel-cancel").addEventListener("click", () => selecting(false));
   $("#sel-ai").addEventListener("click", guard(async () => {  // one AI director job per photo, queued in one step
-    const dirs = await api("/api/directions"), models = await api("/api/director/models");
-    const name = localStorage.getItem(`ssshots.direction.${state.slug}`) || localStorage.getItem("ssshots.direction");
+    const [dirs, models] = await Promise.all([api("/api/directions"), api("/api/director/models"), shared.load({ keys: ["direction"] })]);
+    const name = shared.get("direction") || localStorage.getItem("ssshots.direction");
     const dir = dirs.find((d) => d.name === name) || dirs[0];
     const model = localStorage.getItem("ssshots.directorModel") || models.find((m) => m.default)?.key || "qwen3-vl-4b";
     const jobs = picked.map((id) => ({ kind: "director", slug: state.slug, params: { photo: id.slice(0, 12), action: "propose", model, n: 6, brief: dir?.text || "" } }));
@@ -430,7 +444,7 @@ async function viewMedia(assetId) {
     selecting(false); refreshJobs();
   }));
   $("#sel-go").addEventListener("click", () => {
-    localStorage.setItem(`ssshots.tour.${state.slug}`, JSON.stringify(picked));  // the Detail Tour's multi-photo set
+    shared.set("tour_set", picked);  // the Detail Tour's multi-photo set
     const first = picked[0]; selecting(false); location.hash = `#/edit/tour/${first}`;
   });
   let filter = "all";
@@ -509,9 +523,12 @@ async function openInspector(id) {
   document.body.appendChild(el);
   const close = () => { el.remove(); if (location.hash.split("/").length > 2) history.replaceState(null, "", "#/media"); };
   el.querySelector(".close").addEventListener("click", close);
-  el.querySelector("[data-solo]")?.addEventListener("click", () => {  // a tour of just this photo, unless it's already in the tour
-    const set = JSON.parse(localStorage.getItem(`ssshots.tour.${state.slug}`) || "[]");
-    if (!set.includes(a.id)) localStorage.setItem(`ssshots.tour.${state.slug}`, JSON.stringify([a.id]));
+  el.querySelector("[data-solo]")?.addEventListener("click", async (e) => {  // a tour of just this photo, unless it's already in the tour
+    e.preventDefault();
+    const href = e.currentTarget.getAttribute("href");
+    await shared.load({ keys: ["tour_set"] }).catch(() => {});
+    if (!shared.get("tour_set", []).includes(a.id)) shared.set("tour_set", [a.id]);
+    location.hash = href;
   });
   el.addEventListener("keydown", (e) => e.key === "Escape" && close());
   el.querySelector(".close").focus();
@@ -642,14 +659,14 @@ async function viewVideos() {
   const library = exported === null ? `<p class="hint">Restart <code>ssshots ui</code> to see your exports here.</p>`
     : exported.length ? `<div class="vgrid exports">${exported.map(exportCard).join("")}</div>`
       : `<p class="hint">Nothing exported yet. <strong>Export final</strong> saves a video here.</p>`;
-  main.innerHTML = `<div class="page-head"><h1>Your videos</h1><span class="muted">${esc(state.inputs.find((i) => i.slug === state.slug)?.input_dir || "")}</span></div>
+  main.innerHTML = `<div class="page-head"><h1>Your videos</h1><span class="muted where">${esc(state.inputs.find((i) => i.slug === state.slug)?.input_dir || "")}</span></div>
     <h2 class="vhead">In progress</h2>
     <div class="vgrid">${cards.map(card).join("")}</div>
     <p class="hint" style="margin-top:14px">Make as many videos as you like: choose other photos, or change the montage, and export again. Every export is kept below.
       Photos and clips are in the <a href="#/media">Library</a>.</p>
     <h2 class="vhead">Exports${exported?.length ? ` <span class="muted">${exported.length} · ${(exported.reduce((t, x) => t + x.mb, 0)).toFixed(0)} MB</span>` : ""}</h2>${library}`;
   main.querySelectorAll(".export [data-again]").forEach((a) => a.addEventListener("click", () => {
-    localStorage.setItem(`ssshots.tour.${state.slug}`, JSON.stringify(exported[a.closest(".vcard").dataset.n].photos));
+    shared.set("tour_set", exported[a.closest(".vcard").dataset.n].photos);
   }));
   main.querySelectorAll("[data-del-export]").forEach((b) => b.addEventListener("click", guard(async () => {
     const el = b.closest(".vcard"), x = exported[el.dataset.n];
@@ -661,7 +678,7 @@ async function viewVideos() {
   const byStream = Object.fromEntries(cards.map((v) => [v.stream, v]));
   main.querySelectorAll("[data-edit]").forEach((a) => a.addEventListener("click", () => {
     const v = byStream[a.dataset.edit];  // the tour editor works on the tour's photo set
-    if (v.stream === "detail_tour" && v.photos.length) localStorage.setItem(`ssshots.tour.${state.slug}`, JSON.stringify(v.photos.map((ph) => ph.id)));
+    if (v.stream === "detail_tour" && v.photos.length) shared.set("tour_set", v.photos.map((ph) => ph.id));
   }));
   main.querySelector("[data-make]")?.addEventListener("click", guard(async (e) => {
     const b = e.currentTarget; b.disabled = true; b.textContent = "Planning montage…";
@@ -827,13 +844,14 @@ async function viewPhone() {
 
 // ---------- start ----------------------------------------------------------------------------------------------
 (async () => {
+  shared = createShared(api, state);
   try {
     state.remote = (await api("/api/session")).remote;
     document.body.classList.toggle("remote", state.remote);
     $("#phone-link").hidden = state.remote; $("#sign-out").hidden = !state.remote;
   } catch { /* older server */ }
   $("#sign-out").addEventListener("click", guard(async () => { await api("/api/logout", { method: "POST", body: {} }); location.href = "/login.html"; }));
-  studio = createStudio({ api, esc, toast, guard, submitJob, waitJob, state });
+  studio = createStudio({ api, esc, toast, guard, submitJob, waitJob, state, shared });
   tune = createTune({ api, esc, toast, guard, submitJob, state });
   timeline = createTimeline({ api, esc, toast, guard, submitJob, waitJob, state });
   try { state.config = await api("/api/config"); await loadInputs(); await refreshJobs(); } catch (e) { toast(e.message, true); }
