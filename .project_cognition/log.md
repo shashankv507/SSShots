@@ -278,3 +278,8 @@
   with a reason, same bytes and dates, analysis done in 9 s, sending again stored nothing. Full suite on CPU (the
   user's app held the GPU): 254 passed, 1 skipped. Not yet: the user's own phone (picker names, dates, location; a
   long 4K clip on mobile data).
+
+<!-- 2026-12-02T22:29:31+05:30 [implementation] [working-on] full suite on GPU; VRAM test made order-independent -->
+- Full suite on the GPU (user closed their app for it): 255 passed (164 + 91). test_gpu_model_tracks_vram failed after
+  any test file that analyses the fixtures (25 MB stays loaded; also at 4848937, so older than R4): it now checks that
+  the memory returns to what it was before, not to zero.

@@ -201,8 +201,9 @@ def test_gpu_model_one_at_a_time():
 def test_gpu_model_tracks_vram():
     import torch
 
+    before = torch.cuda.memory_allocated()  # (earlier tests in the same run may keep a small model loaded)
     with gpu_model("tensor", lambda d: torch.zeros(64 * 1024 * 1024 // 4, device=d)) as (t, device):
         assert device == "cuda"
         del t
     assert RUNS[-1].peak_bytes >= 64 * 1024 * 1024
-    assert torch.cuda.memory_allocated() == 0
+    assert torch.cuda.memory_allocated() == before
