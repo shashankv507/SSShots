@@ -1,1 +1,1 @@
-{ "phase": "implementation", "command": "flow", "note": "0 s per frame flows through; awaiting user review", "timestamp": "2026-12-02T00:11:40+05:30" }
+{ "phase": "planning", "command": "new-plan", "note": "PLAN_003: remote control from a phone; waiting on the user for R0 decisions", "timestamp": "2026-12-02T16:06:19+05:30" }

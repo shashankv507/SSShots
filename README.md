@@ -46,7 +46,7 @@ downloads only when you first use it.
 | [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) | System tools, Python packages, models (size, GPU memory, licence), storage, hardware |
 | [config/default_style.yaml](config/default_style.yaml) | The settings themselves, commented |
 | [docs/schema/](docs/schema/) | JSON Schemas of the media index and edit plan (`ssshots schema`) |
-| [Current plan (PLAN_002: UI)](.project_cognition/implementation/plans/plan_002.md) · [MVP plan (PLAN_001)](.project_cognition/implementation/plans/plan_001.md) | Phases, gates, risks, status |
+| [Current plan (PLAN_003: phone remote control)](.project_cognition/implementation/plans/plan_003.md) · [UI plan (PLAN_002)](.project_cognition/implementation/plans/plan_002.md) · [MVP plan (PLAN_001)](.project_cognition/implementation/plans/plan_001.md) | Phases, gates, risks, status |
 | [Architecture](.project_cognition/implementation/architecture.md) | Modules, data flow, design decisions |
 | [Project log](.project_cognition/log.md) | What was built when, findings, bugs fixed |
 | [requirements.md](requirements.md) | Original requirements |

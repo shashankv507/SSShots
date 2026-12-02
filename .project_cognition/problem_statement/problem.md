@@ -1,9 +1,9 @@
 ---
-version: 2
-updated: 2026-11-29
-source: requirements.md + user requirements 2026-11-29 (UI)
+version: 3
+updated: 2026-12-02
+source: requirements.md + user requirements 2026-11-29 (UI) + 2026-12-02 (remote control from a phone)
 ---
-# Problem Statement (v2)
+# Problem Statement (v3)
 
 Build a fully automated, locally runnable pipeline that takes a raw folder of travel photos and
 video clips and produces one or more edited videos, each following a distinct **Idea Stream**.
@@ -49,3 +49,13 @@ The pipeline keeps running fully automatically, and a local UI adds:
 - The reveal shows the **whole photo** in any video shape.
 - One project yields **many videos**; every export is kept until the user deletes it.
 - The UI follows the user's workflow, in plain language.
+
+## Added in v3 (2026-12-02): remote control from a phone
+- The laptop stays the only computer that computes (AI suggestions, previews, renders). A phone, from anywhere, makes
+  every decision and edit through the same web UI in its browser, and downloads the finished videos.
+- Access only through a private encrypted network (Tailscale), plus the app's own login: never the public internet,
+  never an open router port. No photos, briefs or user data go anywhere but the user's own phone.
+- A persistent job queue: work queued from the phone keeps running on the laptop with the phone closed.
+- Media suited to mobile data: tiles, small previews, proxies, resumable downloads.
+- Out of scope for now: editing while the laptop is unreachable, rendering on the phone, a native app.
+- Full requirements: the 2026-12-02 draft, summarised in PLAN_003.
