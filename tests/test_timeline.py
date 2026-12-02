@@ -68,7 +68,7 @@ def test_every_export_is_listed_and_deleted_one_by_one(tmp_path):
         _fake_export(tour, "final", t + 60 * k, src * 32)
         ops.archive_render(tour, "final")
     _fake_export(montage, "final", t + 600)  # from before exports had their own copies
-    c = TestClient(create_app(tmp_path, [ws.input_dir]))
+    c = TestClient(create_app(tmp_path, [ws.input_dir]), base_url="http://127.0.0.1:8765", headers={"X-SSShots": "1"})
     url = f"/api/{ws.out_dir.name}/exports"
     got = c.get(url).json()
     assert [x["stream"] for x in got] == ["smart_montage"] + ["detail_tour"] * 3 and len({x["file"] for x in got}) == 4
@@ -90,7 +90,7 @@ def test_every_export_is_listed_and_deleted_one_by_one(tmp_path):
 @pytest.fixture(scope="module")
 def tl_api(analyzed):
     ws, _, by = analyzed
-    client = TestClient(create_app(ws.project_dir, [ws.input_dir]))
+    client = TestClient(create_app(ws.project_dir, [ws.input_dir]), base_url="http://127.0.0.1:8765", headers={"X-SSShots": "1"})
     slug = ws.out_dir.name
     backup = ws.overrides_path.read_text(encoding="utf-8") if ws.overrides_path.exists() else None
     yield client, ws, slug

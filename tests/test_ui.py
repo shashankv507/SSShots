@@ -17,7 +17,7 @@ from ssshots.ui.server import create_app
 @pytest.fixture(scope="module")
 def ui(analyzed):
     ws, _, by = analyzed
-    client = TestClient(create_app(ws.project_dir, [ws.input_dir]))
+    client = TestClient(create_app(ws.project_dir, [ws.input_dir]), base_url="http://127.0.0.1:8765", headers={"X-SSShots": "1"})
     return client, ws, by, ws.out_dir.name
 
 
@@ -175,7 +175,7 @@ def test_version_stamps_survive_a_javascript_round_trip(tmp_path):
 
 def test_browsers_always_check_for_a_newer_page(tmp_path):
     """Regression: without a cache rule, browsers kept running an old script after an update."""
-    client = TestClient(create_app(tmp_path, []))
+    client = TestClient(create_app(tmp_path, []), base_url="http://127.0.0.1:8765", headers={"X-SSShots": "1"})
     for path in ("/", "/app.js", "/studio.js", "/style.css"):
         r = client.get(path)
         assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"

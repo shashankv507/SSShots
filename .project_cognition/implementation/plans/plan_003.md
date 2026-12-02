@@ -11,7 +11,7 @@ supersedes: PLAN_002
 | Phase | State |
 |---|---|
 | R0 Decisions | **Done** (2026-12-02): the user accepted all five recommendations; phone: Samsung Galaxy S25 Ultra (Android) |
-| R1 Security | Not started |
+| R1 Security | **Built** (2026-12-02): gate S met in tests and a browser run at phone size; the check over real Tailscale waits on the user's setup (`docs/REMOTE.md`) |
 | R2 Job queue | Not started |
 | R3 Phone layout | Not started |
 | R4 Uploads from the phone | Not started (added 2026-12-02 at the user's request) |

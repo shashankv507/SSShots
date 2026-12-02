@@ -232,31 +232,142 @@ def ui(project_dir: Path = ProjectDir,
        input_dir: list[Path] = typer.Option([], "--input", help="Input folder(s) to show (others already analysed "
                                                                  "in this project appear automatically)."),
        port: int = typer.Option(8765, help="Port on 127.0.0.1."),
-       browser: bool = typer.Option(True, help="Open the browser.")) -> None:
-    """Local web UI: runs and decisions, media inspector, jobs (localhost only)."""
+       browser: bool = typer.Option(True, help="Open the browser."),
+       remote_on: bool = typer.Option(False, "--remote", help="Phone access: also serve on --remote-port (127.0.0.1) "
+                                                              "for Tailscale Serve to publish; phones must sign in."),
+       remote_port: int = typer.Option(0, help="Port Tailscale Serve forwards to (default: --port + 1).")) -> None:
+    """Local web UI: runs and decisions, media inspector, jobs. Only this computer can reach it, plus, with --remote,
+    your phone through Tailscale (see docs/REMOTE.md)."""
     import socket
     import threading
     import webbrowser
 
     import uvicorn
 
+    from .ui import remote
     from .ui.server import create_app
 
-    def free(p: int) -> bool:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            return s.connect_ex(("127.0.0.1", p)) != 0
+    def bind(p: int) -> socket.socket | None:
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            s.bind(("127.0.0.1", p))
+        except OSError:
+            s.close()
+            return None
+        return s
 
-    wanted = port
-    while not free(port) and port < wanted + 20:
-        port += 1
-    if port != wanted:
-        console.print(f"[yellow]port {wanted} is in use by another program; using {port}[/]")
-    app_ = create_app(project_dir, input_dir)
+    socks: list[socket.socket] = []
+    if remote_on:  # Tailscale Serve points at fixed ports: never move to another one silently
+        remote_port = remote_port or port + 1
+        for p in (port, remote_port):
+            s = bind(p)
+            if s is None:
+                console.print(f"[red]port {p} is in use by another program (another SSShots?). Close it, or choose "
+                              f"other ports with --port/--remote-port and point Tailscale Serve at the new one.[/]")
+                raise typer.Exit(1)
+            socks.append(s)
+    else:
+        wanted = port
+        while (s := bind(port)) is None and port < wanted + 20:
+            port += 1
+        if s is None:
+            console.print(f"[red]ports {wanted}-{port} are all in use[/]")
+            raise typer.Exit(1)
+        socks.append(s)
+        if port != wanted:
+            console.print(f"[yellow]port {wanted} is in use by another program; using {port}[/]")
+    store = remote.RemoteStore()
+    if remote_on and not store.settings()["hosts"] and (name := remote.tailscale_name()):
+        store.set("hosts", [name])
+    app_ = create_app(project_dir, input_dir, remote_port=remote_port if remote_on else None, store=store)
     url = f"http://127.0.0.1:{port}/"
     console.print(f"SSShots UI at [bold]{url}[/] (Ctrl+C to stop)")
+    if remote_on:
+        st = store.settings()
+        where = f"https://{st['hosts'][0]}/" if st["hosts"] else "(this laptop's Tailscale name isn't known yet)"
+        console.print(f"Phone access on: {where}  <- Tailscale Serve -> 127.0.0.1:{remote_port}")
+        if not st["paired"]:
+            console.print("No phone paired yet: open Phone access in the menu, or run  ssshots remote pair")
     if browser:
         threading.Timer(1.0, webbrowser.open, args=[url]).start()
-    uvicorn.run(app_, host="127.0.0.1", port=port, log_level="warning")
+    uvicorn.Server(uvicorn.Config(app_, log_level="warning")).run(sockets=socks)
+
+
+remote_app = typer.Typer(help="Phone access through Tailscale: pairing, signing phones out, allowed folders.",
+                         no_args_is_help=True)
+app.add_typer(remote_app, name="remote")
+
+
+@remote_app.command("status")
+def remote_status() -> None:
+    """What phone access is set to, and which phones are signed in."""
+    from .ui import remote
+
+    store = remote.RemoteStore()
+    st = store.settings()
+    console.print(f"Settings: {store.path}")
+    console.print(f"Laptop's Tailscale name: {', '.join(st['hosts']) or '- (found when Tailscale runs, or: ssshots remote host NAME)'}")
+    console.print(f"Pairing code: {'made ' + st['token_created'] if st['paired'] else 'none'}")
+    console.print(f"Photo folders a phone may add: {', '.join(st['photo_roots']) or '- (existing projects only)'}")
+    if st["allowed_logins"]:
+        console.print(f"Only these Tailscale accounts: {', '.join(st['allowed_logins'])}")
+    sessions = store.sessions()
+    console.print(f"Phones signed in: {len(sessions)}")
+    for s in sessions:
+        console.print(f"  {s['id']}  {s['device']}  last used {s['last_used']}")
+
+
+@remote_app.command("pair")
+def remote_pair() -> None:
+    """Make a new pairing code and show it as a QR code to scan with the phone."""
+    import segno
+
+    from .ui import remote
+
+    store = remote.RemoteStore()
+    if not store.settings()["hosts"] and (name := remote.tailscale_name()):
+        store.set("hosts", [name])
+    token, hosts = store.pair(), store.settings()["hosts"]
+    if hosts:
+        url = f"https://{hosts[0]}/login.html#t={token}"
+        segno.make(url, error="m").terminal(compact=True)
+        console.print(f"Scan with the phone's camera, or open on the phone:\n{url}")
+    else:
+        console.print(f"Pairing code (type it on the phone's sign-in page): {token}")
+    console.print("Shown once; phones already signed in stay signed in. Don't share it.")
+
+
+@remote_app.command("reset")
+def remote_reset() -> None:
+    """Sign every phone out and cancel the pairing code (e.g. after losing the phone)."""
+    from .ui import remote
+
+    remote.RemoteStore().reset()
+    console.print("Every phone is signed out; pair again to use SSShots from a phone.")
+
+
+@remote_app.command("host")
+def remote_host(name: str = typer.Argument(..., help="The laptop's Tailscale name, e.g. laptop.tail1234.ts.net")) -> None:
+    """Set the laptop's Tailscale name (normally found automatically)."""
+    from .ui import remote
+
+    remote.RemoteStore().set("hosts", [name.strip().rstrip(".").lower()])
+    console.print(f"Phone address: https://{name.strip().rstrip('.').lower()}/")
+
+
+@remote_app.command("folders")
+def remote_folders(folders: list[Path] = typer.Argument(None, help="Folders a phone may add projects from "
+                                                                     "(replaces the list; none: existing projects only)."),
+                   ) -> None:
+    """Choose the photo folders a phone may add as projects."""
+    from .ui import remote
+
+    bad = [f for f in folders or [] if not f.is_dir()]
+    if bad:
+        console.print(f"[red]not a folder: {bad[0]}[/]")
+        raise typer.Exit(1)
+    remote.RemoteStore().set("photo_roots", [str(f.resolve()) for f in folders or []])
+    console.print("Saved: " + (", ".join(str(f.resolve()) for f in folders) if folders else "existing projects only"))
 
 
 @app.command()

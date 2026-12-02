@@ -1,4 +1,5 @@
-"""FastAPI app for the local UI (PLAN_002 UI-1). Listens on 127.0.0.1 only (see `ssshots ui`).
+"""FastAPI app for the local UI (PLAN_002 UI-1). Listens on 127.0.0.1 only (see `ssshots ui`); with phone access on,
+also on a second 127.0.0.1 port that Tailscale Serve publishes to the user's phone (PLAN_003, see `remote`).
 
 Read side: the pipeline's own files (media index, windows/audio/rois, decision logs, run records,
 plans, renders, cache entries). Write side: only overrides.yaml and labels.yaml (via `edits`), and
@@ -11,10 +12,11 @@ import asyncio
 import json
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Any
 
-from fastapi import Body, FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi import Body, FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
@@ -27,7 +29,7 @@ from ..core.runs import list_runs
 from ..core.schema import MediaIndex, MediaKind
 from ..core.workspace import Workspace
 from ..ingest import proxies
-from . import edits, folders, studio, tune
+from . import edits, folders, remote, studio, tune
 from .jobs import JobManager
 
 STATIC = Path(__file__).parent / "static"
@@ -88,11 +90,140 @@ def _inside(base: Path, rel: str) -> Path:
     return p
 
 
-def create_app(project_dir: Path, inputs: list[Path] | None = None) -> FastAPI:
+def _set_cookie(response: Response, value: str) -> None:
+    response.set_cookie(remote.COOKIE, value, max_age=remote.SESSION_DAYS * 86400, path="/", httponly=True, secure=True,
+                        samesite="strict")
+
+
+def _is_remote(request: Request) -> bool:
+    return bool(getattr(request.state, "remote", True))  # (set by the guard; if it's missing, assume the stricter case)
+
+
+def create_app(project_dir: Path, inputs: list[Path] | None = None, *, remote_port: int | None = None,
+               store: remote.RemoteStore | None = None) -> FastAPI:
+    """`remote_port`: the port Tailscale Serve forwards to (phone access on); None: phone access off."""
     reg = Registry(project_dir, inputs or [])
     jobs = JobManager(reg.project_dir, reg.get)
+    store = store or remote.RemoteStore()
     app = FastAPI(title="SSShots", docs_url="/api/docs", redoc_url=None)
-    app.state.registry, app.state.jobs = reg, jobs
+    app.state.registry, app.state.jobs, app.state.remote_store, app.state.remote_port = reg, jobs, store, remote_port
+
+    def deny(status: int, msg: str) -> JSONResponse:
+        return JSONResponse(status_code=status, content={"detail": msg})
+
+    # --- the two locks' app side: allowed addresses, requests from SSShots' own page, the phone's login -----------
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        h = request.headers
+        server = request.scope.get("server") or (None, None)
+        is_remote = (remote_port is not None and server[1] == remote_port) or any(k in h for k in remote.PROXY_HEADERS)
+        settings = store.settings() if is_remote else None
+        allowed = set(remote.LOCAL_NAMES) | ({x.lower() for x in settings["hosts"]} if settings else set())
+        if remote.hostname(h.get("host")) not in allowed:  # also stops web pages reaching the app by DNS rebinding
+            return deny(400, "SSShots doesn't answer to this address")
+        if request.method not in remote.SAFE_METHODS:  # changes only from SSShots' own page (no cross-site requests)
+            origin = h.get("origin")
+            if (h.get("x-ssshots") != "1" or h.get("sec-fetch-site") == "cross-site"
+                    or (origin is not None and remote.hostname(urlsplit(origin).netloc) not in allowed)):
+                return deny(403, "Refused: this request didn't come from SSShots' own page")
+        request.state.remote = is_remote
+        if not is_remote:
+            return await call_next(request)
+        if remote_port is None:
+            return deny(403, "Phone access is off: start SSShots with  ssshots ui --remote")
+        path = request.url.path
+        logins = {x.lower() for x in settings["allowed_logins"]}
+        if logins and h.get("tailscale-user-login", "").lower() not in logins:
+            return deny(403, "This Tailscale account isn't allowed")
+        if any(path == p or path.startswith(p + "/") for p in remote.LAPTOP_ONLY):
+            return deny(403, "This can only be done on the laptop")
+        refresh = None
+        if path not in remote.OPEN_PATHS:
+            ok, refreshed = store.check(request.cookies.get(remote.COOKIE))
+            if not ok:
+                return deny(401, "Sign in first") if path.startswith("/api/") else RedirectResponse("/login.html", 303)
+            refresh = request.cookies.get(remote.COOKIE) if refreshed else None
+        response = await call_next(request)
+        if refresh:
+            _set_cookie(response, refresh)
+        return response
+
+    @app.get("/api/session")
+    def session(request: Request) -> dict:
+        if not _is_remote(request):
+            return {"remote": False, "signed_in": True}
+        return {"remote": True, "signed_in": store.check(request.cookies.get(remote.COOKIE))[0]}
+
+    @app.post("/api/login")
+    def login(request: Request, body: dict = Body(...)):
+        if not _is_remote(request):
+            return {"signed_in": True}
+        try:
+            value = store.login(str(body.get("token") or ""), request.headers.get("user-agent", ""))
+        except remote.TooManyAttempts as e:
+            raise HTTPException(429, str(e), headers={"Retry-After": str(e.wait_s)}) from e
+        except PermissionError as e:
+            raise HTTPException(401, str(e)) from e
+        r = JSONResponse({"signed_in": True})
+        _set_cookie(r, value)
+        return r
+
+    @app.post("/api/logout")
+    def logout(request: Request):
+        store.logout(request.cookies.get(remote.COOKIE))
+        r = JSONResponse({"signed_in": False})
+        r.delete_cookie(remote.COOKIE, path="/", secure=True, httponly=True, samesite="strict")
+        return r
+
+    # --- phone access settings (laptop only: the guard refuses /api/remote to a phone) ---------------------------
+    @app.get("/api/remote")
+    def remote_info() -> dict:
+        s = store.settings()
+        return s | {"enabled": remote_port is not None, "port": remote_port, "sessions": store.sessions(),
+                    "url": f"https://{s['hosts'][0]}/" if s["hosts"] else None}
+
+    @app.post("/api/remote/pair")
+    def remote_pair() -> dict:
+        token, hosts = store.pair(), store.settings()["hosts"]
+        url = f"https://{hosts[0]}/login.html#t={token}" if hosts else None
+        return {"token": token, "url": url, "qr": remote.qr_svg(url or token)}
+
+    @app.post("/api/remote/reset")
+    def remote_reset() -> dict:
+        store.reset()
+        return {"signed_out": True}
+
+    @app.delete("/api/remote/sessions/{session_id}")
+    def remote_revoke(session_id: str) -> dict:
+        if not store.revoke(session_id):
+            raise HTTPException(404, "No such phone session")
+        return {"signed_out": session_id}
+
+    @app.put("/api/remote/{key}")
+    def remote_set(key: str, body: dict = Body(...)) -> dict:
+        values = [str(v) for v in body.get("values") or []]
+        if key == "photo_roots":
+            bad = [v for v in values if v.strip() and not Path(v.strip()).is_dir()]
+            if bad:
+                raise HTTPException(400, f"Not a folder: {bad[0]}")
+        try:
+            store.set(key, values)
+        except ValueError as e:
+            raise HTTPException(404, "unknown setting") from e
+        return store.settings()
+
+    def phone_paths_ok(request: Request, slug: str, params: dict) -> None:
+        """A phone may only point jobs at files inside SSShots' own folders (no other files on the laptop)."""
+        if not _is_remote(request):
+            return
+        ws = reg.get(slug) if slug else None
+        here = [str(reg.project_dir)] + ([str(ws.input_dir)] if ws else [])
+        sets = params.get("set") if isinstance(params.get("set"), dict) else {}
+        checks = [(params.get("style"), [str(reg.project_dir / "config")]), (params.get("labels"), here),
+                  (sets.get("music"), here)]
+        for value, roots in checks:
+            if value and not remote.inside(Path(str(value)) if Path(str(value)).is_absolute() else reg.project_dir / str(value), roots):
+                raise HTTPException(403, "From the phone, only files inside the project can be used")
 
     # --- inputs, config, status -------------------------------------------------------------
     @app.get("/api/inputs")
@@ -109,7 +240,9 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None) -> FastAPI:
         return out
 
     @app.post("/api/inputs")
-    def inputs_add(path: str = Body(..., embed=True)) -> dict:
+    def inputs_add(request: Request, path: str = Body(..., embed=True)) -> dict:
+        if _is_remote(request) and not remote.inside(Path(path), store.settings()["photo_roots"]):
+            raise HTTPException(403, "From the phone, only folders inside the photo folders chosen on the laptop can be added")
         try:
             ws = reg.add(Path(path))
         except ValueError as e:
@@ -516,7 +649,8 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None) -> FastAPI:
             raise HTTPException(400, str(e)) from e
 
     @app.put("/api/tune/profiles/{name}")
-    def tune_profile_save(name: str, body: dict = Body(...)) -> dict:
+    def tune_profile_save(request: Request, name: str, body: dict = Body(...)) -> dict:
+        phone_paths_ok(request, "", {"set": {"music": (body.get("values") or {}).get("music")}})
         try:
             return tune.save_profile(reg.project_dir, name, body.get("values") or {})
         except tune.BadSettings as e:
@@ -682,10 +816,11 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None) -> FastAPI:
 
     # --- jobs -----------------------------------------------------------------------------------------------
     @app.post("/api/jobs")
-    def job_submit(body: dict = Body(...)) -> dict:
+    def job_submit(request: Request, body: dict = Body(...)) -> dict:
         kind, slug = body.get("kind"), body.get("slug", "")
         if kind != "doctor":
             reg.get(slug)
+        phone_paths_ok(request, slug if kind != "doctor" else "", body.get("params") or {})
         try:
             return jobs.submit(kind, slug, body.get("params") or {}).public()
         except ValueError as e:

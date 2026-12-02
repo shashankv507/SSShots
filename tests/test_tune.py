@@ -17,7 +17,7 @@ from ssshots.ui.server import create_app
 @pytest.fixture(scope="module")
 def tune_api(analyzed):
     ws, _, by = analyzed
-    client = TestClient(create_app(ws.project_dir, [ws.input_dir]))
+    client = TestClient(create_app(ws.project_dir, [ws.input_dir]), base_url="http://127.0.0.1:8765", headers={"X-SSShots": "1"})
     yield client, ws, by, ws.out_dir.name
     for p in (ws.project_dir / "config" / "styles").glob("*.yaml"):
         p.unlink()

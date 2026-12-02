@@ -7,7 +7,7 @@ import { createTimeline } from "./timeline.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const main = $("#main");
-const state = { slug: new URLSearchParams(location.search).get("input") || localStorage.getItem("ssshots.slug") || "", inputs: [], config: null, jobSel: null, es: null };
+const state = { remote: false, slug: new URLSearchParams(location.search).get("input") || localStorage.getItem("ssshots.slug") || "", inputs: [], config: null, jobSel: null, es: null };
 
 // ---------- helpers ----------------------------------------------------------------------------
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -15,9 +15,11 @@ const fmtS = (s) => (s == null ? "–" : s < 60 ? `${(+s).toFixed(1)} s` : `${Ma
 const when = (iso) => (iso ? new Date(iso).toLocaleString([], { dateStyle: "short", timeStyle: "medium" }) : "–");
 
 async function api(path, opts = {}) {
-  const init = { ...opts, headers: { "Content-Type": "application/json", ...(opts.headers || {}) } };
+  // X-SSShots: the server accepts changes only from its own page (other sites can't send this header)
+  const init = { ...opts, headers: { "Content-Type": "application/json", "X-SSShots": "1", ...(opts.headers || {}) } };
   if (init.body && typeof init.body !== "string") init.body = JSON.stringify(init.body);
   const res = await fetch(path, init);
+  if (res.status === 401 && state.remote) { location.href = "/login.html"; throw new Error("Sign in first"); }
   if (!res.ok) {
     let detail = res.statusText;
     try { detail = (await res.json()).detail || detail; } catch { /* not json */ }
@@ -230,7 +232,7 @@ setInterval(guard(refreshJobs), 2000);
 
 // ---------- router -----------------------------------------------------------------------------------
 let studio, tune, timeline;
-const views = { videos: viewVideos, runs: viewRuns, media: viewMedia, decisions: viewDecisions, outputs: viewOutputs, status: viewStatus,
+const views = { videos: viewVideos, runs: viewRuns, media: viewMedia, decisions: viewDecisions, outputs: viewOutputs, status: viewStatus, phone: viewPhone,
                 edit: (what, id) => (what === "tour" ? studio.view(main, id) : timeline.view(main, "smart_montage")),
                 tour: (id) => studio.view(main, id), tune: (sec) => tune.view(main, sec),  // older links
                 timeline: (st) => (st === "detail_tour" ? viewVideos() : timeline.view(main, "smart_montage")),
@@ -246,7 +248,7 @@ async function route() {
   if (ctx !== "montage" && name !== "compare") timeline?.leave();
   document.body.classList.toggle("editing", ctx === "tour" || ctx === "montage");
   document.querySelector(".inspector")?.remove();
-  if (!state.slug && name !== "status") {
+  if (!state.slug && name !== "status" && name !== "phone") {
     main.innerHTML = `<div class="next-step"><p><strong>Start with a trip folder.</strong> Pick the folder with your photos and clips;
       SSShots checks them and you can make videos from them.</p><button class="primary cta" id="first-folder">＋ Add folder</button></div>`;
     $("#first-folder").addEventListener("click", () => $("#add-input").click()); return;
@@ -731,8 +733,65 @@ async function viewStatus() {
   }));
 }
 
+// ---------- Phone access (laptop only) ---------------------------------------------------------------------------
+async function viewPhone() {
+  if (state.remote) { main.innerHTML = `<div class="empty">Phone access is set up on the laptop.</div>`; return; }
+  const r = await api("/api/remote");
+  const lines = (a) => esc(a.join("\n"));
+  main.innerHTML = `<h1>Phone access</h1>
+    <p class="muted">Use SSShots from your phone, anywhere, through your private Tailscale network. The laptop does all the work.
+      Setup steps: <code>docs/REMOTE.md</code>.</p>
+    <div class="panel"><p>${r.enabled ? `<span class="badge done">On</span> Tailscale forwards to port ${esc(r.port)}${r.url ? ` · phone address <strong>${esc(r.url)}</strong>` : ""}`
+      : `<span class="badge">Off</span> Start SSShots with <code>uv run ssshots ui --remote</code> to let your phone in.`}</p>
+      ${r.hosts.length ? "" : `<p class="warn">The laptop's Tailscale name isn't known yet: install Tailscale, or type it below.</p>`}
+      <div class="row"><button class="primary" id="ph-pair">${r.paired ? "Pair another phone" : "Pair a phone"}</button>
+        <span class="muted">${r.paired ? `Last code made ${esc(when(r.token_created))}. A new code replaces it; phones already in stay in.` : "Shows a code to scan with the phone's camera."}</span></div>
+      <div id="ph-code"></div></div>
+    <h2>Phones signed in</h2>
+    <div class="panel">${r.sessions.length ? `<table><tr><th>device</th><th>signed in</th><th>last used</th><th></th></tr>${r.sessions.map((s) =>
+      `<tr><td>${esc(s.device)}</td><td>${esc(when(s.created))}</td><td>${esc(when(s.last_used))}</td>
+        <td><button class="ghost small" data-out="${esc(s.id)}">Sign out</button></td></tr>`).join("")}</table>` : `<p class="muted">None.</p>`}
+      <p><button class="danger" id="ph-reset">Lost a phone? Sign out every phone</button> <span class="muted">Also cancels the pairing code.</span></p></div>
+    <h2>Settings</h2>
+    <div class="panel">
+      <label class="block">Photo folders the phone may add as projects (one per line; empty: existing projects only)
+        <textarea id="ph-roots" rows="3" spellcheck="false">${lines(r.photo_roots)}</textarea></label>
+      <label class="block">This laptop's Tailscale name (found automatically when Tailscale runs)
+        <textarea id="ph-hosts" rows="1" spellcheck="false" placeholder="laptop.tail1234.ts.net">${lines(r.hosts)}</textarea></label>
+      <label class="block">Only these Tailscale accounts (optional, one per line)
+        <textarea id="ph-logins" rows="1" spellcheck="false">${lines(r.allowed_logins)}</textarea></label>
+      <button id="ph-save">Save settings</button></div>`;
+  $("#ph-pair").addEventListener("click", guard(async () => {
+    const p = await api("/api/remote/pair", { method: "POST", body: {} });
+    $("#ph-code").innerHTML = `<div class="pair">${p.url ? `<div class="qr" aria-label="Pairing code">${p.qr}</div>` : ""}
+      <p>${p.url ? "Scan this with the phone's camera (Tailscale must be on there), or open this link on the phone:"
+        : "Type this code on the phone's sign-in page:"}</p>
+      <p><code class="token">${esc(p.url || p.token)}</code></p>
+      <p class="muted">Shown once. Anyone who has it and is in your Tailscale network can sign in, so don't share it.</p></div>`;
+  }));
+  main.querySelectorAll("[data-out]").forEach((b) => b.addEventListener("click", guard(async () => {
+    await api(`/api/remote/sessions/${encodeURIComponent(b.dataset.out)}`, { method: "DELETE" }); toast("Signed out"); viewPhone();
+  })));
+  $("#ph-reset").addEventListener("click", guard(async () => {
+    if (!confirm("Sign out every phone and cancel the pairing code? You'll need to pair again.")) return;
+    await api("/api/remote/reset", { method: "POST", body: {} }); toast("Every phone signed out"); viewPhone();
+  }));
+  $("#ph-save").addEventListener("click", guard(async () => {
+    const vals = (id) => $(id).value.split("\n").map((s) => s.trim()).filter(Boolean);
+    for (const [key, id] of [["photo_roots", "#ph-roots"], ["hosts", "#ph-hosts"], ["allowed_logins", "#ph-logins"]])
+      await api(`/api/remote/${key}`, { method: "PUT", body: { values: vals(id) } });
+    toast("Saved"); viewPhone();
+  }));
+}
+
 // ---------- start ----------------------------------------------------------------------------------------------
 (async () => {
+  try {
+    state.remote = (await api("/api/session")).remote;
+    document.body.classList.toggle("remote", state.remote);
+    $("#phone-link").hidden = state.remote; $("#sign-out").hidden = !state.remote;
+  } catch { /* older server */ }
+  $("#sign-out").addEventListener("click", guard(async () => { await api("/api/logout", { method: "POST", body: {} }); location.href = "/login.html"; }));
   studio = createStudio({ api, esc, toast, guard, submitJob, waitJob, state });
   tune = createTune({ api, esc, toast, guard, submitJob, state });
   timeline = createTimeline({ api, esc, toast, guard, submitJob, waitJob, state });

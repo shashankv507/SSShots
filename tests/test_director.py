@@ -174,7 +174,7 @@ def test_warm_model_is_reused_and_released_for_another():
 @pytest.fixture(scope="module")
 def dapi(analyzed):
     ws, _, by = analyzed
-    client = TestClient(create_app(ws.project_dir, [ws.input_dir]))
+    client = TestClient(create_app(ws.project_dir, [ws.input_dir]), base_url="http://127.0.0.1:8765", headers={"X-SSShots": "1"})
     backup = ws.overrides_path.read_text(encoding="utf-8") if ws.overrides_path.exists() else None
     yield client, ws, by["detail_12mp.jpg"], ws.out_dir.name
     if backup is None:

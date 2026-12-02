@@ -41,6 +41,7 @@ Python **3.12** (via `uv python install 3.12`). Install: `uv sync --extra ml`.
 | jinja2 | 3.1.6 | HTML contact sheet |
 | fastapi | 0.165.0 | Local UI: web API (`ssshots ui`) |
 | uvicorn | 0.55.0 | Local UI: web server (127.0.0.1 only) |
+| segno | 1.6.6 | Phone access: the pairing QR code (pure Python, BSD) |
 | ruamel-yaml | 0.19.1 | Local UI: edits `overrides.yaml` / `labels.yaml` without losing your comments |
 | bitsandbytes | 0.50.2 | Loads the AI director's model in 4 bits so it fits the 4 GB GPU |
 | accelerate | 1.16.0 | Places the 4-bit model on the GPU while loading |

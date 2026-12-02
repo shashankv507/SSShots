@@ -7,7 +7,7 @@ state: plan-002-built-and-extended
 
 **Status:** PLAN_001 (MVP) and PLAN_002 (UI-1..UI-4) are built, then extended at the user's request: workflow-based UI,
 tour controls, video formats, AI director, directions, frame sizes, whole-photo framing, exports, folder dialog.
-**Next:** PLAN_003, remote control from a phone, with uploads from the phone (planned, decisions made, R1 next). **Open:** gate G1 (the user's labels). Gate G2 was met on real photos. User guide: `docs/USAGE.md`.
+**Next:** PLAN_003, remote control from a phone, with uploads from the phone (R1 phone sign-in and access checks built; R2 job queue next). **Open:** gate G1 (the user's labels). Gate G2 was met on real photos. User guide: `docs/USAGE.md`.
 
 ## Key design points (AI director, directions, frame sizes)
 - **One approach, many directions.** A direction is a text file of parts; `parse_brief` gives each step only its own parts.
@@ -32,6 +32,18 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
 - Moves with no rest between them are one flowing path (`camera.flow`, stored as a key per frame): at rest only at its ends,
   exact on every frame, limited in speed and acceleration.
 - With cuts each frame stays at least 0.4 s (`MIN_CUT_REST_S`), so 0 seconds per frame never flickers.
+
+## Key design points (phone access, PLAN_003 R1)
+- `ssshots ui --remote` serves the same app on two 127.0.0.1 ports; Tailscale Serve forwards only to the second.
+  **Every request on that port is a phone request**, and so is any request carrying a proxy header (`Tailscale-User-*`,
+  `X-Forwarded-*`, `Forwarded`) on either port, so Serve pointed at the wrong port still meets the login.
+- One middleware (`server.guard`): Host allowlist (127.0.0.1/localhost, plus the Tailscale name for phone requests);
+  changes (`POST/PUT/PATCH/DELETE`) need `X-SSShots: 1` (sent by `api()`), no cross-site `Sec-Fetch-Site`, and a
+  matching `Origin` when present; phone requests need a session cookie (`HttpOnly`, `Secure`, `SameSite=Strict`) except
+  for the login page; `/api/fs*`, `/api/remote*`, `/api/docs`, `/openapi.json` are laptop only.
+- Phone limits on paths: `POST /api/inputs` only inside `photo_roots`; job `style`/`labels`/`set.music` and saved
+  profiles' `music` only inside the project (`phone_paths_ok`).
+- Ports are fixed in remote mode (no silent move to a free port).
 
 ## Key design points (exports)
 - ffmpeg writes `final.mp4` in place, so a render counts as complete only when its report is at least as new as the video.
@@ -101,6 +113,7 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
 | `ops.py` | Shared analyze / plan / render / suggest / caption / director operations, and the exports list (`exports`, `delete_export`), used by the CLI **and** UI jobs (one code path, one run record each) |
 | `core/runs.py` | Run records `out/<input>/runs/<ts>-<command>.json`: stages, recompute counts, GPU models + peaks, summary, log, errors |
 | `ui/server.py` | FastAPI app (127.0.0.1): inputs registry, assets/inspector, thumbs and seekable proxies, decisions, runs, videos, exports, outputs (stale-render check), directions, folder browser, guarded edits, jobs + SSE; path-traversal guard; pages sent with `no-cache` |
+| `ui/remote.py` | Phone access (PLAN_003 R1): `RemoteStore` (pairing token and sessions as SHA-256 hashes in `%LOCALAPPDATA%\SSShotsemote.json`, 30-day sliding sessions, 5 wrong codes per 15 min), device names, `tailscale_name()`, pairing QR (segno) |
 | `ui/folders.py` | Add folder: places, listing with time-limited recursive photo/clip counts, Windows' folder window (Tk in its own process) |
 | `ui/jobs.py` | Single-worker job queue (keeps one GPU model at a time) over `ops`, live logs incl. pipeline warnings |
 | `ui/edits.py` | Round-trip (comment-preserving) edits of `overrides.yaml` (ban/pin/order/tour) and `labels.yaml`, guarded by a version stamp (409 on conflict), validated before write; directions in `config/directions/` (built-ins restorable) |

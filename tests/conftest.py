@@ -15,6 +15,13 @@ from ssshots.core.workspace import Workspace  # noqa: E402
 from ssshots.ingest.analyze import analyze  # noqa: E402
 
 
+
+@pytest.fixture(autouse=True)
+def _remote_state(tmp_path_factory, monkeypatch):
+    """Phone-access state (tokens, sessions) goes to a temporary folder, never the user's own."""
+    monkeypatch.setenv("SSSHOTS_REMOTE_DIR", str(tmp_path_factory.mktemp("remote")))
+
+
 @pytest.fixture(scope="session")
 def media_dir(tmp_path_factory) -> Path:
     """Read-only synthetic media folder, built once per test session."""

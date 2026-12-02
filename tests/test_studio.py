@@ -23,7 +23,7 @@ F_SOFT = {"box": [1800, 1200, 2600, 1650], "label": "tiny"}  # 800 px wide: belo
 @pytest.fixture(scope="module")
 def studio(analyzed):
     ws, _, by = analyzed
-    client = TestClient(create_app(ws.project_dir, [ws.input_dir]))
+    client = TestClient(create_app(ws.project_dir, [ws.input_dir]), base_url="http://127.0.0.1:8765", headers={"X-SSShots": "1"})
     a = by["detail_12mp.jpg"]
     yield client, ws, a, ws.out_dir.name
     ws.overrides_path.unlink(missing_ok=True)

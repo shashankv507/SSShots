@@ -240,3 +240,9 @@
 - The user accepted all five recommendations (login only from the phone; QR token, 30-day sessions, reset; no notifications yet; optional small share copy; limited folders and edits kept with a queued job).
 - New ask: queue jobs on the phone's own photos and videos. Added phase R4 (uploads, R30-R36): resumable chunked uploads into a per-project folder on the laptop, checks before keeping a file, an analyze job queued afterwards. Media and laptop operation become R5 and R6.
 - Phone: Samsung Galaxy S25 Ultra (Android); browser tests at its screen size.
+
+<!-- 2026-12-02T17:34:00+05:30 [implementation] [plan_003-R1] Phone sign-in and access checks -->
+- Built PLAN_003 R1: `ssshots ui --remote` serves a second 127.0.0.1 port for Tailscale Serve; every request there (or carrying a proxy header) is a phone request. One middleware: Host allowlist, changes only from SSShots' own page (X-SSShots header, Origin, Sec-Fetch-Site), phone sign-in (QR pairing token, 30-day sliding sessions, 5 wrong codes per 15 min, sign out one or all), laptop-only folder browser and Phone access, phone paths limited to the project and chosen photo folders. Secrets as hashes in %LOCALAPPDATA%\SSShots\remote.json.
+- Laptop UI: ⚙ → Phone access (pair, sessions, settings); phone: login page; `ssshots remote status|pair|reset|host|folders`. Guide: docs/REMOTE.md. New dependency: segno (QR).
+- Tests: 17 in test_remote.py (gate S); existing UI tests now use the local address and the header. Full suite: 220 passed, 1 skipped. Browser run at the S25 Ultra's size: pairing link, wrong code, sign-out-all; the QR decodes to the link shown. Found and fixed: a pairing link didn't react when the login page was already open; the QR's margin was too thin to decode from a screenshot.
+- Not yet checked over real Tailscale (not installed on the laptop yet).

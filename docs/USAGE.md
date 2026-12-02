@@ -35,7 +35,12 @@ Planning never re-runs AI models whose results are cached, and rendering never r
 | `render <folder>` | Renders the current plan at full resolution and writes the render report. | `--stream`, `--quality` (CRF/CQ, lower = better, default 18) |
 | `schema` | Exports JSON Schemas of the media index and edit plan to `docs/schema/`. | `--out-dir` |
 | `docs` | Regenerates `docs/CONFIGURATION.md` from the settings model and their descriptions (`src/ssshots/core/config_meta.py`). | `--out` |
-| `ui` | Starts the local web UI (see [The UI](#the-ui)) and opens the browser. | `--input <folder>` (repeatable), `--port` (default 8765; the next free port is used if busy), `--no-browser` |
+| `ui` | Starts the local web UI (see [The UI](#the-ui)) and opens the browser. | `--input <folder>` (repeatable), `--port` (default 8765; the next free port is used if busy), `--no-browser`, `--remote` (phone access, see [REMOTE.md](REMOTE.md)), `--remote-port` (default `--port` + 1) |
+| `remote status` | Phone access: what it's set to, and which phones are signed in. | |
+| `remote pair` | A new pairing code, as a QR code to scan with the phone ([REMOTE.md](REMOTE.md)). | |
+| `remote reset` | Signs every phone out and cancels the pairing code (a lost phone). | |
+| `remote host <name>` | Sets the laptop's Tailscale name (normally found automatically). | |
+| `remote folders [<folder>...]` | The photo folders a phone may add as projects (none: existing projects only). | |
 
 Global option on most commands: `--project-dir` (where `.cache/` and `out/` live; default: current folder).
 Settings: `--style my_style.yaml` and `--set key=value`; see [CONFIGURATION.md](CONFIGURATION.md).
@@ -45,7 +50,13 @@ Settings: `--style my_style.yaml` and `--set key=value`; see [CONFIGURATION.md](
 ```powershell
 uv run ssshots ui                      # http://127.0.0.1:8765 (localhost only); Ctrl+C to stop
 uv run ssshots ui --input D:\Trips\Goa  # also show a folder that hasn't been analysed yet
+uv run ssshots ui --remote             # also let your paired phone in, through Tailscale
 ```
+
+**From your phone:** with `--remote`, Tailscale and a one-time pairing (**⚙ → Phone access**), your phone opens the same
+pages from anywhere while the laptop does the work. Setup and safety: [REMOTE.md](REMOTE.md). Requests that change
+something are accepted only from SSShots' own page, and only at its own addresses (`127.0.0.1`, `localhost`, and the
+laptop's Tailscale name with phone access on).
 
 It's an optional layer: the pipeline stays fully automatic and the CLI keeps working. UI jobs run the same code as
 the CLI and write the same plans, renders and run records. Your choices go to `overrides.yaml` and `labels.yaml` (keeping

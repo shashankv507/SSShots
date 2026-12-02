@@ -456,3 +456,15 @@ body.editing main { max-width: none; padding: 12px 16px; }
 .vhead { margin: 22px 0 10px; text-transform: none; letter-spacing: 0; font-size: 16px; color: var(--ink); }
 .vhead .muted { font-weight: 400; font-size: 13px; margin-left: 6px; }
 .vgrid.exports { grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
+
+/* --- phone access (PLAN_003) --- */
+.login { max-width: 26rem; margin: 12vh auto; padding: 0 20px; }
+.login input { width: 100%; font-size: 1.1rem; padding: 10px; margin: 6px 0 14px; box-sizing: border-box; }
+.login button { width: 100%; min-height: 44px; }
+label.block { display: block; margin-bottom: 10px; }
+label.block textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; font-family: inherit; }
+.pair { margin-top: 12px; }
+.pair .qr svg { display: block; background: #fff; shape-rendering: crispEdges; image-rendering: pixelated; }
+.pair .token { word-break: break-all; user-select: all; }
+#more .menu button.link { display: block; width: 100%; text-align: left; }
+p.warn { color: #d9a03a; }

@@ -14,7 +14,8 @@ local models: no cloud, no subscriptions, no accounts.
 
 **A local web UI** (`uv run ssshots ui`) covers the whole journey: add a folder, check its photos and clips, edit tours and
 montages, and export as many videos as you like. An optional **AI director** (a vision-language model on your GPU) looks
-at a photo and proposes frames following a *direction* you choose or write.
+at a photo and proposes frames following a *direction* you choose or write. With `--remote`, your paired phone can
+use the same pages from anywhere, through Tailscale, while the laptop does the work (in progress: [PLAN_003](.project_cognition/implementation/plans/plan_003.md)).
 
 Every keep/reject decision has a written reason (contact sheet, decision logs, render reports). Edit decisions
 are a plain JSON plan you can inspect or change before rendering.
@@ -41,6 +42,7 @@ downloads only when you first use it.
 
 | Document | Contents |
 |---|---|
+| [docs/REMOTE.md](docs/REMOTE.md) | Using SSShots from your phone: Tailscale setup, pairing, what a phone may do, a lost phone |
 | [docs/USAGE.md](docs/USAGE.md) | Workflow, every command, the UI (Videos, exports, editors, AI director), output locations, contact sheet, tuning with labels, `overrides.yaml`, troubleshooting |
 | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Every setting: default, effect, when to change it |
 | [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) | System tools, Python packages, models (size, GPU memory, licence), storage, hardware |
