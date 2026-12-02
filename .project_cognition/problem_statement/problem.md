@@ -56,6 +56,7 @@ The pipeline keeps running fully automatically, and a local UI adds:
 - Access only through a private encrypted network (Tailscale), plus the app's own login: never the public internet,
   never an open router port. No photos, briefs or user data go anywhere but the user's own phone.
 - A persistent job queue: work queued from the phone keeps running on the laptop with the phone closed.
+- The phone's own photos and videos can be sent to the laptop to start or extend a project and queue jobs on them.
 - Media suited to mobile data: tiles, small previews, proxies, resumable downloads.
 - Out of scope for now: editing while the laptop is unreachable, rendering on the phone, a native app.
 - Full requirements: the 2026-12-02 draft, summarised in PLAN_003.

@@ -235,3 +235,8 @@
 - Created PLAN_003: remote control from a phone (Tailscale + app login, persistent job queue, phone layout, light media, laptop operation). Problem statement v3.
 - Checked the draft's "(verify)" items in the code: the app already listens on 127.0.0.1 only and serves photos as tiles; there is no login, Host or CSRF check; Add folder browses every drive and opens a window on the laptop's screen; jobs live in memory only, with no cancel.
 - Superseded PLAN_002 (built and extended; nothing undone). Five decisions wait on the user.
+
+<!-- 2026-12-02T16:50:27+05:30 [planning] [plan-update] PLAN_003: decisions made, uploads from the phone added -->
+- The user accepted all five recommendations (login only from the phone; QR token, 30-day sessions, reset; no notifications yet; optional small share copy; limited folders and edits kept with a queued job).
+- New ask: queue jobs on the phone's own photos and videos. Added phase R4 (uploads, R30-R36): resumable chunked uploads into a per-project folder on the laptop, checks before keeping a file, an analyze job queued afterwards. Media and laptop operation become R5 and R6.
+- Phone: Samsung Galaxy S25 Ultra (Android); browser tests at its screen size.

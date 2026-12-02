@@ -1,1 +1,1 @@
-{ "phase": "planning", "command": "new-plan", "note": "PLAN_003: remote control from a phone; waiting on the user for R0 decisions", "timestamp": "2026-12-02T16:06:19+05:30" }
+{ "phase": "planning", "command": "plan-update", "note": "PLAN_003: decisions made, phone uploads added; R1 security next", "timestamp": "2026-12-02T16:50:27+05:30" }

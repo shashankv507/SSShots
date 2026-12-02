@@ -10,17 +10,19 @@ supersedes: PLAN_002
 ## Status (2026-12-02)
 | Phase | State |
 |---|---|
-| R0 Decisions | **Waiting on the user** (the five open questions at the end, each with a recommendation) |
+| R0 Decisions | **Done** (2026-12-02): the user accepted all five recommendations; phone: Samsung Galaxy S25 Ultra (Android) |
 | R1 Security | Not started |
 | R2 Job queue | Not started |
 | R3 Phone layout | Not started |
-| R4 Media and downloads | Not started |
-| R5 Laptop operation, notifications | Not started |
+| R4 Uploads from the phone | Not started (added 2026-12-02 at the user's request) |
+| R5 Media and downloads | Not started |
+| R6 Laptop operation, notifications | Not started |
 
 ## Objective
 Control SSShots on the laptop from a phone, from anywhere (problem statement v3). The laptop does all the computing:
 AI suggestions, previews and renders. The phone makes every decision and edit in the same web UI, and downloads the
-finished videos. Access goes through two locks: a private network (Tailscale) and the app's own login.
+finished videos. The phone can also send its own photos and videos to the laptop to start a new project or add to
+one, and queue jobs on them. Access goes through two locks: a private network (Tailscale) and the app's own login.
 
 ## What Changed
 PLAN_002 is built and was extended at the user's request (see its status table and `log.md`). The user now wants
@@ -51,6 +53,7 @@ These answer the requirements' "(verify)" items and show where the work is.
 | R22 proxies | Clip proxies exist (15 fps, reduced size) | Check sizes on mobile data |
 | R23 range requests | Videos are served with Starlette 1.10 `FileResponse` | Confirm Range/206 and caching in a test |
 | R24 download/share | Exports list has play and delete | Download and share buttons |
+| R30-R36 phone uploads | No upload at all: projects are folders on the laptop (`POST /api/inputs` takes a path). Inputs accepted: `.jpg .jpeg .png .heic .heif`, `.mp4 .mov .mkv`; analysis is incremental (only new files are processed); capture time comes from EXIF `DateTimeOriginal` | All of R4 |
 
 ## Approach
 - **Keep one app.** No second server, no phone-only API. The phone uses the same pages and endpoints; work is done
@@ -140,12 +143,47 @@ Answer the five open questions at the end. The recommended answers are what the 
 - Montage timeline: the lanes scroll sideways; pin, ban and reorder as buttons on the selected shot.
 - Same journey and plain language as the laptop (project, photo, suggestions, edit, preview, export).
 - Optional: web app manifest and icons for *Add to home screen* (no offline editing, no caching of API data).
-- **Gate P:** Playwright with Edge's phone emulation (390 × 844, touch): the whole journey on a test project (open
+- **Gate P:** Playwright with Edge's phone emulation at the S25 Ultra's screen size (about 412 × 891 CSS pixels,
+  and 384 wide for its smaller display-size setting; touch): the whole journey on a test project (open
   a photo, accept two suggestions, draw a frame, move and resize it, reorder, change video shape, queue a preview,
   play it, find the export, download it). Screenshots for the user, with their files untouched (writes intercepted,
-  sha1 compared). Then the user tries it on their own phone.
+  sha1 compared). Then the user tries it on their S25 Ultra, in Chrome
+  (and Samsung Internet if they use it).
 
-### R4 Media and downloads (R20-R25, N4)
+### R4 Uploads from the phone (new requirements R30-R36, added 2026-12-02)
+The user wants to use the phone's own photos and videos for new jobs. They are copied to the laptop, which stays the
+only place they're processed (N2, N3); nothing goes anywhere else (N6).
+- **R30 Choose on the phone:** *New project from phone* and *Add from phone* (in a project) open Android's photo
+  picker (`<input type="file" multiple accept="image/*,video/*">`), several items at once.
+- **R31 Where they land:** a folder on the laptop per project, under `remote.upload_root` (default
+  `%USERPROFILE%\Pictures\SSShots from phone\<project name>`). That root counts as an allowed photo root, so the
+  phone can add it without any other laptop folder being open to it. An existing file is never overwritten: a name
+  already taken with different content gets a suffix; the same content is skipped.
+- **R32 Big files on mobile data:** S25 Ultra videos can be several GB (4K/8K, 10-bit HDR). Uploads go in chunks
+  (8 MB) that resume where they stopped after a dropped connection or a reload; the page shows per-file and total
+  progress and asks before starting on mobile data above a size the user sets (Chrome on Android reports the
+  connection type). The page keeps the screen on while uploading (Screen Wake Lock), because Android stops a web
+  page's uploads once it's in the background; leaving and coming back continues where it stopped.
+- **R33 Checks on the laptop:** only for logged-in sessions; file names cleaned (no folders, no `..`, Windows'
+  reserved names); only the accepted extensions, and the content must match (Pillow / ffprobe open it) before the
+  file is kept; a size limit per file and a free-disk check before each upload (keep at least 10 GB free); partial
+  files live in a separate `.partial` folder and are removed after 48 h.
+- **R34 Then queue:** when an upload batch finishes, an *analyze* job for that project is queued automatically
+  (incremental, so only the new files); from there the usual jobs (suggestions, previews, renders) can be queued,
+  also in batch.
+- **R35 Phone formats:** HEIC or JPEG photos (including Samsung's Ultra HDR JPEGs and motion photos, used as
+  stills), HEVC or H.264 videos with 10-bit HDR10+ (already tone-mapped by the proxy step). Expert RAW (`.dng`) isn't
+  an accepted input: skipped with a plain message. 8K clips work but take long to analyse; the page says so.
+- **R36 Keep the capture time:** the order of a trip depends on EXIF dates. Check on the S25 Ultra that the files
+  arrive byte-for-byte as on the phone (Android's picker can remove location and, for some apps, convert HEVC); if
+  dates or location are lost, say so in the project and fall back to the file's own date.
+- **Gate U:** tests: a 3-chunk upload interrupted after chunk 2 resumes and the file's sha1 matches; a name with
+  `..\` lands inside the project folder; a `.exe` renamed `.jpg` is refused; an existing file isn't overwritten;
+  the same file sent twice is stored once; a full disk is refused before writing; a non-logged-in upload gets 401;
+  an analyze job is queued when the batch ends. Then on the user's S25 Ultra: a handful of photos and one long 4K
+  clip over mobile data, interrupted once, analysed and toured.
+
+### R5 Media and downloads (R20-R25, N4)
 - Photo: tiles already; check the first view loads only a few tiles and thumbnails stay small.
 - Previews: an extra phone version (360p, about 0.8 Mbit/s) made after each preview when remote mode is on, picked by
   the page on small screens; the laptop keeps 540p.
@@ -159,7 +197,7 @@ Answer the five open questions at the end. The recommended answers are what the 
 - **Gate M:** on a throttled "4G" profile in Playwright (about 9 Mbit/s, 100 ms): pages under 3 s, the editor's first
   view under 5 s, a preview starts playing under 5 s; a download interrupted and resumed finishes intact (same sha1).
 
-### R5 Laptop operation and notifications (R26-R29)
+### R6 Laptop operation and notifications (R26-R29)
 - **Auto-start:** a Task Scheduler task at logon, as the normal user (never administrator), made by
   `ssshots remote autostart on|off`. Starts the app with `--remote --no-browser`.
 - **Stay awake:** while jobs are queued or running *and* the laptop is on mains power, ask Windows not to sleep
@@ -176,8 +214,8 @@ Answer the five open questions at the end. The recommended answers are what the 
 
 ## Assumptions
 - Tailscale's free plan, Serve on Windows and HTTPS certificates for the tailnet name work on this laptop.
-- The phone's browser (to confirm: Android Chrome or iPhone Safari) supports pointer events, server-sent events and,
-  for sharing, the Web Share API.
+- The phone is a Samsung Galaxy S25 Ultra (Android). Chrome there supports pointer events, server-sent events, the
+  Web Share API with files, Screen Wake Lock and the connection type; Samsung Internet is checked too.
 - The laptop is plugged in and left on (lid open, or lid set not to sleep on mains) while used remotely.
 - One user, one or two devices at a time. Simultaneous edits of the same photo from laptop and phone are caught by
   the existing conflict check, not merged.
@@ -192,18 +230,23 @@ Answer the five open questions at the end. The recommended answers are what the 
   unreachable". The status page and docs make this visible.
 - **Frozen edits (Q5) need a change in `ops.plan`**, the same code the CLI uses; byte-identical plan tests guard it.
 - **Mobile browsers pause background pages**: live updates stop until the page is opened again, then catch up.
+- **Uploads over mobile data** are slow for long videos and stop while the browser is in the background.
+  Mitigation: resumable chunks, the screen kept on, a warning before large uploads on mobile data.
+- **Uploaded files are parsed by Pillow and ffmpeg** on the laptop. They come only from logged-in sessions (the
+  user's own phone) and are checked before being kept.
 - **Web Push** would send a small, encrypted message through Google's or Apple's servers (tension with N6), hence
   optional.
 
 ## Out of Scope
 - Editing while the laptop is off or unreachable (offline bundles, sync, conflicts). The queue and edits keep
   plain files and job records, so this can be added later.
-- Rendering on the phone; a native phone app.
+- Rendering on the phone; a native phone app; background upload while the browser is closed (would need a native
+  app); automatic sync of the phone's gallery.
 - Opening router ports or any public address; any cloud service except Tailscale's coordination (and, only if
   chosen, the phone's push service).
 - Several users or accounts.
 
-## Open questions (R0), with recommendations
+## Decisions (R0, 2026-12-02: the user accepted all five recommendations)
 1. **Login on the laptop itself?** Recommended: only for remote requests; the laptop stays as it is today.
 2. **Token or password, session length?** Recommended: a random token paired by QR code, sessions of 30 days renewed
    while used, a reset that ends all sessions.
