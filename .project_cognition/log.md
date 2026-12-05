@@ -305,3 +305,13 @@
   photo room, but the editor page scrolls, so it cost nothing. It now stays; the editor's end got room above it
   (its content ran past the body's spacing). Checked at 412 px: bar shown, Videos active, Jobs opens, editor ends
   above the bar.
+
+<!-- 2026-12-05T10:12:33+05:30 [planning] [working-on] project skills for the Instagram idea -->
+## 2026-12-05
+- New idea: post photowalk/tour exports to Instagram (place tag, hashtags, music), or at least a fast post kit.
+- Researched: Meta's API publishes for professional accounts only; video needs a public URL (Instagram Login) or
+  resumable upload (Facebook Login + Page); location_id is a Facebook Page ID (Pages Search API); no API for
+  Instagram's music library; app caps hashtags at 5.
+- Public skills checked (skills.sh): Instagram ones are scrapers or tied to paid posting services; not installed.
+  find-skills installed at user level. Added project skills in .claude/skills: instagram-post (+ reference.md),
+  ssshots-safe-run, phone-ui-check.
