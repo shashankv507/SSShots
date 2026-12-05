@@ -394,3 +394,8 @@
 <!-- 2026-12-05T13:17:56+05:30 [planning] [new-plan] PLAN_005: deterministic frame order for detail tours -->
 - The user gave the full design for deterministic frame orders (strategies, path-quality score, matcher, top 3,
   editor panel). Code facts checked. Created PLAN_005 (O1-O4), separate from PLAN_004 (I5 deferred).
+
+<!-- 2026-12-05T13:28:41+05:30 [planning] [working-on] PLAN_005 editor design from the user -->
+- UI per the user: an Order drop-down (Auto: top 3 picks, default; each strategy), orders on demand (Get orders), a
+  click rearranges the tray so the next preview uses it. Shortest path (order: auto) removed from the menu (unused;
+  one samples tour keeps it and renders as before until reordered).

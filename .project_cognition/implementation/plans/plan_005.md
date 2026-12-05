@@ -34,7 +34,9 @@ changing existing renders.
   same order, and shuffling the input list changes no strategy's result.
 - A matcher scores the current frame list against every strategy and offers the best few (top 3), each with a
   plain-language reason.
-- Editor: pick an offered order or keep one's own; compatible with `order: keep | auto`. Picking an order reorders
+- Editor: an Order drop-down (Auto: top 3 picks by default, then each strategy), orders made on
+  demand for the current frames; clicking one rearranges the tray so the next preview uses it. Compatible with
+  `order: keep | auto`. Picking an order reorders
   `spec.frames` and sets `order: keep` (no new schema field). `auto` keeps today's behaviour.
 - Tests: row -> sweep, ring -> orbit, nested -> zoom out, scatter -> smooth path ranked first; determinism (same input
   twice, shuffled input).
@@ -106,10 +108,20 @@ From normalised costs of the order:
 `POST /api/{slug}/tour/{id}/orders {frames, aspect}` -> `{current: {quality, matches}, options: [{key, name, reason,
 order: [indices], quality, fit, agreement}]}`. Pure computation, no models, fast; works from the phone.
 
-### 6. Editor
-An "Order ideas" panel under My order / Shortest path: up to 3 cards (name, reason, quality bar, a small SVG of
-numbered dots with arrows). "Use this order" reorders the frame strip (`order: keep`); keeping one's own order is the
-default. Works at phone size (412 px).
+### 6. Editor (user, 2026-12-05)
+- An **Order** drop-down replaces the My order / Shortest path radios. Entries: **Auto: top 3 picks** (the default),
+  then every strategy by name (Zoom out, Sweep left to right, ... , Orbit, Spiral out, Smooth path, Coverage).
+  Today's Shortest path (`order: auto`) leaves the menu (user: not used; their orders are their own). The export
+  still reads `auto`, so a tour saved with it renders as before; the editor shows a note on such a tour (one today:
+  samples, DSC06267), and clicking an order or dragging a frame switches it to `keep`.
+- **Get orders** computes on demand for the frames as they are now; after the frames change (added, removed, moved,
+  resized) the list is marked out of date until it's asked for again. Nothing is reordered by itself.
+- Auto is the default selection; nothing moves until the user clicks an order.
+- Auto lists the top 3 (name, plain-language reason, quality bar, a small numbered-dot diagram); a strategy shows its
+  one order with its quality. **Clicking an order rearranges the frames in the tray** (`spec.frames` reordered,
+  `order: keep`, saved), so **Update preview** afterwards renders that order. Dragging frames by hand still works
+  and is "my order".
+- Works at phone size (412 px).
 
 ## Phases and gates
 - **O1** `streams/frame_order.py`: features, strategies, Q. Tests: each strategy on synthetic layouts; determinism;
