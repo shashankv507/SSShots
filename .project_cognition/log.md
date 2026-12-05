@@ -384,3 +384,6 @@
   because sparse 120 BPM Screen Saver read "lively"; music_feel v2), a synced file named like the plain music
   version, and the start-beat chooser preferring starts where the track ran out of beats (unit test caught it).
   Group 2 rerun after the fixes: 121 passed.
+
+<!-- 2026-12-05T13:02:06+05:30 [planning] [working-on] PLAN_004 I5 deferred -->
+- The user deferred publishing via the Meta API: posting goes through the Share button. PLAN_004 I1-I4 built.

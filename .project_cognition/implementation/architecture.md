@@ -7,7 +7,7 @@ state: plan-002-built-and-extended
 
 **Status:** PLAN_001 (MVP) and PLAN_002 (UI-1..UI-4) are built, then extended at the user's request: workflow-based UI,
 tour controls, video formats, AI director, directions, frame sizes, whole-photo framing, exports, folder dialog.
-**Now:** PLAN_004, Instagram posts (I1 post kit, I3 place, I2 AI captions and carousel, I4 music built; next I5 publishing). **Also open:** PLAN_003, remote control from a phone, with uploads from the phone (R1 phone sign-in, R2 job queue, R3 phone layout, R4 uploads from the phone built; R5 light media and downloads next). **Open:** gate G1 (the user's labels). Gate G2 was met on real photos. User guide: `docs/USAGE.md`.
+**Now:** PLAN_004, Instagram posts (I1 post kit, I3 place, I2 AI captions and carousel, I4 music built; I5 publishing deferred: posting via the phone's Share button). **Also open:** PLAN_003, remote control from a phone, with uploads from the phone (R1 phone sign-in, R2 job queue, R3 phone layout, R4 uploads from the phone built; R5 light media and downloads next). **Open:** gate G1 (the user's labels). Gate G2 was met on real photos. User guide: `docs/USAGE.md`.
 
 ## Key design points (AI director, directions, frame sizes)
 - **One approach, many directions.** A direction is a text file of parts; `parse_brief` gives each step only its own parts.
