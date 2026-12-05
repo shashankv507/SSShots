@@ -130,6 +130,15 @@ def draft_path(out_dir: Path, stream: str, export_id: str) -> Path:
     return out_dir / "instagram" / f"{stream}_{export_id}.json"
 
 
+def ai_path(out_dir: Path, stream: str, export_id: str) -> Path:
+    """The AI's caption options for the export (written by the post_words job)."""
+    return out_dir / "instagram" / f"{stream}_{export_id}.ai.json"
+
+
+def carousel_dir(out_dir: Path, stream: str, export_id: str) -> Path:
+    return out_dir / "instagram" / "carousel" / f"{stream}_{export_id}"
+
+
 def load_draft(out_dir: Path, stream: str, export_id: str) -> dict | None:
     p = draft_path(out_dir, stream, export_id)
     return read_json(p) if p.exists() else None
@@ -216,4 +225,10 @@ def kit(ws, export: dict, index, overrides) -> dict[str, Any]:
         "suggested": {"caption": caption(story, place["label"] if place else "", when), "hashtags": tags},
         "limits": {"tags": MAX_TAGS, "caption": MAX_CAPTION, "hook": HOOK_CHARS},
         "draft": load_draft(ws.out_dir, export["stream"], export["id"]),
+        "ai": _read(ai_path(ws.out_dir, export["stream"], export["id"])),
+        "carousel": _read(carousel_dir(ws.out_dir, export["stream"], export["id"]) / "slides.json"),
     }
+
+
+def _read(p: Path):
+    return read_json(p) if p.exists() else None

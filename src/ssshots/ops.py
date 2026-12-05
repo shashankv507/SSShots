@@ -158,6 +158,62 @@ def director(ws: Workspace, photo: str, action: str, *, model: str | None = None
     return OpResult(res, rec.path, res)
 
 
+def post_words(ws: Workspace, stream: str, export_id: str, *, model: str | None = None,
+               progress=lambda m: None) -> OpResult:
+    """AI caption options and hashtags for an export's Instagram post (PLAN_004 I2). Saved next to the draft
+    (`out/<slug>/instagram/<stream>_<id>.ai.json`), so they're there even if the page that asked is gone."""
+    import tempfile
+    from datetime import datetime
+
+    from .analyzers import director as director_an
+    from .core.ffmpeg import ffmpeg
+    from .core.io import read_json, write_json
+    from .core.schema import MediaIndex
+    from .ingest.proxies import ensure_photo_master
+    from .social import words
+    from .social.post import ai_path
+
+    e = next((e for e in exports(ws) if e["stream"] == stream and e["id"] == export_id), None)
+    if e is None:
+        raise ValueError("This video isn't in the exports any more")
+    if not e["plan"]:
+        raise ValueError("This older export didn't keep its plan, so SSShots can't tell what's in it: export it again")
+    plan = read_json(e["plan"])
+    by = MediaIndex.model_validate(read_json(ws.assets_path)).by_id()
+    first: dict[str, dict] = {}
+    for i in plan["video_track"]:  # each file once, at its first use, in the video's order
+        if i["src"] in by:
+            first.setdefault(i["src"], i)
+    items = list(first.values())
+    if not items:
+        raise ValueError("There's nothing in this video to write about")
+    tour = stream == "detail_tour"
+    spec = load_overrides(ws.overrides_path).tour_for(by[items[0]["src"]]) if tour else None
+    facts = words.facts_from_plan(plan, spec.story if spec else "")
+    shown = items[:1] if tour else items[:: max(1, len(items) // 6)][:6]
+    model = model or director_an.DEFAULT_MODEL
+    with recorded(runs_dir(ws), "post-words", ws.input_dir, {"export": f"{stream}/{export_id}", "model": model}, progress) as rec,             tempfile.TemporaryDirectory() as tmp:
+        with rec.stage("captions") as st:
+            pics = []
+            for n, it in enumerate(shown):  # photos: their master; clips: a frame from the middle of the part used
+                a = by[it["src"]]
+                if a.kind == "image":
+                    pics.append(ensure_photo_master(ws.cache(), a, ws.input_dir / a.path))
+                else:
+                    at = float(it.get("src_in_s", 0)) + it["dur_f"] / plan["meta"]["fps"] / 2
+                    pics.append(Path(tmp) / f"clip{n}.jpg")
+                    ffmpeg(["-ss", f"{at:.2f}", "-i", ws.input_dir / a.path, "-frames:v", "1", "-vf", "scale=960:-2", "-q:v", "3", pics[-1]])
+            res = words.write(model, pics, facts, not tour, progress=rec.log)
+            st["computed"] = 1
+        res["at"] = datetime.now().isoformat(timespec="seconds")
+        out = ai_path(ws.out_dir, stream, export_id)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        write_json(out, res)
+        summary = {"options": len(res["options"]), "tags": res["tags"], "dropped": res["dropped"], "model": model}
+        rec.data["summary"] = summary
+    return OpResult(res, rec.path, summary)
+
+
 HISTORY_KEEP = 3  # previews and other working renders; final exports are kept until the user deletes them
 
 

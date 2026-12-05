@@ -629,6 +629,26 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None, *, remote_po
         except osm.LookupError_ as err:
             raise HTTPException(502, str(err)) from err
 
+    @app.post("/api/{slug}/post/{stream}/{export_id}/carousel")
+    async def post_carousel(slug: str, stream: str, export_id: str) -> dict:
+        """The tour's stops as 4:5 photos (plus the whole photo), for a carousel post."""
+        from datetime import datetime as _dt
+
+        from ..core.io import write_json
+        from ..social import carousel
+
+        ws, e = _export(slug, stream, export_id)
+        if stream != "detail_tour" or not e["plan"]:
+            raise HTTPException(400, "Carousel photos come from a detail tour export")
+        idx = _index(ws)
+        d = post.carousel_dir(ws.out_dir, stream, export_id)
+        slides = await asyncio.to_thread(carousel.make, read_json(e["plan"]), idx.by_id() if idx else {},
+                                         lambda a: studio.master_of(ws, a), d)
+        rel = str(d.relative_to(ws.out_dir)).replace("\\", "/")
+        out = {"slides": [s | {"file": f"{rel}/{s['file']}"} for s in slides], "made": _dt.now().isoformat(timespec="seconds")}
+        write_json(d / "slides.json", out)
+        return out
+
     @app.get("/api/{slug}/post/{stream}/{export_id}/cover")
     def post_cover(slug: str, stream: str, export_id: str, t: float = 0.0):
         _ws, e = _export(slug, stream, export_id)
@@ -639,7 +659,7 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None, *, remote_po
     def out_file(slug: str, path: str):
         ws = reg.get(slug)
         p = _inside(ws.out_dir, path)
-        types = {".mp4": "video/mp4", ".txt": "text/plain; charset=utf-8", ".json": "application/json",
+        types = {".mp4": "video/mp4", ".jpg": "image/jpeg", ".txt": "text/plain; charset=utf-8", ".json": "application/json",
                  ".html": "text/html; charset=utf-8", ".jsonl": "text/plain; charset=utf-8"}
         return FileResponse(p, media_type=types.get(p.suffix, "application/octet-stream"))
 

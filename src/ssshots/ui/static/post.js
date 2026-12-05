@@ -21,7 +21,8 @@ export function createPost({ api, esc, toast, state, submitJob, waitJob, shared 
     const k = await api(`/api/${state.slug}/post/${stream}/${id}`);
     const d = k.draft || {};
     P = { k, stream, id, caption: d.caption ?? k.suggested.caption, tags: d.hashtags ?? k.suggested.hashtags,
-          place: d.place ?? k.place, cover: d.cover_t ?? Math.min(1, k.info.seconds / 2), blob: null, timer: 0 };
+          place: d.place ?? k.place, cover: d.cover_t ?? Math.min(1, k.info.seconds / 2), blob: null, timer: 0,
+          ai: k.ai, slides: k.carousel?.slides || [], picked: null, files: null };
     const sec = k.info.seconds, mark = { ok: "✓", warn: "!", bad: "✗" };
     const canShare = !!(navigator.canShare && navigator.canShare({ files: [new File([""], "v.mp4", { type: "video/mp4" })] }));
     main.innerHTML = `<a class="crumb" href="#/videos">‹ Videos</a>
@@ -55,6 +56,9 @@ export function createPost({ api, esc, toast, state, submitJob, waitJob, shared 
           <section class="post-sec"><h2>Caption</h2>
             <textarea id="pk-caption" rows="6" maxlength="${k.limits.caption}" placeholder="What should people know? The first line is what they see before “more”.">${esc(P.caption)}</textarea>
             <p class="muted small-note" id="pk-count"></p>
+            <div class="row"><button type="button" id="pk-ai">✨ Suggest captions</button>
+              <span class="hint">The AI director, on the laptop (about a minute). It doesn't name places or dates: the 📍 line stays yours.</span></div>
+            <div id="pk-ai-out"></div>
           </section>
           <section class="post-sec"><h2>Hashtags <span class="muted" id="pk-tagn"></span></h2>
             <div class="chips" id="pk-tags"></div>
@@ -64,6 +68,14 @@ export function createPost({ api, esc, toast, state, submitJob, waitJob, shared 
           </section>
           ${k.info.acodec ? "" : `<section class="post-sec"><h2>Music</h2><p class="hint">The video has no sound. In Instagram, tap the music note:
             a trending track (marked ↗) helps views; or pick one that fits the mood.</p></section>`}
+          ${stream === "detail_tour" ? `<section class="post-sec"><h2>Carousel <span class="muted">photos instead of the video</span></h2>
+            <p class="hint">Each stop of the tour as a 4:5 photo, then the whole photo, in the video's order (up to 20).</p>
+            <div class="row"><button type="button" id="pk-car">Make carousel photos</button></div>
+            <div class="slides" id="pk-slides"></div>
+            <div class="row" id="pk-car-act" hidden>
+              ${canShare ? `<button type="button" class="primary" id="pk-car-share">Get photos ready</button>` : ""}
+              <span class="hint" id="pk-car-n"></span></div>
+          </section>` : ""}
           <div class="post-actions">
             <button id="pk-copy">Copy caption</button>
             ${canShare ? `<button class="primary" id="pk-share">Get video ready (${esc(k.info.mb)} MB)</button>` : ""}
@@ -84,7 +96,7 @@ export function createPost({ api, esc, toast, state, submitJob, waitJob, shared 
       q("#pk-tagn").textContent = `${P.tags.length} / ${k.limits.tags}`;
       q("#pk-tags").innerHTML = P.tags.map((t, i) => `<span class="chip">${esc(t)} <button type="button" data-rm="${i}" aria-label="Remove ${esc(t)}">×</button></span>`).join("");
       const placeTags = (P.place?.label || "").replace(/^near /, "").split(",").map(tagOf);
-      const sugg = [...new Set([...placeTags, ...k.suggested.hashtags])].filter((t) => t && !P.tags.some((x) => x.toLowerCase() === t.toLowerCase()));
+      const sugg = [...new Set([...placeTags, ...(P.ai?.tags || []), ...k.suggested.hashtags])].filter((t) => t && !P.tags.some((x) => x.toLowerCase() === t.toLowerCase()));
       q("#pk-sugg").innerHTML = P.tags.length < k.limits.tags ? sugg.map((t) => `<button type="button" class="chip add" data-add="${esc(t)}">+ ${esc(t)}</button>`).join("") : "";
       q("#pk-tag-add").disabled = P.tags.length >= k.limits.tags;
     };
@@ -154,6 +166,88 @@ export function createPost({ api, esc, toast, state, submitJob, waitJob, shared 
       btn.disabled = false; btn.textContent = "Find exact place";
     });
     q("#pk-exact-list").addEventListener("click", (e) => { const b = e.target.closest("[data-found]"); if (b) setPlace({ ...found[+b.dataset.found] }); });
+
+    // ---- AI caption options (suggestions: "Use this" puts one in the caption, keeping the 📍 line) ----
+    const GOAL = { story: "Story", detail: "A detail to look for", question: "A question" };
+    const showAi = () => {
+      const a = P.ai;
+      q("#pk-ai-out").innerHTML = !a ? "" : !a.options.length ? `<p class="hint">The AI's answer had no usable caption${a.dropped?.length ? " (it named numbers or dates it wasn't given)" : ""}: try again.</p>`
+        : a.options.map((o, i) => `<div class="ai-opt"><p><b>${esc(GOAL[o.goal] || o.goal)}</b> ${esc(o.text)}</p><button type="button" data-use="${i}">Use this</button></div>`).join("")
+          + `<p class="hint">Suggestions by ${esc(a.model)}: read them before posting.${a.tags?.length ? " Its hashtags are among the suggestions below." : ""}</p>`;
+    };
+    showAi();
+    q("#pk-ai-out").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-use]"); if (!b) return;
+      const pin = P.caption.split("\n").find((l) => l.startsWith("📍"));
+      P.caption = [P.ai.options[+b.dataset.use].text, pin].filter(Boolean).join("\n\n");
+      q("#pk-caption").value = P.caption; count(); save();
+    });
+    q("#pk-ai").addEventListener("click", async (e) => {
+      const btn = e.currentTarget, st = P;
+      btn.disabled = true; btn.textContent = "Writing… (the AI director, about a minute)";
+      try {
+        const model = localStorage.getItem("ssshots.directorModel") || undefined;
+        const job = await waitJob((await submitJob("post_words", { stream, export: id, ...(model ? { model } : {}) }, { profile: false })).id);
+        if (job.status !== "done") throw new Error(job.error || "The AI couldn't write captions this time");
+        const fresh = await api(`/api/${state.slug}/post/${stream}/${id}`);
+        if (P !== st) return;
+        P.ai = fresh.ai; showAi(); renderTags();
+      } catch (err) { toast(err.message, true); }
+      btn.disabled = false; btn.textContent = "✨ Suggest captions";
+    });
+
+    // ---- carousel (tours): make, pick, share several photos at once ----
+    const showSlides = () => {
+      if (!q("#pk-slides")) return;
+      P.picked = P.picked || P.slides.map(() => true);
+      const v = Date.now();
+      q("#pk-slides").innerHTML = P.slides.map((s, i) => `<label class="slide${s.soft ? " soft" : ""}">
+          <img alt="Slide ${i + 1}" src="${file(s.file)}&v=${v}"><span class="n">${i + 1}${s.kind === "whole" ? " · whole" : ""}</span>
+          ${s.soft ? `<span class="warn" title="Enlarged ${(1 / s.px).toFixed(1)}×: may look soft">! soft</span>` : ""}
+          <input type="checkbox" data-pick="${i}" ${P.picked[i] ? "checked" : ""} aria-label="Use slide ${i + 1}">
+          <a class="dl" href="${file(s.file)}" download="${esc(k.download.replace(/\.mp4$/, ""))}_${i + 1}.jpg" title="Save this photo">⬇</a></label>`).join("");
+      const n = P.picked.filter(Boolean).length;
+      q("#pk-car-act").hidden = !P.slides.length;
+      q("#pk-car-n").textContent = `${n} of ${P.slides.length} chosen${n > 20 ? ": Instagram takes 20" : ""}`;
+      q("#pk-car").textContent = P.slides.length ? "Make them again" : "Make carousel photos";
+    };
+    showSlides();
+    q("#pk-car")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget, st = P;
+      btn.disabled = true; btn.textContent = "Cutting photos…";
+      try {
+        const r = await api(`/api/${state.slug}/post/${stream}/${id}/carousel`, { method: "POST" });
+        if (P !== st) return;
+        P.slides = r.slides; P.picked = null; P.files = null;
+        const sb = q("#pk-car-share"); if (sb) sb.textContent = "Get photos ready";
+      } catch (err) { toast(err.message, true); }
+      btn.disabled = false; showSlides();
+    });
+    q("#pk-slides")?.addEventListener("change", (e) => {
+      const c = e.target.closest("[data-pick]"); if (!c) return;
+      P.picked[+c.dataset.pick] = c.checked; P.files = null;
+      const sb = q("#pk-car-share"); if (sb) sb.textContent = "Get photos ready";
+      showSlides();
+    });
+    q("#pk-car-share")?.addEventListener("click", async (e) => {  // two taps, like the video
+      const btn = e.currentTarget, st = P;
+      const chosen = P.slides.filter((_, i) => P.picked[i]);
+      if (!chosen.length) return toast("Choose at least one photo", true);
+      if (!P.files) {
+        btn.disabled = true; btn.textContent = "Getting photos…";
+        try {
+          st.files = await Promise.all(chosen.slice(0, 20).map(async (s, i) => new File([await (await fetch(file(s.file))).blob()], `${k.download.replace(/\.mp4$/, "")}_${i + 1}.jpg`, { type: "image/jpeg" })));
+          btn.textContent = "Share photos to Instagram";
+        } catch (err) { btn.textContent = "Get photos ready (try again)"; toast(err.message, true); }
+        btn.disabled = false;
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(postText()).catch(() => {});
+        toast("Caption copied: paste it in Instagram");
+        await navigator.share({ files: P.files });
+      } catch (err) { if (err.name !== "AbortError") toast(`Couldn't share: ${err.message}. Save the photos instead (⬇).`, true); }
+    });
     q("#pk-tags").addEventListener("click", (e) => { const b = e.target.closest("[data-rm]"); if (b) { P.tags.splice(+b.dataset.rm, 1); renderTags(); save(); } });
     q("#pk-sugg").addEventListener("click", (e) => { const b = e.target.closest("[data-add]"); if (b) addTag(b.dataset.add); });
     q("#pk-tag-add").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); addTag(e.target.value); e.target.value = ""; } });

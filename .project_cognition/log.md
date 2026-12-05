@@ -337,3 +337,11 @@
   server was at capacity and both mirrors broken today). Only a rounded position is sent, only on the button.
   Tests: 3 new (network mocked); phone-size run with the lookup intercepted (the samples' GPS is the user's real
   location, so it wasn't sent anywhere). Full suite on the GPU: 264 passed.
+
+<!-- 2026-12-05T11:37:39+05:30 [implementation] [working-on] PLAN_004 I2 AI captions and carousel -->
+- I2 built: "Suggest captions" queues a post_words job (the local director writes story/detail/question options and
+  hashtag ideas from the photo or clip frames and the frames' names; options with numbers/dates it wasn't given are
+  dropped; saved as instagram/<stream>_<id>.ai.json). "Use this" keeps the user's 📍 line; AI tags are suggestions.
+  Carousel: the export plan's camera stops as 4:5 1080x1350 slides (85% of each frame kept, so wide subjects aren't
+  cut) plus the whole photo; tick and share several photos. Real run: grounded captions, 9 s after a 35 s load.
+  Tests: 6 new; phone-size run. Full suite on the GPU: 269 passed.

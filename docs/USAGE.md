@@ -187,12 +187,20 @@ posting takes a few taps in Instagram.
   Tip for Sony cameras: turn on *Location Information Link* in Sony's Creators' App, and new photos get the phone's
   position.
 - **Caption**: starts with the tour's story (if you chose one), the place and the month. The first line is what people
-  see before "more" (about 125 characters).
+  see before "more" (about 125 characters). **✨ Suggest captions** asks the AI director (on the laptop, about a minute,
+  a job in the queue) for three options: a story, a detail to look for, a question. It sees the photo (a montage: up
+  to six photos or clip frames) and the frames' names, and is told not to name places, dates or numbers; options that
+  still contain numbers it wasn't given are dropped. **Use this** puts one in the caption and keeps your 📍 line. Its
+  hashtag ideas join the suggestions (you pick them). The options are kept with the draft.
 - **Hashtags**: up to 5 (Instagram's limit): the place first, then #photowalk and #travelphotography. Tap a suggestion
   to add it, × to remove one, or type your own.
 - **Copy caption** copies the caption with the hashtags. On the phone, **Get video ready** downloads the video, then
   **Share to Instagram** opens Android's share sheet (choose Instagram, then *Reel*): the caption is already copied,
   so paste it. **Download video** works everywhere.
+- **Carousel** (tours): **Make carousel photos** cuts every stop of the tour, in the video's order, as a 4:5 photo
+  (1080×1350, from the full-resolution photo), then the whole photo on a blurred background, up to 20. "! soft" marks
+  a slide that had to be enlarged. Untick the ones you don't want; on the phone **Get photos ready** then **Share
+  photos to Instagram** shares them together (the caption is copied first); ⬇ saves one photo.
 - Music: a tour has no sound; add a track in Instagram (trending tracks are marked ↗).
 
 The draft (caption, hashtags, place, cover moment) is saved on the laptop in `out/<folder>-<hash>/instagram/`, so the
@@ -365,7 +373,8 @@ The panel on the right has three tabs:
 │   ├── models/                     small model files (LAION aesthetic head)
 │   └── assets/<id[:2]>/<id>/       per file: metadata, measurements, embeddings, preview copies, 6144 px photo master
 ├── out/<folder>-<hash>/ui_state/   the editors' suggestions, versions, tour photos, direction (shared by every device)
-├── out/<folder>-<hash>/instagram/  Instagram post drafts, one per export (caption, hashtags, place, cover moment)
+├── out/<folder>-<hash>/instagram/  Instagram post drafts per export (caption, hashtags, place, cover moment), the AI's
+│                                   caption options (*.ai.json) and carousel photos (carousel/)
 ├── Pictures/SSShots from phone/    projects made from photos and videos sent from the phone (one folder each)
 ├── out/_jobs/                      the UI's job queue: one record per job (the last 200 finished are kept)
 └── out/<folder>-<hash>/            one per input folder

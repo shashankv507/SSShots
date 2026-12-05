@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -193,3 +194,109 @@ def test_exact_place_endpoint(export, monkeypatch):
     d = c.put(url.removesuffix("/exact"), json={"place": {"label": "Hampi", "lat": 15.3, "lon": 76.4, "source": "folder", "file": "a.jpg", "minutes": 4}}).json()
     assert d["place"]["lat"] == 15.3 and d["place"]["minutes"] == 4
     assert c.put(url.removesuffix("/exact"), json={"place": {"label": "x", "lat": "north"}}).status_code == 400
+
+
+# --- I2: AI captions (model mocked) and carousel photos ---------------------------------------------------------
+def test_caption_answers_are_checked():
+    from ssshots.social import words
+
+    plan = {"video_track": [{"reason": "detail tour of x.jpg: 3 details (two pigeons, moss on the wall, two pigeons); ..."}]}
+    f = words.facts_from_plan(plan, "Rain all morning")
+    assert f == {"subjects": ["two pigeons", "moss on the wall"], "story": "Rain all morning"}
+    p = words.prompt(f, montage=False)
+    assert "two pigeons; moss on the wall" in p and "Do NOT name or guess any place" in p and '"question"' in p
+    r = words.clean({"story": "Pigeons on wet stone. #birds", "detail": "Built in 1890, this wall is a hidden gem.",
+                     "question": "Seen 3 of these today?", "tags": ["#Stone Wall", "birds", "#a", "#birds", "x y z", "#six", "#seven"]}, f)
+    assert r["options"] == [{"goal": "story", "text": "Pigeons on wet stone."}]          # hashtags moved out of the text
+    assert r["dropped"] == ["detail", "question"]                                         # a date, a cliché, a number
+    assert r["tags"] == ["#stonewall", "#birds", "#xyz", "#six", "#seven"]                # sanitised, no repeats, max 5
+    assert words.clean("not json", f) == {"options": [], "tags": [], "dropped": []}
+
+
+def test_post_words_job_saves_its_answer(export, monkeypatch):
+    from ssshots import ops
+    from ssshots.social import words
+
+    ws, photo, _ = export
+    seen = {}
+
+    def fake_write(key, pics, facts, montage, progress=lambda m: None):
+        seen.update(n=len(pics), exist=all(p.exists() for p in pics), montage=montage, key=key)
+        return {"options": [{"goal": "story", "text": "Quiet water."}], "tags": ["#water"], "dropped": [], "model": key, "facts": facts}
+
+    monkeypatch.setattr(words, "write", fake_write)
+    r = ops.post_words(ws, "detail_tour", "20261205-120000")
+    assert seen == {"n": 1, "exist": True, "montage": False, "key": "qwen3-vl-4b"} and r.summary["options"] == 1
+    c = TestClient(create_app(ws.project_dir, [ws.input_dir]), base_url="http://127.0.0.1:8765", headers={"X-SSShots": "1"})
+    k = c.get(f"/api/{ws.out_dir.name}/post/detail_tour/20261205-120000").json()
+    assert k["ai"]["options"][0]["text"] == "Quiet water." and k["ai"]["at"]
+    with pytest.raises(ValueError, match="isn't in the exports"):
+        ops.post_words(ws, "detail_tour", "20991231-000000")
+
+
+def test_carousel_geometry():
+    from ssshots.social import carousel
+
+    keys = [{"f": 0, "cx": 500, "cy": 400, "w": 800}, {"f": 30, "cx": 500, "cy": 400, "w": 800},     # stop 1
+            {"f": 60, "cx": 2000, "cy": 1500, "w": 640}, {"f": 90, "cx": 2000, "cy": 1500, "w": 640},  # stop 2
+            {"f": 120, "cx": 2000, "cy": 1500, "w": 640}, {"f": 150, "cx": 3000, "cy": 2000, "w": 3900},
+            {"f": 180, "cx": 3000, "cy": 2000, "w": 3900}]                                            # the reveal: left out
+    s = carousel.stops({"camera": keys}, 4000, 3000, 1920, 1080)
+    assert [x[:3] for x in s] == [(500, 400, 800), (2000, 1500, 640)] and s[0][3] == pytest.approx(450)
+    x0, y0, x1, y1 = carousel.window_45(500, 400, 800, 450, 4000, 3000)
+    assert (x1 - x0) / (y1 - y0) == pytest.approx(0.8) and x1 - x0 >= 0.85 * 800 - 1e-6   # 4:5, keeps 85% of the width
+    assert x0 >= 0 and y0 >= 0                                                              # pushed inside the photo
+    x0, y0, x1, y1 = carousel.window_45(100, 100, 3000, 2900, 1000, 1000)                  # bigger than the photo: shrunk
+    assert x1 - x0 <= 1000 + 1e-6 and y1 - y0 <= 1000 + 1e-6 and (x1 - x0) / (y1 - y0) == pytest.approx(0.8)
+
+
+def test_carousel_endpoint(export):
+    from PIL import Image
+
+    ws, photo, _ = export
+    plan_f = ws.stream_dir("detail_tour") / "history" / "20261205-120000_final_plan.json"
+    plan = json.loads(plan_f.read_text(encoding="utf-8"))
+    w = photo.width / 6
+    plan["meta"].update(width=1920, height=1080)
+    plan["video_track"][0]["camera"] = [{"f": 0, "cx": photo.width / 2, "cy": photo.height / 2, "w": w},
+                                        {"f": 30, "cx": photo.width / 2, "cy": photo.height / 2, "w": w},
+                                        {"f": 60, "cx": photo.width / 2, "cy": photo.height / 2, "w": photo.width}]
+    plan_f.write_text(json.dumps(plan), encoding="utf-8")
+    c = TestClient(create_app(ws.project_dir, [ws.input_dir]), base_url="http://127.0.0.1:8765", headers={"X-SSShots": "1"})
+    base = f"/api/{ws.out_dir.name}/post/detail_tour/20261205-120000"
+    r = c.post(base + "/carousel").json()
+    assert [s["kind"] for s in r["slides"]] == ["detail", "whole"]
+    img = c.get(f"/api/{ws.out_dir.name}/file", params={"path": r["slides"][0]["file"]})
+    assert img.headers["content-type"] == "image/jpeg"
+    import io
+
+    assert Image.open(io.BytesIO(img.content)).size == (1080, 1350)
+    assert c.get(base).json()["carousel"]["slides"][1]["kind"] == "whole"   # kept for the next visit
+    assert c.post(f"/api/{ws.out_dir.name}/post/smart_montage/20261205-120000/carousel").status_code in (400, 404)
+
+
+def test_post_words_reads_clips_of_a_montage(analyzed, monkeypatch):
+    from ssshots import ops
+    from ssshots.social import words
+
+    ws, _, by = analyzed
+    clip = next(a for a in by.values() if a.kind == "video")
+    hist = ws.stream_dir("smart_montage") / "history"
+    hist.mkdir(parents=True, exist_ok=True)
+    base = hist / "20261205-130000_final"
+    ffmpeg(["-f", "lavfi", "-i", "testsrc=size=1920x1080:rate=30:duration=4", "-pix_fmt", "yuv420p", "-c:v", "libx264", f"{base}.mp4"])
+    plan = {"meta": {"fps": 30, "width": 1920, "height": 1080}, "audio_tracks": [],
+            "video_track": [{"src": clip.id, "start_f": 0, "dur_f": 30, "src_in_s": 0.2}, {"src": clip.id, "start_f": 30, "dur_f": 30}]}
+    Path(f"{base}_plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    seen = {}
+    monkeypatch.setattr(words, "write", lambda key, pics, facts, montage, progress=None: seen.update(
+        n=len(pics), jpg=all(p.suffix == ".jpg" and p.stat().st_size > 1000 for p in pics), montage=montage)
+        or {"options": [], "tags": [], "dropped": [], "model": key, "facts": facts})
+    try:
+        ops.post_words(ws, "smart_montage", "20261205-130000")
+        assert seen == {"n": 1, "jpg": True, "montage": True}   # the clip once (its first use), as a frame
+    finally:
+        for f in hist.glob("20261205-130000_final*"):
+            f.unlink()
+        for f in (ws.out_dir / "instagram").glob("smart_montage_20261205-130000*"):
+            f.unlink()

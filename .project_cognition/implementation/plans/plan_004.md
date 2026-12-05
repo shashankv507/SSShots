@@ -13,7 +13,7 @@ supersedes: none (runs alongside PLAN_003, whose R5/R6 stay open)
 | I0 Decisions | **Done** (2026-12-05): Creator account; exact place only on request; music both ways, chosen per post |
 | I1 Post kit | **Built** (2026-12-05): gate K met in tests (6) and a phone-size browser run (open from Videos, place, 5-tag cap, autosaved draft restored after reload, Get video ready then Share with the 91 MB file and the caption on the clipboard, 9:16 version queues plan+render). Waiting for the user's phone: Instagram in Android's share sheet |
 | I3 Place: folder suggestions, exact place on request | **Built** (2026-12-05, moved before I2 at the user's request): gate L met in tests (3 new: suggestions, parsing/cache with the network mocked, endpoint incl. 502) and a phone-size run (folder pick, Find exact place intercepted, pick, reload). Live check on a public landmark: Photon found Vijaya Vitthala Temple at 24 m, Stone Chariot at 51 m |
-| I2 AI caption, hashtags, carousel | Not started |
+| I2 AI caption, hashtags, carousel | **Built** (2026-12-05): gate C met in tests (6 new: answer checks, job saves its answer, montage clip frames, carousel geometry and endpoint) and a phone-size run (options, Use this keeps the 📍 line, AI tags as suggestions, 6 slides 1080x1350 with one soft mark, untick, share 5 photos, all kept after reload). Real run on the 3050 Ti: three grounded captions, no place named, 9 s after a 35 s load |
 | I4 Music: trending-ready and vibe match | Not started |
 | I5 Publish from SSShots (Meta API) | Not started |
 

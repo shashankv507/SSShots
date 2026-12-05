@@ -7,7 +7,7 @@ state: plan-002-built-and-extended
 
 **Status:** PLAN_001 (MVP) and PLAN_002 (UI-1..UI-4) are built, then extended at the user's request: workflow-based UI,
 tour controls, video formats, AI director, directions, frame sizes, whole-photo framing, exports, folder dialog.
-**Now:** PLAN_004, Instagram posts (I1 post kit, I3 place built). **Also open:** PLAN_003, remote control from a phone, with uploads from the phone (R1 phone sign-in, R2 job queue, R3 phone layout, R4 uploads from the phone built; R5 light media and downloads next). **Open:** gate G1 (the user's labels). Gate G2 was met on real photos. User guide: `docs/USAGE.md`.
+**Now:** PLAN_004, Instagram posts (I1 post kit, I3 place, I2 AI captions and carousel built; next I4 music). **Also open:** PLAN_003, remote control from a phone, with uploads from the phone (R1 phone sign-in, R2 job queue, R3 phone layout, R4 uploads from the phone built; R5 light media and downloads next). **Open:** gate G1 (the user's labels). Gate G2 was met on real photos. User guide: `docs/USAGE.md`.
 
 ## Key design points (AI director, directions, frame sizes)
 - **One approach, many directions.** A direction is a text file of parts; `parse_brief` gives each step only its own parts.
@@ -72,6 +72,20 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
   the share sheet needs a fresh tap); the caption goes to the clipboard first (Instagram ignores shared text).
 - 9:16 version: the page queues plan (`photos`, `set.aspect=9:16`; montage: its last plan settings) + render, then opens
   the new export's kit. "Fit frames for 9:16 first" sets the editor's format and tour set.
+
+## Key design points (AI captions and carousel, PLAN_004 I2)
+- `social/words.py` + job kind `post_words` (`ops.post_words`): facts = frame names parsed from the export plan's
+  reasons + the tour story; image = the tour photo's master (1024 px) or a numbered sheet of up to 6 photos/clip frames
+  (clips: an FFmpeg frame from the middle of the part used). One `Director.ask` (Qwen3-VL, stays warm), JSON
+  {story, detail, question, tags}; `clean()` drops options with digits not in the facts or banned clichés, strips
+  hashtags from the text, sanitises tags (max 5). Saved to `instagram/<stream>_<id>.ai.json` (shown on the next visit
+  even if the page that asked is gone). Measured: 35 s load + 9 s writing on the 3050 Ti.
+- `social/carousel.py` (`POST .../carousel`, tours only): stops = consecutive equal camera keys of the export plan
+  (reveal-wide windows skipped); each becomes a 4:5 box of the window's area around its centre, at least 85% of its
+  width/height, clamped inside the photo; cut from the master, 1080x1350, q92; then the whole photo on a blurred
+  copy. `slides.json` kept; soft = < 0.8 master px per output px. Max 20.
+- Page: AI options with "Use this" (keeps the 📍 line); AI tags join the suggestion chips; carousel grid with
+  tick boxes; share = two taps (fetch the chosen JPEGs, then `navigator.share({files})`).
 
 ## Key design points (place, PLAN_004 I3)
 - No GPS in the export's photos: `places.suggestions()` groups the folder's other assets with GPS by offline place name,
@@ -184,7 +198,7 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
 | `core/cancel.py` | Cancelling a running job: thread-local token, `Cancelled` (BaseException), `check()` |
 | `ui/uistate.py` | Editor state kept on the laptop for every device (tray, versions, tour photos, direction) |
 | `ui/uploads.py` | Photos and videos sent from the phone: resumable pieces, checks, no overwrites, duplicates skipped, capture-date report |
-| `social/post.py`, `social/places.py`, `social/osm.py` | Instagram post kit: format checks, offline place from GPS, folder place suggestions, OpenStreetMap exact place (on request), caption/hashtag suggestions, drafts, cover frame |
+| `social/post.py`, `social/places.py`, `social/osm.py`, `social/words.py`, `social/carousel.py` | Instagram post kit: format checks, offline place from GPS, folder place suggestions, OpenStreetMap exact place (on request), caption/hashtag suggestions, AI caption options, carousel photos, drafts, cover frame |
 | `ui/remote.py` | Phone access (PLAN_003 R1): `RemoteStore` (pairing token and sessions as SHA-256 hashes in `%LOCALAPPDATA%\SSShots\remote.json`, 30-day sliding sessions, 5 wrong codes per 15 min), device names, `tailscale_name()`, pairing QR (segno) |
 | `ui/folders.py` | Add folder: places, listing with time-limited recursive photo/clip counts, Windows' folder window (Tk in its own process) |
 | `ui/jobs.py` | Single-worker job queue (keeps one GPU model at a time) over `ops`, live logs incl. pipeline warnings |

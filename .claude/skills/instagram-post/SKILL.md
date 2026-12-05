@@ -16,7 +16,7 @@ Read `reference.md` (next to this file) for the exact specs and API facts before
 | Stills (carousel) | the tour's frames (`overrides.yaml` -> `tour.<id>.frames[].box`) cut from the 6144 px photo master | JPEG, sRGB, 4:5 (1080x1350) for every slide; the first slide sets the crop for all. |
 | Cover | a frame of the video or the best tour frame | Chosen before posting, can't be changed after. Keep the subject centred (grid shows a 3:4 crop). |
 | Place | `assets.json` -> `gps` of the chosen photo; else places of other photos in the folder with GPS (closest in time), offered for the user to pick; else the user types it | No AI guessing of places (user's decision). Nothing is filled in without GPS or the user's pick. |
-| Caption | the director's story/direction for the photo, the place, the date (`time_utc`, `trip_timezone`) | Hook in the first 125 characters, plain voice, no invented facts. Max 2200 characters. |
+| Caption | the template (story, place, month) or the AI options (`post_words` job: story / detail / question, from the photo and frame names only) | Hook in the first 125 characters, plain voice, no invented facts; the model never writes the place line. Max 2200 characters. |
 | Hashtags | the place (city, region, landmark) + the subject + the style (photowalk, travel photography) | 3-5, every one true to the post. Instagram now caps posts at 5. No 30-tag blocks, no #follow4follow. |
 | Music | `music/` (licence recorded in `music/README.md`) baked into the video, or Instagram's own library added in the app | Only licensed tracks get baked in; credit CC-BY tracks in the caption. The API cannot add Instagram-library music. |
 
