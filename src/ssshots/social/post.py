@@ -153,7 +153,10 @@ def clean_draft(body: dict, seconds: float) -> dict:
     if place is not None:
         if not isinstance(place, dict) or not isinstance(place.get("label", ""), str) or len(place.get("label", "")) > 200:
             raise ValueError("place: {label, ...}")
-        place = {k: place[k] for k in ("label", "name", "region", "country", "cc", "source", "km") if k in place}
+        place = {k: place[k] for k in ("label", "name", "region", "country", "cc", "source", "km", "lat", "lon", "file", "minutes") if k in place}
+        for k in ("lat", "lon"):
+            if k in place and not (isinstance(place[k], (int, float)) and abs(place[k]) <= (90 if k == "lat" else 180)):
+                raise ValueError(f"place.{k}: a coordinate")
     try:
         cover_t = min(max(float(body.get("cover_t", 0)), 0.0), max(seconds, 0.0))
     except (TypeError, ValueError) as e:
@@ -183,7 +186,7 @@ def kit(ws, export: dict, index, overrides) -> dict[str, Any]:
     """Everything the post page shows for one export (see module doc)."""
     from collections import Counter
 
-    from .places import nearest
+    from .places import nearest, suggestions
 
     plan = read_json(export["plan"]) if export.get("plan") else None
     srcs = list(dict.fromkeys(i["src"] for i in plan["video_track"])) if plan else []
@@ -191,7 +194,7 @@ def kit(ws, export: dict, index, overrides) -> dict[str, Any]:
     assets = [by[s] for s in srcs if s in by]
     tour = export["stream"] == "detail_tour"
     info = probe(export["video"])
-    places = [nearest(a.gps.lat, a.gps.lon) for a in assets if a.gps] if assets else []
+    places = [nearest(a.gps.lat, a.gps.lon) | {"lat": a.gps.lat, "lon": a.gps.lon, "source": "gps"} for a in assets if a.gps]
     place = places[0] if tour and places else (
         max(places, key=lambda p: Counter(q["label"] for q in places)[p["label"]]) if places else None)
     dated = next((a for a in assets if month_of(a)), None)
@@ -208,6 +211,8 @@ def kit(ws, export: dict, index, overrides) -> dict[str, Any]:
         "download": "_".join(["DetailTour" if tour else "Montage", *(names[:1] if tour else []), export["id"]]) + ".mp4",
         "photos": [a.id for a in assets if a.kind == "image"], "info": info, "check": checks(info),
         "place": place, "when": when, "gps": bool(places),
+        # no GPS: the places of the folder's other photos and clips, for the user to pick (never filled in by itself)
+        "nearby": [] if places or not index else suggestions(assets, index.assets),
         "suggested": {"caption": caption(story, place["label"] if place else "", when), "hashtags": tags},
         "limits": {"tags": MAX_TAGS, "caption": MAX_CAPTION, "hook": HOOK_CHARS},
         "draft": load_draft(ws.out_dir, export["stream"], export["id"]),

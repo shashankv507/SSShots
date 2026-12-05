@@ -15,7 +15,7 @@ Read `reference.md` (next to this file) for the exact specs and API facts before
 | Video | an Export final (`out/<slug>/<stream>/history/`), rendered at the post's aspect | Reel = 9:16 1080x1920; feed video = 4:5 1080x1350. Set `aspect` before rendering; never crop a 16:9 export afterwards. |
 | Stills (carousel) | the tour's frames (`overrides.yaml` -> `tour.<id>.frames[].box`) cut from the 6144 px photo master | JPEG, sRGB, 4:5 (1080x1350) for every slide; the first slide sets the crop for all. |
 | Cover | a frame of the video or the best tour frame | Chosen before posting, can't be changed after. Keep the subject centred (grid shows a 3:4 crop). |
-| Place | `assets.json` -> `gps` of the chosen photo; else the user's answer; else an AI guess **marked as a guess** | Never post a guessed place without the user confirming it. |
+| Place | `assets.json` -> `gps` of the chosen photo; else places of other photos in the folder with GPS (closest in time), offered for the user to pick; else the user types it | No AI guessing of places (user's decision). Nothing is filled in without GPS or the user's pick. |
 | Caption | the director's story/direction for the photo, the place, the date (`time_utc`, `trip_timezone`) | Hook in the first 125 characters, plain voice, no invented facts. Max 2200 characters. |
 | Hashtags | the place (city, region, landmark) + the subject + the style (photowalk, travel photography) | 3-5, every one true to the post. Instagram now caps posts at 5. No 30-tag blocks, no #follow4follow. |
 | Music | `music/` (licence recorded in `music/README.md`) baked into the video, or Instagram's own library added in the app | Only licensed tracks get baked in; credit CC-BY tracks in the caption. The API cannot add Instagram-library music. |
@@ -56,7 +56,8 @@ Read `reference.md` (next to this file) for the exact specs and API facts before
 1. Which media: a Reel of a tour/montage, a feed video, or a carousel of tour frames? Which photo/export?
 2. Check the format: right aspect and size, length 3 s-15 min (Reels over 3 min are not recommended to
    non-followers), H.264 + AAC, 30 fps, at most 300 MB for the API. Re-render at the right aspect if needed.
-3. Place: read GPS; offline city/region; online landmark lookup only if allowed; show the source; user confirms.
+3. Place: read GPS; offline city/region; no GPS -> offer places of other photos in the folder; online landmark
+   lookup only when the user presses for it; show the source; the user picks.
 4. Caption: 2-3 options by goal (story, place, tip), hook first, then 3-5 hashtags, then a music credit if any.
 5. Music: suggest a track from `music/` that fits the pace (or "add a calm acoustic track in Instagram"), and
    say which way it goes in.

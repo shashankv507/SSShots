@@ -119,3 +119,77 @@ def test_kit_place_and_month_from_the_photo(export):
     assert k["suggested"]["hashtags"][:3] == ["#Hampi", "#Karnataka", "#India"]
     unsure = hampi.model_copy(update={"time_confidence": 0.1})  # a file date, not the capture time: no month
     assert post.month_of(unsure) == ""
+
+
+def _asset(photo, i, lat=None, minutes=0.0, trusted=True):
+    from datetime import timedelta
+
+    return photo.model_copy(update={"id": f"{i:032x}", "path": f"f{i}.jpg", "gps": GPS(lat=lat, lon=76.46) if lat is not None else None,
+                                    "time_utc": datetime(2026, 5, 3, 10, tzinfo=timezone.utc) + timedelta(minutes=minutes),
+                                    "time_confidence": 1.0 if trusted else 0.1})
+
+
+def test_folder_suggestions_for_a_photo_without_gps(analyzed):
+    from ssshots.social.places import suggestions
+
+    _, _, by = analyzed
+    photo = next(a for a in by.values() if a.kind == "image")
+    target = _asset(photo, 1)
+    others = [_asset(photo, 2, 15.335, minutes=300), _asset(photo, 3, 15.335, minutes=-4),   # Hampi, 4 min apart
+              _asset(photo, 4, 12.97, minutes=90), _asset(photo, 5, 13.5, trusted=False),   # elsewhere; a file date
+              _asset(photo, 6)]                                                               # no GPS: not offered
+    s = suggestions([target], [target, *others])
+    assert s[0]["name"] == "Hampi" and [g["minutes"] for g in s] == [4, 90, None] and s[0]["minutes"] == 4 and s[0]["file"] == "f3.jpg"
+    assert s[0]["files"] == 2 and s[-1]["minutes"] is None and all(g["source"] == "folder" for g in s)
+    assert suggestions([target], [target]) == []
+
+
+def test_exact_place_parsing_and_cache(tmp_path, monkeypatch):
+    from ssshots.social import osm
+
+    photon = {"features": [
+        {"properties": {"name": "Vijaya Vitthala Temple", "osm_key": "amenity", "osm_value": "place_of_worship"}, "geometry": {"coordinates": [76.47547, 15.34229]}},
+        {"properties": {"name": "Stone Chariot", "osm_key": "tourism", "osm_value": "attraction"}, "geometry": {"coordinates": [76.4759, 15.34226]}},
+        {"properties": {"name": "Some Road", "osm_key": "highway", "osm_value": "residential"}, "geometry": {"coordinates": [76.475, 15.342]}},
+        {"properties": {"name": "ATM", "osm_key": "amenity", "osm_value": "atm"}, "geometry": {"coordinates": [76.475, 15.342]}}]}
+    address = {"address": {"village": "Hampi", "state": "Karnataka", "country": "India"}}
+    calls = []
+
+    def fake_get(url, data=None):
+        calls.append(url)
+        return address if "nominatim" in url else photon
+
+    monkeypatch.setattr(osm, "_get", fake_get)
+    r = osm.exact(15.34251, 76.47553, tmp_path)
+    assert r["area"]["label"] == "Hampi, Karnataka, India"
+    assert [p["name"] for p in r["places"]] == ["Vijaya Vitthala Temple", "Stone Chariot"]  # no roads, no ATMs
+    assert r["places"][0]["label"] == "Vijaya Vitthala Temple, Hampi, Karnataka" and r["places"][0]["m"] < 50
+    assert r["places"][0]["kind"] == "place of worship" and r["places"][1]["kind"] == "attraction"
+    assert all("15.3425" in u for u in calls)  # only the rounded position is sent
+    n = len(calls)
+    osm.exact(15.34249, 76.47551, tmp_path)  # same ~10 m: from the cache
+    assert len(calls) == n
+
+
+def test_exact_place_endpoint(export, monkeypatch):
+    from ssshots.social import osm
+
+    ws, _, _ = export
+    c = TestClient(create_app(ws.project_dir, [ws.input_dir]), base_url="http://127.0.0.1:8765", headers={"X-SSShots": "1"})
+    url = f"/api/{ws.out_dir.name}/post/detail_tour/20261205-120000/exact"
+    seen = []
+    monkeypatch.setattr(osm, "exact", lambda lat, lon, d: seen.append((lat, lon)) or {"area": {"label": "X"}, "places": []})
+    assert c.post(url, json={"lat": 15.3, "lon": 76.4}).json()["area"]["label"] == "X" and seen == [(15.3, 76.4)]
+    assert c.post(url, json={"lat": 95, "lon": 0}).status_code == 400 and c.post(url, json={}).status_code == 400
+
+    def down(*a):
+        raise osm.LookupError_("OpenStreetMap didn't answer.")
+
+    monkeypatch.setattr(osm, "exact", down)
+    r = c.post(url, json={"lat": 15.3, "lon": 76.4})
+    assert r.status_code == 502 and "didn't answer" in r.json()["detail"]
+    # the kit itself never goes online: it works with the network lookup broken
+    assert c.get(url.removesuffix("/exact")).status_code == 200
+    d = c.put(url.removesuffix("/exact"), json={"place": {"label": "Hampi", "lat": 15.3, "lon": 76.4, "source": "folder", "file": "a.jpg", "minutes": 4}}).json()
+    assert d["place"]["lat"] == 15.3 and d["place"]["minutes"] == 4
+    assert c.put(url.removesuffix("/exact"), json={"place": {"label": "x", "lat": "north"}}).status_code == 400

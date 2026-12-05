@@ -178,8 +178,14 @@ posting takes a few taps in Instagram.
   the editor in 9:16 so you can reshape the frames before exporting.
 - **Cover**: slide to the moment you want, then **Save cover** (in Instagram: *Edit cover → Add from camera roll*).
 - **Place**: from the photo's GPS, looked up on the laptop (nothing is sent anywhere): the nearest town, region and
-  country ("near ..." when the nearest named place is over 2 km away). Type a better name if you like; in Instagram
-  tap *Add location* and pick it.
+  country ("near ..." when the nearest named place is over 2 km away). No GPS in the photo (a camera without GPS):
+  the places of other photos and clips in the same folder that have GPS are offered, closest in time first (with how
+  far apart they were taken); tap one if it fits, or type the place. Nothing is filled in by guessing.
+  **Find exact place** (once a position is known, from the photo or a place you picked) asks OpenStreetMap for named
+  places within 300 m (temples, sights, viewpoints, parks, beaches...): only the position is sent, never the photo,
+  and only when you press it. Tap one to use it. In Instagram, tap *Add location* and pick the same place.
+  Tip for Sony cameras: turn on *Location Information Link* in Sony's Creators' App, and new photos get the phone's
+  position.
 - **Caption**: starts with the tour's story (if you chose one), the place and the month. The first line is what people
   see before "more" (about 125 characters).
 - **Hashtags**: up to 5 (Instagram's limit): the place first, then #photowalk and #travelphotography. Tap a suggestion

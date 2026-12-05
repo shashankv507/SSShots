@@ -328,3 +328,12 @@
   run (share called with the 91 MB file, caption on the clipboard, draft restored after reload, 9:16 jobs queued).
   A class clash (.sugg = the editor's suggestion boxes, pointer-events none) made hashtag chips untappable: renamed.
   Full suite on the GPU (user's go-ahead): 261 passed.
+
+<!-- 2026-12-05T11:21:13+05:30 [implementation] [working-on] PLAN_004 I3 place: folder suggestions, exact place on request -->
+- The user's chosen photo had no GPS: their Sony A7C II files carry none (no Creators' App location link), nor did
+  the iPhone HEIC they sent. User decision: no AI guessing of places; offer the places of the folder's other photos
+  with GPS (closest in time) to pick, or type it. Built that (places.suggestions, "nearby" in the kit) plus Find exact
+  place (social/osm.py): Nominatim for the area + Photon for named places within 300 m, Overpass as fallback (its main
+  server was at capacity and both mirrors broken today). Only a rounded position is sent, only on the button.
+  Tests: 3 new (network mocked); phone-size run with the lookup intercepted (the samples' GPS is the user's real
+  location, so it wasn't sent anywhere). Full suite on the GPU: 264 passed.

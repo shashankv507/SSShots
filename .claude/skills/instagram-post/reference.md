@@ -52,5 +52,6 @@ Loudness: about -14 LUFS (SSShots `audio.target_lufs` default suits it).
 - Online, only with consent: OpenStreetMap Nominatim reverse geocoding (max 1 request/s, a generic User-Agent
   naming the app, cache results) and Overpass for nearby named places (tourism=attraction|viewpoint|museum,
   historic=*, natural=peak|beach|waterfall) within ~300 m.
-- No GPS: the vision model may suggest a landmark; label it "guess", ask the user to confirm.
+- No GPS: offer the places of other photos in the same folder (closest in time first) or let the user type it.
+  No AI guessing of places (user's decision, 2026-12-05).
 - In the app, the user types the suggested name into Instagram's location search and picks it.

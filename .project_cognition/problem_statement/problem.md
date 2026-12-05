@@ -70,5 +70,6 @@ The pipeline keeps running fully automatically, and a local UI adds:
 - Exceptions to "nothing leaves the laptop", each only when the user asks: a photo's GPS position goes to
   OpenStreetMap to find the exact place (per request, never automatically); a post goes to Instagram when the user
   presses Publish for it. Captions and hashtags are written locally (the AI director); no paid services.
-- Never invent a place or a fact; a guessed place is shown as a guess until the user confirms it.
+- Never invent a place or a fact. No GPS in the photo: the places of other photos in the folder are offered for the
+  user to pick, or the user types it; no AI guessing of places.
 

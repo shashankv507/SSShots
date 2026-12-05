@@ -612,6 +612,23 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None, *, remote_po
         post.save_draft(ws.out_dir, stream, export_id, d)
         return d
 
+    @app.post("/api/{slug}/post/{stream}/{export_id}/exact")
+    async def post_exact(slug: str, stream: str, export_id: str, body: dict = Body(...)) -> dict:
+        """Named places around a position, from OpenStreetMap: only when the user presses Find exact place."""
+        from ..social import osm
+
+        ws, _e = _export(slug, stream, export_id)
+        try:
+            lat, lon = float(body["lat"]), float(body["lon"])
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                raise ValueError
+        except (KeyError, TypeError, ValueError) as err:
+            raise HTTPException(400, "lat, lon: a position") from err
+        try:
+            return await asyncio.to_thread(osm.exact, lat, lon, ws.cache_dir / "places")
+        except osm.LookupError_ as err:
+            raise HTTPException(502, str(err)) from err
+
     @app.get("/api/{slug}/post/{stream}/{export_id}/cover")
     def post_cover(slug: str, stream: str, export_id: str, t: float = 0.0):
         _ws, e = _export(slug, stream, export_id)

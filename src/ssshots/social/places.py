@@ -62,3 +62,25 @@ def nearest(lat: float, lon: float) -> dict:
     label = ", ".join(parts)
     return {"name": name, "region": admin1, "district": admin2, "country": country, "cc": cc, "km": round(km, 1),
             "label": f"near {label}" if NEAR_KM < km <= FAR_KM else label, "source": "offline"}
+
+
+def suggestions(targets: list, assets: list, limit: int = 6) -> list[dict]:
+    """Places of other photos and clips with GPS (e.g. the rest of the folder), for photos without GPS: one entry per
+    place name, the file closest in time first. Each: the place fields + {lat, lon, file, files, minutes}; `minutes`
+    is None when either capture time is unreliable (a file date)."""
+    ids = {a.id for a in targets}
+    times = [a.time_utc for a in targets if a.time_utc and (a.time_confidence or 0) >= 0.5]
+    groups: dict[str, dict] = {}
+    for a in assets:
+        if a.id in ids or not a.gps:
+            continue
+        p = nearest(a.gps.lat, a.gps.lon)
+        trusted = a.time_utc and (a.time_confidence or 0) >= 0.5
+        mins = min((abs((a.time_utc - t).total_seconds()) / 60 for t in times), default=None) if trusted else None
+        g = groups.setdefault(p["label"], {**p, "files": 0, "minutes": None, "lat": a.gps.lat, "lon": a.gps.lon,
+                                            "file": a.path})
+        g["files"] += 1
+        if mins is not None and (g["minutes"] is None or mins < g["minutes"]):
+            g.update(minutes=round(mins), lat=a.gps.lat, lon=a.gps.lon, file=a.path)
+    order = sorted(groups.values(), key=lambda g: (g["minutes"] is None, g["minutes"] or 0, -g["files"]))
+    return [g | {"source": "folder"} for g in order[:limit]]

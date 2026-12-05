@@ -122,3 +122,9 @@ Why CLIP **B-32** rather than B-16: LAION publishes its aesthetic head only for 
   practical there.
 - Rendering uses the CPU encoder until the NVIDIA driver is updated (see above). Measured: a 60 s 1080p montage of
   33 MP photos renders in ~90 s; a 45 s detail tour in ~60 s.
+
+## Online services (only when you ask)
+
+| Service | When | What is sent |
+|---|---|---|
+| OpenStreetMap Nominatim (`nominatim.openstreetmap.org`) and Photon (`photon.komoot.io`); Overpass if Photon fails | **Find exact place** in the Instagram post kit | Only a position rounded to ~10 m. Answers are cached in `.cache/places/`. Map data © OpenStreetMap contributors (ODbL). |

@@ -12,8 +12,8 @@ supersedes: none (runs alongside PLAN_003, whose R5/R6 stay open)
 |---|---|
 | I0 Decisions | **Done** (2026-12-05): Creator account; exact place only on request; music both ways, chosen per post |
 | I1 Post kit | **Built** (2026-12-05): gate K met in tests (6) and a phone-size browser run (open from Videos, place, 5-tag cap, autosaved draft restored after reload, Get video ready then Share with the 91 MB file and the caption on the clipboard, 9:16 version queues plan+render). Waiting for the user's phone: Instagram in Android's share sheet |
+| I3 Place: folder suggestions, exact place on request | **Built** (2026-12-05, moved before I2 at the user's request): gate L met in tests (3 new: suggestions, parsing/cache with the network mocked, endpoint incl. 502) and a phone-size run (folder pick, Find exact place intercepted, pick, reload). Live check on a public landmark: Photon found Vijaya Vitthala Temple at 24 m, Stone Chariot at 51 m |
 | I2 AI caption, hashtags, carousel | Not started |
-| I3 Exact place on request | Not started |
 | I4 Music: trending-ready and vibe match | Not started |
 | I5 Publish from SSShots (Meta API) | Not started |
 
@@ -73,10 +73,13 @@ not started; the share kit needs downloads to the phone, so that part of R5 move
   as in the tour; shared as several files.
 - Gate C: captions never contain places/dates not given; hashtags <= 5; carousel slides are exact crops.
 
-### I3 Exact place on request
+### I3 Place: folder suggestions, exact place on request
+- **No GPS in the photo** (user, 2026-12-05: no AI guessing of places): the kit suggests the places of other photos
+  and clips in the same folder that have GPS (offline names), closest in time first; the user picks one or types
+  the place. Nothing is filled in by itself.
 - **Find exact place** (off until pressed, per photo): Nominatim reverse + Overpass nearby named places (attractions,
-  viewpoints, historic, peaks, beaches) within ~300 m; the user picks one; results cached; generic User-Agent; at
-  most 1 request/s. No GPS: the director suggests a landmark, marked "guess" until confirmed.
+  viewpoints, historic, peaks, beaches) within ~300 m of the photo's or the picked position; the user picks one;
+  results cached; generic User-Agent; at most 1 request/s; only the position is sent, never the photo.
 - Place feeds the caption and hashtags. Gate L: network mocked in tests; nothing sent without the button.
 
 ### I4 Music

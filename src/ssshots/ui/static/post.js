@@ -5,6 +5,7 @@
 import { fetchVideo } from "./phoneplay.js";
 
 const TAG = /^#[\p{L}\p{N}][\p{L}\p{N}_]{0,99}$/u;
+const apart = (m) => (m < 90 ? `${m} min` : m < 2880 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} days`) + " apart";
 
 export function createPost({ api, esc, toast, state, submitJob, waitJob, shared }) {
   let P = null;  // the open kit
@@ -42,8 +43,14 @@ export function createPost({ api, esc, toast, state, submitJob, waitJob, shared 
           </section>
           <section class="post-sec"><h2>Place</h2>
             <input id="pk-place" type="text" maxlength="200" placeholder="Where was it? (e.g. Hampi, Karnataka)" value="${esc(P.place?.label || "")}">
-            <p class="hint">${k.gps ? `From the GPS of ${stream === "detail_tour" ? "the photo" : "the photos"}, found on this laptop (nothing sent anywhere).` : `No GPS in ${stream === "detail_tour" ? "the photo" : "these photos and clips"}: type the place.`}
-              In Instagram, tap <em>Add location</em> and pick it.</p>
+            <p class="hint" id="pk-place-src"></p>
+            ${k.nearby.length ? `<p class="hint">Places of other photos in this folder (pick one if it fits):</p>
+              <div class="chips" id="pk-nearby">${k.nearby.map((n, i) => `<button type="button" class="chip add" data-near="${i}">${esc(n.label)}<span class="muted"> · ${n.minutes != null ? esc(apart(n.minutes)) : `${esc(n.files)} file${n.files === 1 ? "" : "s"}`}</span></button>`).join("")}</div>` : ""}
+            <div class="row"><button type="button" id="pk-exact">Find exact place</button>
+              <span class="hint">Sends only the position (not the photo) to OpenStreetMap.</span></div>
+            <p class="hint" id="pk-exact-note" hidden></p>
+            <div class="chips" id="pk-exact-list"></div>
+            <p class="hint">In Instagram, tap <em>Add location</em> and pick it.</p>
           </section>
           <section class="post-sec"><h2>Caption</h2>
             <textarea id="pk-caption" rows="6" maxlength="${k.limits.caption}" placeholder="What should people know? The first line is what they see before “more”.">${esc(P.caption)}</textarea>
@@ -105,14 +112,48 @@ export function createPost({ api, esc, toast, state, submitJob, waitJob, shared 
     q("#pk-t").addEventListener("input", (e) => { P.cover = +e.target.value; q("#pk-tv").textContent = `${P.cover.toFixed(1)} s`; });
     q("#pk-t").addEventListener("change", () => { showCover(); const v = q(".post-media video"); if (v && v.src && !v.src.startsWith("blob:")) v.currentTime = P.cover; save(); });
     q("#pk-caption").addEventListener("input", (e) => { P.caption = e.target.value; count(); save(); });
-    q("#pk-place").addEventListener("input", (e) => {
-      const label = e.target.value.trim(), old = P.place?.label || "";
-      P.place = label ? (label === k.place?.label ? k.place : { label, source: "typed" }) : null;
-      // keep the caption's place line in step with the field
+    const placeSource = () => {
+      const pl = P.place, what = stream === "detail_tour" ? "the photo" : "these photos and clips";
+      q("#pk-place-src").textContent = !pl ? (k.nearby.length ? `No GPS in ${what}.` : `No GPS in ${what}, nor in the rest of the folder: type the place.`)
+        : pl.source === "gps" ? `From the GPS of ${stream === "detail_tour" ? "the photo" : "the photos"}, found on this laptop (nothing sent anywhere).`
+        : pl.source === "folder" ? `From ${pl.file} in this folder (its GPS)${pl.minutes != null ? `, taken ${apart(pl.minutes)}` : ""}.`
+        : pl.source === "osm" ? "From OpenStreetMap." : "Typed by you.";
+      q("#pk-exact").hidden = !(pl && pl.lat != null);  // needs a position: the photo's, or one picked from the folder
+    };
+    // one way in for every change of place: the field, the caption's 📍 line and the hashtag suggestions follow
+    const setPlace = (pl, fromField = false) => {
+      const old = P.place?.label || "", label = pl?.label || "";
+      P.place = pl;
+      if (!fromField) q("#pk-place").value = label;
       if (old && P.caption.includes(`📍 ${old}`)) P.caption = P.caption.replace(`📍 ${old}`, label ? `📍 ${label}` : "").trim();
-      else if (!old && label && !P.caption.includes("📍")) P.caption = [P.caption.trim(), `📍 ${label}`].filter(Boolean).join("\n\n");
-      q("#pk-caption").value = P.caption; count(); renderTags(); save();
+      else if (label && !P.caption.includes("📍")) {
+        const lines = P.caption.split("\n"), w = k.when && lines.findIndex((l) => l.trim() === k.when);
+        if (k.when && w >= 0) { lines[w] = `📍 ${label} · ${k.when}`; P.caption = lines.join("\n"); }  // the month line becomes the place line
+        else P.caption = [P.caption.trim(), `📍 ${label}`].filter(Boolean).join("\n\n");
+      }
+      q("#pk-caption").value = P.caption; count(); renderTags(); placeSource(); save();
+    };
+    placeSource();
+    q("#pk-place").addEventListener("input", (e) => {
+      const label = e.target.value.trim(), keep = P.place && P.place.lat != null ? { lat: P.place.lat, lon: P.place.lon } : {};
+      setPlace(label ? { label, source: "typed", ...keep } : null, true);  // the position stays, for Find exact place
     });
+    q("#pk-nearby")?.addEventListener("click", (e) => { const b = e.target.closest("[data-near]"); if (b) setPlace({ ...k.nearby[+b.dataset.near] }); });
+    let found = [];
+    q("#pk-exact").addEventListener("click", async (e) => {
+      const btn = e.currentTarget, st = P;
+      btn.disabled = true; btn.textContent = "Asking OpenStreetMap…";
+      try {
+        const r = await api(`/api/${state.slug}/post/${stream}/${id}/exact`, { method: "POST", body: { lat: st.place.lat, lon: st.place.lon } });
+        if (P !== st) return;
+        found = [...r.places, ...(r.area.label ? [{ ...r.area, lat: st.place.lat, lon: st.place.lon, m: null }] : [])];
+        q("#pk-exact-list").innerHTML = found.length ? found.map((f, i) => `<button type="button" class="chip add" data-found="${i}">${esc(f.m == null ? f.label : f.name)}<span class="muted">${f.m == null ? " · the area" : ` · ${esc(f.m)} m${f.kind ? ` · ${esc(f.kind)}` : ""}`}</span></button>`).join("")
+          : `<span class="hint">No named places within 300 m.</span>`;
+        q("#pk-exact-note").hidden = !r.note; q("#pk-exact-note").textContent = r.note || "";
+      } catch (err) { toast(err.message, true); }
+      btn.disabled = false; btn.textContent = "Find exact place";
+    });
+    q("#pk-exact-list").addEventListener("click", (e) => { const b = e.target.closest("[data-found]"); if (b) setPlace({ ...found[+b.dataset.found] }); });
     q("#pk-tags").addEventListener("click", (e) => { const b = e.target.closest("[data-rm]"); if (b) { P.tags.splice(+b.dataset.rm, 1); renderTags(); save(); } });
     q("#pk-sugg").addEventListener("click", (e) => { const b = e.target.closest("[data-add]"); if (b) addTag(b.dataset.add); });
     q("#pk-tag-add").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); addTag(e.target.value); e.target.value = ""; } });

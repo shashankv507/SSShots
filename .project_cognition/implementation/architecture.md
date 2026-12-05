@@ -7,7 +7,7 @@ state: plan-002-built-and-extended
 
 **Status:** PLAN_001 (MVP) and PLAN_002 (UI-1..UI-4) are built, then extended at the user's request: workflow-based UI,
 tour controls, video formats, AI director, directions, frame sizes, whole-photo framing, exports, folder dialog.
-**Now:** PLAN_004, Instagram posts (I1 post kit built). **Also open:** PLAN_003, remote control from a phone, with uploads from the phone (R1 phone sign-in, R2 job queue, R3 phone layout, R4 uploads from the phone built; R5 light media and downloads next). **Open:** gate G1 (the user's labels). Gate G2 was met on real photos. User guide: `docs/USAGE.md`.
+**Now:** PLAN_004, Instagram posts (I1 post kit, I3 place built). **Also open:** PLAN_003, remote control from a phone, with uploads from the phone (R1 phone sign-in, R2 job queue, R3 phone layout, R4 uploads from the phone built; R5 light media and downloads next). **Open:** gate G1 (the user's labels). Gate G2 was met on real photos. User guide: `docs/USAGE.md`.
 
 ## Key design points (AI director, directions, frame sizes)
 - **One approach, many directions.** A direction is a text file of parts; `parse_brief` gives each step only its own parts.
@@ -72,6 +72,16 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
   the share sheet needs a fresh tap); the caption goes to the clipboard first (Instagram ignores shared text).
 - 9:16 version: the page queues plan (`photos`, `set.aspect=9:16`; montage: its last plan settings) + render, then opens
   the new export's kit. "Fit frames for 9:16 first" sets the editor's format and tour set.
+
+## Key design points (place, PLAN_004 I3)
+- No GPS in the export's photos: `places.suggestions()` groups the folder's other assets with GPS by offline place name,
+  closest capture time first (only trusted times count), returned as `nearby`; the page offers them, never auto-fills
+  (user, 2026-12-05: no AI place guesses).
+- `social/osm.py` (`POST /api/{slug}/post/{stream}/{id}/exact`, only on the button): Nominatim reverse (zoom 16, the
+  area) + Photon reverse (limit 15, radius 0.3 km, named places; roads, shops, most amenities dropped); Overpass (two
+  servers) only if Photon fails; position rounded to 4 decimals; one request per second; generic User-Agent; cached
+  in `.cache/places/`. Overpass's main server was at capacity and its mirrors broken on 2026-12-05, hence Photon first.
+- Drafts keep the place's lat/lon/file/minutes so Find exact place still works after a reload.
 
 ## Key design points (uploads from the phone, PLAN_003 R4)
 - `ui/uploads.py` + `static/upload.js`. Protocol: `POST /api/{slug}/uploads` {name, size, modified} gives an id derived
@@ -174,7 +184,7 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
 | `core/cancel.py` | Cancelling a running job: thread-local token, `Cancelled` (BaseException), `check()` |
 | `ui/uistate.py` | Editor state kept on the laptop for every device (tray, versions, tour photos, direction) |
 | `ui/uploads.py` | Photos and videos sent from the phone: resumable pieces, checks, no overwrites, duplicates skipped, capture-date report |
-| `social/post.py`, `social/places.py` | Instagram post kit: format checks, offline place from GPS, caption/hashtag suggestions, drafts, cover frame |
+| `social/post.py`, `social/places.py`, `social/osm.py` | Instagram post kit: format checks, offline place from GPS, folder place suggestions, OpenStreetMap exact place (on request), caption/hashtag suggestions, drafts, cover frame |
 | `ui/remote.py` | Phone access (PLAN_003 R1): `RemoteStore` (pairing token and sessions as SHA-256 hashes in `%LOCALAPPDATA%\SSShots\remote.json`, 30-day sliding sessions, 5 wrong codes per 15 min), device names, `tailscale_name()`, pairing QR (segno) |
 | `ui/folders.py` | Add folder: places, listing with time-limited recursive photo/clip counts, Windows' folder window (Tk in its own process) |
 | `ui/jobs.py` | Single-worker job queue (keeps one GPU model at a time) over `ops`, live logs incl. pipeline warnings |
