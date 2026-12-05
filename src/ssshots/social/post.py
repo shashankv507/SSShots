@@ -170,7 +170,10 @@ def clean_draft(body: dict, seconds: float) -> dict:
         cover_t = min(max(float(body.get("cover_t", 0)), 0.0), max(seconds, 0.0))
     except (TypeError, ValueError) as e:
         raise ValueError("cover_t: seconds") from e
-    return {"caption": text, "hashtags": tags, "place": place, "cover_t": round(cover_t, 2),
+    video = str(body.get("video") or "")
+    if video and not re.fullmatch(r"instagram/music/[\w.-]+\.mp4", video):
+        raise ValueError("video: one of this post's music versions")
+    return {"caption": text, "hashtags": tags, "place": place, "cover_t": round(cover_t, 2), "video": video,
             "saved": datetime.now().isoformat(timespec="seconds")}
 
 
@@ -227,6 +230,7 @@ def kit(ws, export: dict, index, overrides) -> dict[str, Any]:
         "draft": load_draft(ws.out_dir, export["stream"], export["id"]),
         "ai": _read(ai_path(ws.out_dir, export["stream"], export["id"])),
         "carousel": _read(carousel_dir(ws.out_dir, export["stream"], export["id"]) / "slides.json"),
+        "versions": _read(ws.out_dir / "instagram" / "music" / f"{export['stream']}_{export['id']}.json") or [],
     }
 
 

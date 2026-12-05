@@ -1,6 +1,7 @@
 # music/
 
-Background music for montages. Audio files here are git-ignored; this README records their licences.
+Background music for montages and Instagram posts. Audio files here are git-ignored; this README records their
+licences. The Instagram post kit only uses tracks listed below, and copies the required credit into the caption.
 Pass a track with `--set music=music/<file>` when planning a montage.
 
 | File | Title / artist | Source | Licence | Required credit |

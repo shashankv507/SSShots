@@ -649,6 +649,65 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None, *, remote_po
         write_json(d / "slides.json", out)
         return out
 
+    def _music_meta(ws, stream: str, export_id: str) -> Path:
+        return ws.out_dir / "instagram" / "music" / f"{stream}_{export_id}.json"
+
+    @app.get("/api/{slug}/post/{stream}/{export_id}/music")
+    async def post_music(slug: str, stream: str, export_id: str) -> dict:
+        """The video's pace and the music shelf (best fits first), plus the music versions made so far."""
+        from ..social import music
+
+        ws, e = _export(slug, stream, export_id)
+        info = await asyncio.to_thread(post.probe, e["video"])
+        pace, per_min = music.pace_of_video(read_json(e["plan"]), info["seconds"]) if e["plan"] else ("steady", None)
+        tracks = await asyncio.to_thread(music.shelf, reg.project_dir / "music", ws.cache(), pace, info["seconds"])
+        meta = _music_meta(ws, stream, export_id)
+        return {"pace": pace, "per_min": per_min, "seconds": info["seconds"], "tracks": tracks,
+                "versions": read_json(meta) if meta.exists() else []}
+
+    @app.post("/api/{slug}/post/{stream}/{export_id}/music")
+    async def post_music_make(slug: str, stream: str, export_id: str, body: dict = Body(...)) -> dict:
+        """Make a version of the video: {"silent": true} (for a track added in Instagram) or {"track": "<file in music/>"}."""
+        from datetime import datetime as _dt
+
+        from ..core.io import write_json
+        from ..social import music
+
+        ws, e = _export(slug, stream, export_id)
+        info = await asyncio.to_thread(post.probe, e["video"])
+        out_dir = ws.out_dir / "instagram" / "music"
+        if body.get("silent"):
+            out = music.version_path(out_dir, stream, export_id, "silent")
+            await asyncio.to_thread(music.silent, e["video"], out)
+            v = {"kind": "silent", "track": None, "credit": ""}
+        else:
+            name = str(body.get("track") or "")
+            track = reg.project_dir / "music" / name
+            if not name or Path(name).name != name or not track.is_file() or track.suffix.lower() not in music.AUDIO_EXTS:
+                raise HTTPException(400, "track: a file in the music folder")
+            lic = music.licences(reg.project_dir / "music" / "README.md").get(name)
+            if not lic:
+                raise HTTPException(409, f"{name} has no licence row in music/README.md: add one before using it in a post")
+            f = await asyncio.to_thread(music.feel, track, ws.cache())
+            out = music.version_path(out_dir, stream, export_id, name)
+            await asyncio.to_thread(music.with_music, e["video"], track, out, info["seconds"], f["start_s"], bool(info["acodec"]))
+            v = {"kind": "music", "track": name, "title": lic["title"], "credit": lic["credit"] if music.needs_credit(lic) else ""}
+        v |= {"file": str(out.relative_to(ws.out_dir)).replace("\\", "/"), "made": _dt.now().isoformat(timespec="seconds")}
+        meta = _music_meta(ws, stream, export_id)
+        versions = [x for x in (read_json(meta) if meta.exists() else []) if x["file"] != v["file"]] + [v]
+        write_json(meta, versions)
+        return v
+
+    @app.get("/api/music/file")
+    def music_file(name: str):
+        """A track from music/, to listen to before choosing it."""
+        from ..social import music
+
+        p = reg.project_dir / "music" / name
+        if Path(name).name != name or not p.is_file() or p.suffix.lower() not in music.AUDIO_EXTS:
+            raise HTTPException(404, "No such track")
+        return FileResponse(p, media_type=mimetypes.guess_type(p.name)[0] or "audio/mpeg")
+
     @app.get("/api/{slug}/post/{stream}/{export_id}/cover")
     def post_cover(slug: str, stream: str, export_id: str, t: float = 0.0):
         _ws, e = _export(slug, stream, export_id)

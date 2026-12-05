@@ -7,7 +7,7 @@ state: plan-002-built-and-extended
 
 **Status:** PLAN_001 (MVP) and PLAN_002 (UI-1..UI-4) are built, then extended at the user's request: workflow-based UI,
 tour controls, video formats, AI director, directions, frame sizes, whole-photo framing, exports, folder dialog.
-**Now:** PLAN_004, Instagram posts (I1 post kit, I3 place, I2 AI captions and carousel built; next I4 music). **Also open:** PLAN_003, remote control from a phone, with uploads from the phone (R1 phone sign-in, R2 job queue, R3 phone layout, R4 uploads from the phone built; R5 light media and downloads next). **Open:** gate G1 (the user's labels). Gate G2 was met on real photos. User guide: `docs/USAGE.md`.
+**Now:** PLAN_004, Instagram posts (I1 post kit, I3 place, I2 AI captions and carousel, I4 music built; next I5 publishing). **Also open:** PLAN_003, remote control from a phone, with uploads from the phone (R1 phone sign-in, R2 job queue, R3 phone layout, R4 uploads from the phone built; R5 light media and downloads next). **Open:** gate G1 (the user's labels). Gate G2 was met on real photos. User guide: `docs/USAGE.md`.
 
 ## Key design points (AI director, directions, frame sizes)
 - **One approach, many directions.** A direction is a text file of parts; `parse_brief` gives each step only its own parts.
@@ -72,6 +72,20 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
   the share sheet needs a fresh tap); the caption goes to the clipboard first (Instagram ignores shared text).
 - 9:16 version: the page queues plan (`photos`, `set.aspect=9:16`; montage: its last plan settings) + render, then opens
   the new export's kit. "Fit frames for 9:16 first" sets the editor's format and tour set.
+
+## Key design points (music, PLAN_004 I4)
+- `social/music.py`; `GET/POST /api/{slug}/post/{stream}/{id}/music`, `GET /api/music/file` (listen). Licences from
+  `music/README.md`'s table (file in backticks; CC BY or a credit cell = credit needed); tracks without a row are
+  listed but refused (409).
+- Feel per track (cached `music_feel`): tempo and first downbeat from `analyzers/music.py`, busyness = librosa onsets
+  per second over 120 s; pace calm (<90 BPM and <2.5 onsets/s), lively (>=118 BPM, or >6 onsets/s at >=100 BPM),
+  else steady. Video pace = tour stops or montage shots per minute (<10 calm, >24 lively). Score = tempo gap to the
+  pace's typical tempo (half/double time allowed) + pace mismatch + shorter-than-video.
+- Versions: silent = `-c:v copy -an`; with music = video copied, track from its first downbeat (<15 s), afade in
+  0.4 s / out 2 s, loudnorm -14 LUFS TP -1.5, the video's own sound at 0.35 under it (amix). Measured 0.9 s for a
+  16.5 s tour, -14.1 LUFS. Listed in `instagram/music/<stream>_<id>.json`; the draft keeps the chosen `video`.
+- The chosen version drives the page's player, Download and Share; its credit goes into the copied caption (not the
+  carousel's).
 
 ## Key design points (AI captions and carousel, PLAN_004 I2)
 - `social/words.py` + job kind `post_words` (`ops.post_words`): facts = frame names parsed from the export plan's
@@ -198,7 +212,7 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
 | `core/cancel.py` | Cancelling a running job: thread-local token, `Cancelled` (BaseException), `check()` |
 | `ui/uistate.py` | Editor state kept on the laptop for every device (tray, versions, tour photos, direction) |
 | `ui/uploads.py` | Photos and videos sent from the phone: resumable pieces, checks, no overwrites, duplicates skipped, capture-date report |
-| `social/post.py`, `social/places.py`, `social/osm.py`, `social/words.py`, `social/carousel.py` | Instagram post kit: format checks, offline place from GPS, folder place suggestions, OpenStreetMap exact place (on request), caption/hashtag suggestions, AI caption options, carousel photos, drafts, cover frame |
+| `social/post.py`, `social/places.py`, `social/osm.py`, `social/words.py`, `social/carousel.py`, `social/music.py` | Instagram post kit: format checks, offline place from GPS, folder place suggestions, OpenStreetMap exact place (on request), caption/hashtag suggestions, AI caption options, carousel photos, music versions, drafts, cover frame |
 | `ui/remote.py` | Phone access (PLAN_003 R1): `RemoteStore` (pairing token and sessions as SHA-256 hashes in `%LOCALAPPDATA%\SSShots\remote.json`, 30-day sliding sessions, 5 wrong codes per 15 min), device names, `tailscale_name()`, pairing QR (segno) |
 | `ui/folders.py` | Add folder: places, listing with time-limited recursive photo/clip counts, Windows' folder window (Tk in its own process) |
 | `ui/jobs.py` | Single-worker job queue (keeps one GPU model at a time) over `ops`, live logs incl. pipeline warnings |

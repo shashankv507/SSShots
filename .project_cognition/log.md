@@ -351,3 +351,13 @@
   them. The bar is now a normal "Post it" section at the end. Also the end of every long page sat under the bottom
   tab bar on phones (body padding ignored when main overflows, as in the editors before): main now has the room.
   Checked at 412 px: caption tools, carousel, music and Post it uncovered; post, Videos and Library end above the bar.
+
+<!-- 2026-12-05T12:10:57+05:30 [implementation] [working-on] PLAN_004 I4 music -->
+- I4 built: the post kit's Music section. Trending: a silent copy (video copied, no sound) to add a track in
+  Instagram. Vibe match: tracks in music/ rated against the video's pace (stops/shots per minute vs tempo and onset
+  busyness), listen, bake in (video copied, track from its first downbeat, fades, -14 LUFS, own sound under it; 0.9 s,
+  -14.1 LUFS measured). Only tracks with a music/README.md row; CC BY credit goes into the copied caption. The chosen
+  version drives the player, Download and Share and is kept in the draft. Tests: 2 new (16 in test_post pass);
+  phone-size run. The user's own Suggest captions job worked (3 options, none dropped).
+- Full suite not completed this round: GPU busy with the user's warm director, and the CPU run was stopped by
+  Claude Code for low memory (3.7 of 15.7 GB free) at ~60% of group 1, no failures up to there.

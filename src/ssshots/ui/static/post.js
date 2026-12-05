@@ -14,7 +14,11 @@ export function createPost({ api, esc, toast, state, submitJob, waitJob, shared 
     const words = String(text).match(/[\p{L}\p{N}]+/gu) || [];
     return words.length ? "#" + words.map((w) => (w === w.toLowerCase() ? w[0].toUpperCase() + w.slice(1) : w)).join("") : "";
   };
-  const postText = () => [P.caption.trim(), P.tags.join(" ")].filter(Boolean).join("\n\n");
+  const version = () => P.versions.find((v) => v.file === P.video) || null;  // the chosen music version, if any
+  const credit = () => version()?.credit || "";
+  const postText = () => [P.caption.trim(), credit() ? `🎵 ${credit()}` : "", P.tags.join(" ")].filter(Boolean).join("\n\n");
+  const videoFile = () => version()?.file || P.k.file;
+  const videoName = () => P.k.download.replace(/\.mp4$/, version() ? `_${version().kind === "silent" ? "silent" : "music"}.mp4` : ".mp4");
   const file = (p) => `/api/${state.slug}/file?path=${encodeURIComponent(p)}`;
 
   async function view(main, stream, id) {
@@ -22,7 +26,8 @@ export function createPost({ api, esc, toast, state, submitJob, waitJob, shared 
     const d = k.draft || {};
     P = { k, stream, id, caption: d.caption ?? k.suggested.caption, tags: d.hashtags ?? k.suggested.hashtags,
           place: d.place ?? k.place, cover: d.cover_t ?? Math.min(1, k.info.seconds / 2), blob: null, timer: 0,
-          ai: k.ai, slides: k.carousel?.slides || [], picked: null, files: null };
+          ai: k.ai, slides: k.carousel?.slides || [], picked: null, files: null,
+          versions: k.versions || [], video: d.video || "", shelf: null };
     const sec = k.info.seconds, mark = { ok: "✓", warn: "!", bad: "✗" };
     const canShare = !!(navigator.canShare && navigator.canShare({ files: [new File([""], "v.mp4", { type: "video/mp4" })] }));
     main.innerHTML = `<a class="crumb" href="#/videos">‹ Videos</a>
@@ -66,8 +71,21 @@ export function createPost({ api, esc, toast, state, submitJob, waitJob, shared 
             <div class="chips tag-sugg" id="pk-sugg"></div>
             <p class="hint">Instagram allows ${k.limits.tags}. Pick ones that describe this post: the place first.</p>
           </section>
-          ${k.info.acodec ? "" : `<section class="post-sec"><h2>Music</h2><p class="hint">The video has no sound. In Instagram, tap the music note:
-            a trending track (marked ↗) helps views; or pick one that fits the mood.</p></section>`}
+          <section class="post-sec"><h2>Music</h2>
+            <label class="hint">Video to post <select id="pk-ver"></select></label>
+            <p class="hint" id="pk-ver-note"></p>
+            <div class="music-ways">
+              <div><b>A trending track, in Instagram</b>
+                <p class="hint">Best for views. Post a silent copy, then tap the music note in Instagram and pick a track marked ↗.
+                  ${k.info.acodec ? "(Instagram can also just turn this video's own sound down.)" : ""}</p>
+                <button type="button" id="pk-silent">${k.info.acodec ? "Make a silent copy" : "Use the video as it is (no sound)"}</button></div>
+              <div><b>A track that fits, from your music</b>
+                <p class="hint">Matched to the video's pace; baked in at Instagram's loudness. Only tracks with a licence in
+                  <code>music/README.md</code>; a credit the licence asks for goes into the caption.</p>
+                <button type="button" id="pk-shelf">Suggest tracks</button>
+                <div id="pk-tracks"></div></div>
+            </div>
+          </section>
           ${stream === "detail_tour" ? `<section class="post-sec"><h2>Carousel <span class="muted">photos instead of the video</span></h2>
             <p class="hint">Each stop of the tour as a 4:5 photo, then the whole photo, in the video's order (up to 20).</p>
             <div class="row"><button type="button" id="pk-car">Make carousel photos</button></div>
@@ -80,7 +98,7 @@ export function createPost({ api, esc, toast, state, submitJob, waitJob, shared 
             <div class="post-actions">
               <button id="pk-copy">Copy caption</button>
               ${canShare ? `<button class="primary" id="pk-share">Get video ready (${esc(k.info.mb)} MB)</button>` : ""}
-              <a class="button ${canShare ? "" : "primary"}" href="${file(k.file)}" download="${esc(k.download)}">Download video</a>
+              <a class="button ${canShare ? "" : "primary"}" id="pk-dl" href="${file(k.file)}" download="${esc(k.download)}">Download video</a>
             </div>
             <p class="hint">${canShare ? "Share to Instagram copies the caption first: paste it there." : "Copy the caption, download the video, then post it from the Instagram app."}</p>
             <p class="hint" id="pk-saved"></p>
@@ -108,7 +126,7 @@ export function createPost({ api, esc, toast, state, submitJob, waitJob, shared 
       const st = P;
       P.timer = setTimeout(async () => {
         try {
-          await api(`/api/${state.slug}/post/${stream}/${id}`, { method: "PUT", body: { caption: st.caption, hashtags: st.tags, place: st.place, cover_t: st.cover } });
+          await api(`/api/${state.slug}/post/${stream}/${id}`, { method: "PUT", body: { caption: st.caption, hashtags: st.tags, place: st.place, cover_t: st.cover, video: st.video } });
           if (P === st) q("#pk-saved").textContent = "Draft saved on the laptop";
         } catch (e) { toast(e.message, true); }
       }, 600);
@@ -169,6 +187,8 @@ export function createPost({ api, esc, toast, state, submitJob, waitJob, shared 
       btn.disabled = false; btn.textContent = "Find exact place";
     });
     q("#pk-exact-list").addEventListener("click", (e) => { const b = e.target.closest("[data-found]"); if (b) setPlace({ ...found[+b.dataset.found] }); });
+
+    bindMusic(main, save);
 
     // ---- AI caption options (suggestions: "Use this" puts one in the caption, keeping the 📍 line) ----
     const GOAL = { story: "Story", detail: "A detail to look for", question: "A question" };
@@ -246,7 +266,8 @@ export function createPost({ api, esc, toast, state, submitJob, waitJob, shared 
         return;
       }
       try {
-        await navigator.clipboard.writeText(postText()).catch(() => {});
+        const photosText = [P.caption.trim(), P.tags.join(" ")].filter(Boolean).join("\n\n");  // (no video track credit)
+        await navigator.clipboard.writeText(photosText).catch(() => {});
         toast("Caption copied: paste it in Instagram");
         await navigator.share({ files: P.files });
       } catch (err) { if (err.name !== "AbortError") toast(`Couldn't share: ${err.message}. Save the photos instead (⬇).`, true); }
@@ -272,13 +293,74 @@ export function createPost({ api, esc, toast, state, submitJob, waitJob, shared 
     toast("Caption and hashtags copied: paste them in Instagram");
   }
 
+  // ---- music: pick the version to post; make a silent copy or bake in a track ----
+  function bindMusic(main, save) {
+    const q = (s) => main.querySelector(s), { k, stream, id } = P;
+    const label = (v) => v.kind === "silent" ? "Silent copy (add a track in Instagram)" : `With ${v.title || v.track}`;
+    const showVersions = () => {
+      q("#pk-ver").innerHTML = `<option value="">The export as it is${k.info.acodec ? " (its own sound)" : " (no sound)"}</option>`
+        + P.versions.map((v) => `<option value="${esc(v.file)}" ${v.file === P.video ? "selected" : ""}>${esc(label(v))}</option>`).join("");
+      const v = version();
+      q("#pk-ver-note").textContent = !v ? (k.info.acodec ? "" : "No sound: add a track in Instagram (tap the music note).")
+        : v.kind === "silent" ? "In Instagram, tap the music note and pick a track (trending ones are marked ↗)."
+        : v.credit ? "The track's credit is added to the copied caption (its licence asks for it)." : "";
+      const dl = q("#pk-dl"); if (dl) { dl.href = file(videoFile()); dl.download = videoName(); }
+      const v2 = main.querySelector(".post-media video");
+      if (v2 && !v2.src.startsWith("blob:")) v2.src = `${file(videoFile())}#t=${P.cover}`;
+    };
+    const choose = (f) => {
+      P.video = f; P.blob = null;
+      const sb = q("#pk-share"); if (sb) sb.textContent = `Get video ready`;
+      showVersions(); save();
+    };
+    showVersions();
+    q("#pk-ver").addEventListener("change", (e) => choose(e.target.value));
+    const make = async (btn, body, busyText) => {
+      const st = P, old = btn.textContent;
+      btn.disabled = true; btn.textContent = busyText;
+      try {
+        const v = await api(`/api/${state.slug}/post/${stream}/${id}/music`, { method: "POST", body });
+        if (P !== st) return;
+        P.versions = [...P.versions.filter((x) => x.file !== v.file), v]; choose(v.file);
+        toast(v.kind === "silent" ? "Silent copy ready: it's the video to post now" : `“${v.title || v.track}” is in the video now`);
+      } catch (err) { toast(err.message, true); }
+      btn.disabled = false; btn.textContent = old;
+    };
+    q("#pk-silent").addEventListener("click", (e) => {
+      if (!k.info.acodec) { choose(""); toast("The video has no sound: add a track in Instagram"); return; }
+      make(e.currentTarget, { silent: true }, "Making it…");
+    });
+    q("#pk-shelf").addEventListener("click", async (e) => {
+      const btn = e.currentTarget, st = P;
+      btn.disabled = true; btn.textContent = "Listening to your tracks…";
+      try {
+        const r = await api(`/api/${state.slug}/post/${stream}/${id}/music`);
+        if (P !== st) return;
+        P.shelf = r;
+        const usable = r.tracks.filter((x) => x.licence && !x.error);
+        q("#pk-tracks").innerHTML = `<p class="hint">This video feels <b>${esc(r.pace)}</b>${r.per_min ? ` (${esc(r.per_min)} views a minute)` : ""}; best fits first.</p>`
+          + (r.tracks.length ? r.tracks.map((x, i) => `<div class="track${x.licence && !x.error ? "" : " off"}">
+              <div><b>${esc(x.licence?.title || x.name)}</b><span class="muted"> · ${esc(x.error || (x.why || []).join(" · "))}</span>
+                ${x.licence ? `<span class="muted"> · ${esc(x.licence.licence)}</span>` : `<span class="warn-text"> · no licence in music/README.md: add one to use it</span>`}</div>
+              <audio controls preload="none" src="/api/music/file?name=${encodeURIComponent(x.name)}"></audio>
+              ${x.licence && !x.error ? `<button type="button" data-track="${i}">${i === r.tracks.indexOf(usable[0]) ? "Use the best fit" : "Use this"}</button>` : ""}</div>`).join("")
+            : `<p class="hint">No tracks yet. Put royalty-free tracks in the <code>music</code> folder and add each one's licence to <code>music/README.md</code>.</p>`);
+      } catch (err) { toast(err.message, true); }
+      btn.disabled = false; btn.textContent = "Suggest tracks again";
+    });
+    q("#pk-tracks").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-track]"); if (!b) return;
+      make(b, { track: P.shelf.tracks[+b.dataset.track].name }, "Adding it… (a few seconds)");
+    });
+  }
+
   // Two taps: the download can take a while, and the browser only lets a tap open the share sheet straight away.
   async function share(btn) {
     const st = P;
     if (!st.blob) {
       btn.disabled = true;
       try {
-        st.blob = await fetchVideo(file(st.k.file), (got, total) => {
+        st.blob = await fetchVideo(file(videoFile()), (got, total) => {
           btn.textContent = total ? `Getting video ${Math.floor((got / total) * 100)}%…` : `Getting video ${(got / 1e6).toFixed(1)} MB…`;
         });
         btn.textContent = "Share to Instagram";
@@ -286,7 +368,7 @@ export function createPost({ api, esc, toast, state, submitJob, waitJob, shared 
       btn.disabled = false;
       return;
     }
-    const f = new File([st.blob], st.k.download, { type: "video/mp4" });
+    const f = new File([st.blob], videoName(), { type: "video/mp4" });
     try {
       await navigator.clipboard.writeText(postText()).catch(() => {});
       toast("Caption copied: paste it in Instagram");

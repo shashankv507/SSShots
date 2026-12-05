@@ -201,7 +201,17 @@ posting takes a few taps in Instagram.
   (1080×1350, from the full-resolution photo), then the whole photo on a blurred background, up to 20. "! soft" marks
   a slide that had to be enlarged. Untick the ones you don't want; on the phone **Get photos ready** then **Share
   photos to Instagram** shares them together (the caption is copied first); ⬇ saves one photo.
-- Music: a tour has no sound; add a track in Instagram (trending tracks are marked ↗).
+- **Music**, chosen per post (**Video to post** picks which version Post it shares and downloads):
+  - *A trending track, in Instagram* (best for views): **Make a silent copy** (a video with its own sound; a tour has
+    none), then in Instagram tap the music note and pick a track marked ↗. Instagram can also turn a video's own
+    sound down. No program can see Instagram's trending list, so the pick is yours.
+  - *A track that fits, from your music*: **Suggest tracks** rates the tracks in `music/` against the video's pace
+    (how often it changes view against each track's tempo and busyness); listen with ▶, then **Use this** bakes it in
+    (seconds: the video isn't re-encoded; the track starts on its first downbeat, fades, at -14 LUFS like Instagram).
+    A video's own sound stays under the music. Only tracks with a row in `music/README.md` can be used, and when the
+    licence asks for a credit (CC BY), it's added to the copied caption.
+  - Add tracks: royalty-free sources such as Pixabay Music, the Free Music Archive (CC BY / CC0) or incompetech; put
+    the file in `music/` and add its row (file, title, source, licence, required credit) to `music/README.md`.
 
 The draft (caption, hashtags, place, cover moment) is saved on the laptop in `out/<folder>-<hash>/instagram/`, so the
 phone and the laptop see the same one. Your edits (`overrides.yaml`) and exports are never changed by it.
@@ -374,7 +384,7 @@ The panel on the right has three tabs:
 │   └── assets/<id[:2]>/<id>/       per file: metadata, measurements, embeddings, preview copies, 6144 px photo master
 ├── out/<folder>-<hash>/ui_state/   the editors' suggestions, versions, tour photos, direction (shared by every device)
 ├── out/<folder>-<hash>/instagram/  Instagram post drafts per export (caption, hashtags, place, cover moment), the AI's
-│                                   caption options (*.ai.json) and carousel photos (carousel/)
+│                                   caption options (*.ai.json), carousel photos (carousel/) and music versions (music/)
 ├── Pictures/SSShots from phone/    projects made from photos and videos sent from the phone (one folder each)
 ├── out/_jobs/                      the UI's job queue: one record per job (the last 200 finished are kept)
 └── out/<folder>-<hash>/            one per input folder

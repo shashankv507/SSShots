@@ -300,3 +300,65 @@ def test_post_words_reads_clips_of_a_montage(analyzed, monkeypatch):
             f.unlink()
         for f in (ws.out_dir / "instagram").glob("smart_montage_20261205-130000*"):
             f.unlink()
+
+
+# --- I4: music -------------------------------------------------------------------------------------------------
+def test_music_licences_and_pace(tmp_path):
+    from ssshots.social import music
+
+    readme = tmp_path / "README.md"
+    readme.write_text("| File | Title | Source | Licence | Required credit |\n|---|---|---|---|---|\n"
+                      "| `a.mp3` | \"A\" by X | https://x | CC BY 4.0 | \"A\" X, CC BY 4.0 |\n"
+                      "| `b.mp3` | \"B\" by Y | https://y | Pixabay Content License | — |\n", encoding="utf-8")
+    lic = music.licences(readme)
+    assert set(lic) == {"a.mp3", "b.mp3"} and music.needs_credit(lic["a.mp3"]) and not music.needs_credit(lic["b.mp3"])
+    assert lic["b.mp3"]["credit"] == "" and music.licences(tmp_path / "none.md") == {}
+    assert music.pace_of_track(80, 1.5) == "calm" and music.pace_of_track(125, 3) == "lively" and music.pace_of_track(96, 5.2) == "steady"
+    slow = {"bpm": 160.0, "pace": "calm", "duration_s": 200.0, "start_s": 1.0}   # double time of 80 feels like 80
+    assert music.score(slow, "calm", 30)[0] < music.score(slow | {"bpm": 120.0}, "calm", 30)[0]
+    s, why = music.score(slow | {"duration_s": 20.0}, "calm", 30)
+    assert "shorter than the video" in why[-1]
+    plan = {"meta": {"width": 1920, "height": 1080}, "video_track": [{"kind": "clip"}] * 12}
+    assert music.pace_of_video(plan, 30) == ("steady", 24.0) and music.pace_of_video(plan, 20)[0] == "lively"
+    assert music.pace_of_video(plan, 120)[0] == "calm"
+
+
+def test_music_versions_endpoint(export):
+    from ssshots.social import music
+
+    ws, _, video = export
+    mdir = ws.project_dir / "music"
+    mdir.mkdir(exist_ok=True)
+    ffmpeg(["-f", "lavfi", "-i", "sine=frequency=440:duration=30", "-f", "lavfi", "-i", "anoisesrc=d=30:a=0.05",
+            "-filter_complex", "amix=inputs=2", "-c:a", "libmp3lame", mdir / "tone.mp3"])
+    ffmpeg(["-f", "lavfi", "-i", "sine=frequency=220:duration=30", "-c:a", "libmp3lame", mdir / "unlicensed.mp3"])
+    (mdir / "README.md").write_text("| File | Title | Source | Licence | Required credit |\n|---|---|---|---|---|\n"
+                                    "| `tone.mp3` | \"Tone\" by Test | local | CC BY 4.0 | \"Tone\" Test, CC BY 4.0 |\n", encoding="utf-8")
+    c = TestClient(create_app(ws.project_dir, [ws.input_dir]), base_url="http://127.0.0.1:8765", headers={"X-SSShots": "1"})
+    base = f"/api/{ws.out_dir.name}/post/detail_tour/20261205-120000"
+    try:
+        shelf = c.get(base + "/music").json()
+        assert [t["name"] for t in shelf["tracks"]] == ["tone.mp3", "unlicensed.mp3"]   # unlicensed last
+        assert shelf["tracks"][0]["credit"] and shelf["tracks"][1]["licence"] is None and shelf["pace"] in music.PACES
+        assert c.post(base + "/music", json={"track": "unlicensed.mp3"}).status_code == 409
+        assert c.post(base + "/music", json={"track": "../README.md"}).status_code == 400
+        v = c.post(base + "/music", json={"track": "tone.mp3"}).json()
+        assert v["kind"] == "music" and v["credit"] and v["file"].startswith("instagram/music/")
+        made = ws.out_dir / v["file"]
+        info = post.probe(made)
+        assert info["acodec"] == "aac" and info["seconds"] == pytest.approx(4, abs=0.15) and info["vcodec"] == "h264"
+        assert abs(music.loudness(made) - music.TARGET_LUFS) < 1.5
+        s = c.post(base + "/music", json={"silent": True}).json()
+        assert s["kind"] == "silent" and post.probe(ws.out_dir / s["file"])["acodec"] == ""
+        k = c.get(base).json()
+        assert [x["kind"] for x in k["versions"]] == ["music", "silent"]
+        assert c.put(base, json={"video": v["file"]}).json()["video"] == v["file"]
+        assert c.put(base, json={"video": "../../final.mp4"}).status_code == 400
+        assert c.get("/api/music/file", params={"name": "tone.mp3"}).status_code == 200
+        assert c.get("/api/music/file", params={"name": "../README.md"}).status_code == 404
+        assert video.exists()  # the export itself is untouched
+    finally:
+        import shutil
+
+        shutil.rmtree(mdir, ignore_errors=True)
+        shutil.rmtree(ws.out_dir / "instagram" / "music", ignore_errors=True)
