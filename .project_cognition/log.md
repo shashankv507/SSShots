@@ -345,3 +345,9 @@
   Carousel: the export plan's camera stops as 4:5 1080x1350 slides (85% of each frame kept, so wide subjects aren't
   cut) plus the whole photo; tick and share several photos. Real run: grounded captions, 9 s after a 35 s load.
   Tests: 6 new; phone-size run. Full suite on the GPU: 269 passed.
+
+<!-- 2026-12-05T12:00:48+05:30 [implementation] [working-on] phone: post kit buttons no longer cover the page -->
+- The user couldn't find Suggest captions or the Music note: the post kit's sticky Copy/Share/Download bar covered
+  them. The bar is now a normal "Post it" section at the end. Also the end of every long page sat under the bottom
+  tab bar on phones (body padding ignored when main overflows, as in the editors before): main now has the room.
+  Checked at 412 px: caption tools, carousel, music and Post it uncovered; post, Videos and Library end above the bar.

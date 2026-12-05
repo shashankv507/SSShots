@@ -76,12 +76,15 @@ export function createPost({ api, esc, toast, state, submitJob, waitJob, shared 
               ${canShare ? `<button type="button" class="primary" id="pk-car-share">Get photos ready</button>` : ""}
               <span class="hint" id="pk-car-n"></span></div>
           </section>` : ""}
-          <div class="post-actions">
-            <button id="pk-copy">Copy caption</button>
-            ${canShare ? `<button class="primary" id="pk-share">Get video ready (${esc(k.info.mb)} MB)</button>` : ""}
-            <a class="button ${canShare ? "" : "primary"}" href="${file(k.file)}" download="${esc(k.download)}">Download video</a>
-          </div>
-          <p class="hint" id="pk-saved"></p>
+          <section class="post-sec"><h2>Post it</h2>
+            <div class="post-actions">
+              <button id="pk-copy">Copy caption</button>
+              ${canShare ? `<button class="primary" id="pk-share">Get video ready (${esc(k.info.mb)} MB)</button>` : ""}
+              <a class="button ${canShare ? "" : "primary"}" href="${file(k.file)}" download="${esc(k.download)}">Download video</a>
+            </div>
+            <p class="hint">${canShare ? "Share to Instagram copies the caption first: paste it there." : "Copy the caption, download the video, then post it from the Instagram app."}</p>
+            <p class="hint" id="pk-saved"></p>
+          </section>
         </div>
       </div>`;
     window.scrollTo(0, 0);

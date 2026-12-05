@@ -243,7 +243,7 @@ dialog.picker[aria-busy=true] .dirs { opacity: .5; }
 @media (max-width: 800px) {
   .post-grid { grid-template-columns: 1fr; }
   .post-media { position: static; } .post-media video { max-height: 55vh; }
-  .post-actions { position: sticky; bottom: calc(64px + env(safe-area-inset-bottom)); background: var(--bg); padding: 8px 0; z-index: 2; }
+  /* (not sticky: a bar over the page hid the caption tools and the music note) */
   .post-actions > * { flex: 1 1 auto; min-height: 44px; }
 }
 /* sending photos and videos from the phone (upload.js) */
@@ -552,7 +552,7 @@ p.warn { color: #d9a03a; }
   body { font-size: 15px; padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
   button, select, a.button, input[type=text], input[type=search] { min-height: 40px; }
   button.small, button.mini, .mini { min-height: 32px; }
-  main { padding: 12px; }
+  main { padding: 12px 12px calc(72px + env(safe-area-inset-bottom)); }  /* the end of a long page stays above the bottom bar */
   /* top bar: the project and adding a folder; the rest moves to the bottom bar */
   .top { gap: 8px; padding: 6px 10px; }
   .brand { display: none; }
