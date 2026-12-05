@@ -1021,6 +1021,37 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None, *, remote_po
         except ValidationError as e:
             raise HTTPException(400, str(e)) from e
 
+    @app.get("/api/frame-orders")
+    def frame_orders() -> list[dict]:
+        """The order strategies, for the editor's Order list (PLAN_005)."""
+        from ..streams.frame_order import STRATEGIES
+
+        return [{"key": k, "family": fam, "name": name} for k, (fam, name, _) in STRATEGIES.items()]
+
+    @app.post("/api/{slug}/tour/{asset_id}/orders")
+    def tour_orders(slug: str, asset_id: str, body: dict = Body(...)) -> dict:
+        """Orders for the frames as they are now: the top 3 picks (key: null) or one strategy's order (PLAN_005).
+        Pure geometry from the boxes: deterministic, fast, nothing saved."""
+        from ..core.config import ASPECTS
+        from ..streams import frame_order
+
+        _ws, a = _photo(slug, asset_id)
+        frames = body.get("frames")
+        try:
+            if not isinstance(frames, list) or not 1 <= len(frames) <= 40:
+                raise ValueError
+            boxes = [[float(v) for v in b] for b in frames]
+            if any(len(b) != 4 or b[2] <= b[0] or b[3] <= b[1] for b in boxes):
+                raise ValueError
+        except (TypeError, ValueError) as e:
+            raise HTTPException(400, "frames: 1 to 40 boxes [x0, y0, x1, y1]") from e
+        try:
+            r = frame_order.match(boxes, a.width, a.height, ASPECTS.get(body.get("aspect"), 16 / 9), key=body.get("key") or None)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        r.pop("descriptors", None)
+        return r
+
     @app.get("/api/{slug}/tour/{asset_id}/frame")
     def tour_frame(slug: str, asset_id: str, cx: float, cy: float, w: float, aspect: str | None = None,
                    mode: str = "fill", thumb: bool = False, box: str | None = None, surround: str = "photo",

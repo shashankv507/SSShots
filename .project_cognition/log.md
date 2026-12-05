@@ -407,3 +407,15 @@
 <!-- 2026-12-05T13:37:08+05:30 [implementation] [working-on] PLAN_005 O2 -->
 - O2 built: match() (descriptors, fits, best variant per family, 0.6 F + 0.4 Q, merging, reasons, top 3, your-order
   matches). Gate met; 16 tests pass.
+
+<!-- 2026-12-05T14:03:28+05:30 [implementation] [working-on] PLAN_005 O3 order list in the editor -->
+- O3 built per the user's UI: Order drop-down (Auto: top 3 picks, then each strategy), Get orders on demand, cards
+  with an SVG map, plain reason, score + breakdown; Your order scored the same way (user's request mid-build); tap =
+  strip reordered (matched by box), order keep, saved, so Update preview uses it. Endpoints /api/frame-orders and
+  /api/{slug}/tour/{id}/orders. Reasons claim a line/ring only when the fit is >= 0.5.
+- Found and fixed: rests with the default push-in weren't detected (only exact holds), so the carousel and the
+  music sync missed them on push-in tours; social/carousel.dwells() now finds both. The e2e test now requires every
+  frame's arrival and departure among the synced moments (it passed before without checking that).
+- Tests: frame_order 18 (incl. endpoints and "the next plan follows a picked order"); e2e passes. Phone-size run on a
+  scratch copy: your order 63 -> Smooth path 79. Full suite on the GPU (user's app stopped, idle): group 1 154 passed;
+  group 2 stopped by Claude Code for low memory about halfway, no failures up to there.

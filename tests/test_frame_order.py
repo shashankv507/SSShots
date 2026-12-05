@@ -151,3 +151,57 @@ def test_your_order_and_single_strategy():
     with pytest.raises(ValueError):
         match(RING, W, H, key="nope")
     assert match([box(1000, 1000, 400)], W, H)["current"]["quality"] == 100.0
+
+
+def test_reasons_only_claim_a_pattern_the_layout_has():
+    sc = match(SCATTER, W, H)
+    sweep = match(SCATTER, W, H, key="sweep_lr")["options"][0]
+    assert sweep["fit"] < 0.5 and "line" not in sweep["reason"]
+    assert "ring" not in match(SCATTER, W, H, key="orbit_cw")["options"][0]["reason"]
+    assert "line" in match(ROW, W, H, key="sweep_lr")["options"][0]["reason"]
+    assert all("parts" in o and set(o["parts"]) >= {"q", "T", "X", "B"} for o in sc["options"])
+    assert set(sc["current"]["parts"]) >= {"q", "T", "X"} and sc["current"]["order"] == list(range(len(SCATTER)))
+
+
+def test_orders_endpoint_and_the_plan_follows_a_picked_order(analyzed):
+    from fastapi.testclient import TestClient
+
+    from ssshots import ops
+    from ssshots.core.config import load_style
+    from ssshots.core.io import read_json
+    from ssshots.social.carousel import stops
+    from ssshots.ui.server import create_app
+
+    ws, _, by = analyzed
+    photo = by["detail_12mp.jpg"]
+    c = TestClient(create_app(ws.project_dir, [ws.input_dir]), base_url="http://127.0.0.1:8765", headers={"X-SSShots": "1"})
+    slug = ws.out_dir.name
+    names = c.get("/api/frame-orders").json()
+    assert [n["key"] for n in names][:2] == ["zoom_out", "sweep_lr"] and all(n["name"] for n in names)
+    pw, ph = photo.width, photo.height
+    frames = [[pw * x, ph * 0.4, pw * x + pw * 0.12, ph * 0.4 + pw * 0.12 * 9 / 16] for x in (0.62, 0.08, 0.80, 0.35)]  # a row, shuffled
+    url = f"/api/{slug}/tour/{photo.id}/orders"
+    r = c.post(url, json={"frames": frames, "aspect": "16:9"}).json()
+    top = r["options"][0]
+    assert top["family"] == "sweep" and top["order"] == [1, 3, 0, 2] and r["current"]["quality"] < top["quality"]
+    assert c.post(url, json={"frames": frames, "key": "zoom_out"}).json()["options"][0]["key"] == "zoom_out"
+    assert c.post(url, json={"frames": [[0, 0, 0, 10]]}).status_code == 400
+    assert c.post(url, json={"frames": frames, "key": "nope"}).status_code == 400
+    # picking it = the frames reordered and order: keep; the next plan visits them in that order
+    backup = ws.overrides_path.read_text(encoding="utf-8") if ws.overrides_path.exists() else None
+    try:
+        picked = [{"box": frames[i]} for i in top["order"]]
+        m = c.get(f"/api/{slug}/overrides").json()["mtime"]
+        spec = {"mode": "manual", "order": "keep", "frames": picked}
+        assert c.put(f"/api/{slug}/tour/{photo.id}", json={"spec": spec, "mtime": m}).status_code == 200
+        ops.plan(ws, "detail_tour", load_style(), photos=[photo.id[:12]])
+        plan = read_json(ws.stream_dir("detail_tour") / "edit_plan.json")
+        item = plan["video_track"][0]
+        seen = stops(item, pw, ph, plan["meta"]["width"], plan["meta"]["height"])
+        xs = [s[0] for s in seen]
+        assert len(xs) == 4 and xs == sorted(xs)       # left to right, as picked
+    finally:
+        if backup is None:
+            ws.overrides_path.unlink(missing_ok=True)
+        else:
+            ws.overrides_path.write_text(backup, encoding="utf-8")

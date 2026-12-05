@@ -89,7 +89,11 @@ def test_photo_to_synced_instagram_video(one_photo):
     start = synced["audio_tracks"][0]["src_in_s"]
     from ssshots.social.sync import anchors
 
+    from ssshots.social.carousel import stops
+
     moments = anchors(synced)[1:]  # (frame 0 is the start, not a move)
+    rests = stops(synced["video_track"][0], photo["width"], photo["height"], 1080, 1920)
+    assert len(rests) >= 3 and len(moments) >= 2 * len(rests)                    # every frame's arrival and departure count
     off = [float(np.min(np.abs((beats - start) * fps - f))) for f in moments]
     assert sum(o <= 1.0 for o in off) >= 0.8 * len(off), (moments, off)         # (one frame = 33 ms at 30 fps)
     rep = v["sync"]

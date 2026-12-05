@@ -1,7 +1,7 @@
 """Sync a detail tour to a music track (PLAN_004 I4): the camera arrives at and leaves every detail on a beat.
 
-The anchors are the moments the camera starts or stops moving (the edges of every hold), plus each item's start and
-end. Each anchor moves to the nearest beat, by at most half a beat and never squeezing a gap below half its length;
+The anchors are the moments the camera arrives at or leaves a frame (the edges of every rest: a hold, or the
+planner's slow push-in), plus each item's start and end. Each anchor moves to the nearest beat, by at most half a beat and never squeezing a gap below half its length;
 the frames between anchors are stretched or squeezed in proportion (camera keys, mattes, dissolves, item lengths),
 so the moves keep their shape and only their timing changes. The track's start is the downbeat (among its first
 ones) that needs the least moving. The track goes into the plan as its music, so the normal renderer mixes it and
@@ -15,6 +15,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .carousel import dwells
+
 MAX_STARTS = 8  # candidate starting downbeats (the first ones)
 MIN_GAP = 0.5   # an anchor gap may shrink to this share of its length at most
 
@@ -26,11 +28,9 @@ def anchors(plan: dict) -> list[int]:
         s = it["start_f"]
         out.add(s)
         out.add(s + it["dur_f"])
-        keys = it.get("camera") or []
-        for k0, k1 in zip(keys, keys[1:]):
-            if all(abs(k0[x] - k1[x]) < 0.5 for x in ("cx", "cy", "w")):  # a hold: its two edges
-                out.add(s + k0["f"])
-                out.add(s + k1["f"])
+        for k0, k1 in dwells(it.get("camera") or []):  # every rest (hold or push-in): its two edges
+            out.add(s + k0["f"])
+            out.add(s + k1["f"])
     return sorted(out)
 
 

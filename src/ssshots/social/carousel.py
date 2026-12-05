@@ -21,15 +21,25 @@ KEEP = 0.85  # share of a frame's width (wide frames) or height (tall ones) ever
 REVEAL_SHARE = 0.9  # a window this wide (share of the photo) is the reveal, not a detail
 
 
-def stops(item: dict, a_w: int, a_h: int, out_w: int, out_h: int) -> list[tuple[float, float, float, float]]:
-    """The item's held camera windows (cx, cy, w, h in source pixels), in order, without repeats or the reveal."""
-    keys = item.get("camera") or []
-    out: list[tuple[float, float, float, float]] = []
+def dwells(keys: list[dict]) -> list[tuple[dict, dict]]:
+    """The camera's rests: consecutive keys with the same centre where the second is reached linearly (a hold, or the
+    planner's slow push-in / pull-back while resting on a frame; moves between frames use other eases and change the
+    centre). Each is (arrival key, departure key)."""
+    out = []
     for k0, k1 in zip(keys, keys[1:]):
-        same = all(abs(k0[x] - k1[x]) < 0.5 for x in ("cx", "cy", "w"))
-        if not same:
-            continue
-        w = float(k0["w"])
+        same_centre = abs(k0["cx"] - k1["cx"]) < 0.5 and abs(k0["cy"] - k1["cy"]) < 0.5
+        still = abs(k0["w"] - k1["w"]) < 0.5
+        if same_centre and (still or k1.get("ease", "linear") == "linear"):
+            out.append((k0, k1))
+    return out
+
+
+def stops(item: dict, a_w: int, a_h: int, out_w: int, out_h: int) -> list[tuple[float, float, float, float]]:
+    """The item's resting views (cx, cy, w, h in source pixels; w = the tighter end of a push-in), in order, without
+    repeats or the reveal / establishing view."""
+    out: list[tuple[float, float, float, float]] = []
+    for k0, k1 in dwells(item.get("camera") or []):
+        w = float(min(k0["w"], k1["w"]))
         h = w * out_h / out_w
         if w >= REVEAL_SHARE * a_w or h >= REVEAL_SHARE * a_h:
             continue

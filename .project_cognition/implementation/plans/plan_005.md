@@ -12,7 +12,7 @@ supersedes: none (separate from PLAN_004, whose I5 is deferred; PLAN_003 R5/R6 s
 |---|---|
 | O1 Features, strategies, path quality | **Built** (2026-12-05): `streams/frame_order.py`; 9 tests (each strategy, smooth path shortest and crossing-free incl. 14 frames, Q, determinism, shuffle-invariance over 12 shuffles x 4 layouts). Fixes on the way: centroid/axis in canonical order (orbit changed under shuffling); "against the main direction" scaled by elongation (a ring scored 79) |
 | O2 Matcher (fits, ranking, merging, reasons, top 3) | **Built** (2026-12-05): `match()`; gate met: row -> sweep, ring -> orbit, nested -> zoom out, scatter -> smooth (and a spiral layout -> spiral), stable and shuffle-proof; 16 tests in all. Tuned: spiral fit also needs a real size spread (a scatter's +-17% sizes lined up with distance by chance); "your order matches" lists at most 2, one per suitable family |
-| O3 Endpoint + editor "Order ideas" panel | Not started |
+| O3 Endpoint + editor Order list | **Built** (2026-12-05): endpoints, Order drop-down (Auto top 3, each strategy), Get orders on demand, cards with map, score and breakdown, Your order scored too (user request), tap = strip reordered and saved; tests: endpoints + a picked order is the next plan's order; phone-size run on a scratch copy (7 frames: your order 63 -> Smooth path 79). Found on the way: push-in rests weren't detected (carousel, music sync), fixed with `dwells()`; the e2e test now requires every frame's arrival and departure |
 | O4 Docs, full suite | Not started |
 
 ## Objective

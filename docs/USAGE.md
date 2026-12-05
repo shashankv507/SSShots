@@ -377,8 +377,16 @@ The panel on the right has three tabs:
 - **Watch without rendering:** the yellow line is the camera path; the slider (or ▶) shows the real video frame at
   any moment under *What the camera sees*, and the tour length updates as you edit.
 - **Other choices:**
-  - **Order:** **My order** (the frame strip; reordering switches to it) or **Shortest path** (the smoothest
-    camera path).
+  - **Order:** the frames play in the strip's order (drag them, or ← → on a phone). For ideas, choose in the Order list
+    **Auto: top 3 picks** (the default) or one strategy (Zoom out, Sweep left to right / right to left / top to bottom /
+    bottom to top / diagonally / along the frames' line, Orbit clockwise / anticlockwise, Spiral out, Smooth path,
+    Coverage) and press **Get orders**. Each idea shows a small numbered map of the order, why it suits your frames,
+    and a **score** (0-100: higher is a smoother camera path: short travel, no crossings, no doubling back), with what
+    the score is made of. **Your order** is scored the same way at the top, so you can compare. Tapping an idea
+    rearranges the strip (it becomes your order), so **Update preview** shows it. Orders come from the frames' sizes
+    and positions only: the same frames always give the same orders. After you add, remove, move or resize frames,
+    press **Get orders** again. (A tour saved with the old *Shortest path* setting keeps rendering that way until you
+    pick an order or drag a frame.)
 - **Photos in this tour** (*Video* tab): the tour's photos in play order, joined with crossfades. Click one to edit
   its frames, ✕ leaves it out, **Add more photos…** / **Change photos…** goes to the Library.
 - **▶ Update preview** makes a quick 540p video; **Export final** the full-quality one. Both say when they're ready.

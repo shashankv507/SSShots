@@ -180,10 +180,13 @@ export function createStudio(h) {
           <label for="reveal" class="field-label">Final reveal <strong id="v-reveal"></strong></label>
           <input type="range" id="reveal" min="2" max="20" step="0.5">
           <button class="link small-note" id="pace-reset" hidden>Back to the default pace</button></section>
-        <section><h2>Order</h2>
-          <div class="seg" role="radiogroup" aria-label="Order">
-            <label title="The order of the frame strip"><input type="radio" name="order" value="keep"><span>My order</span></label>
-            <label title="The shortest, smoothest camera path"><input type="radio" name="order" value="auto"><span>Shortest path</span></label></div></section>
+        <section id="order-sec"><h2>Order</h2>
+          <p class="small-note muted">The frames play in the strip's order. Ask for ideas whenever the frames change; picking one rearranges the strip.</p>
+          <p class="hint" id="order-legacy" hidden>This photo uses the shortest path, decided when exporting. Pick an order (or drag a frame) to use your own.</p>
+          <div class="order-ask"><select id="order-by" aria-label="Order ideas"><option value="auto">Auto: top 3 picks</option></select>
+            <button id="order-go">Get orders</button></div>
+          <p class="small-note" id="order-note"></p>
+          <div id="order-out"></div></section>
         <section id="photos"></section>
       </div>`;
     bindTabs(side);
@@ -719,7 +722,7 @@ export function createStudio(h) {
     q("#reveal").addEventListener("input", (e) => (q("#v-reveal").textContent = `${e.target.value} s`));
     q("#reveal").addEventListener("change", (e) => setSpec("reveal_s", +e.target.value, null));
     q("#pace-reset").addEventListener("click", () => { for (const k of ["speed", "dwell_s", "arrive", "moves", "reveal_s"]) delete S.spec[k]; changed(); });
-    main.querySelectorAll('input[name="order"]').forEach((r) => r.addEventListener("change", () => { S.spec.order = r.value; changed(); }));
+    bindOrder(q);
     q("#scrub").addEventListener("input", () => { showTab("video"); showFrame(); });
     let playing = null;
     S.stopPlay = () => { if (playing) clearInterval(playing); playing = null; };
@@ -826,11 +829,92 @@ export function createStudio(h) {
     const rev = sp.reveal_s ?? tour.reveal_s;
     root.querySelector("#reveal").value = rev; root.querySelector("#v-reveal").textContent = `${rev} s`;
     root.querySelector("#pace-len").textContent = S.path ? `· video ${S.path.duration_s.toFixed(1)} s` : "";
-    root.querySelectorAll('input[name="order"]').forEach((r) => (r.checked = r.value === S.spec.order));
+    renderOrder();
     if (S.sel != null && S.sel >= S.spec.frames.length) S.sel = null;
     renderStrip(); renderTray(); renderSelected(); renderFrameBar(); renderSaveState(); renderStory();
     document.getElementById("duration").textContent = S.path ? `tour length ${S.path.duration_s.toFixed(1)} s` : S.pathError || "";
     document.getElementById("preview").title = S.path?.reason || "";
+  }
+
+  // ---------- order ideas (PLAN_005): computed on demand from the frames' sizes and positions --------------------
+  const boxKey = (b) => b.map((v) => Math.round(v)).join(",");
+  const setKey = (frames) => frames.map((f) => boxKey(f.box)).sort().join("|");  // the frames, whatever their order
+  let strategies = null;
+  async function bindOrder(q) {
+    q("#order-go").addEventListener("click", () => getOrders());
+    q("#order-by").addEventListener("change", () => { if (S.orders) getOrders(); });
+    q("#order-out").addEventListener("click", (e) => { const c = e.target.closest("[data-order]"); if (c && !c.disabled) useOrder(+c.dataset.order); });
+    if (!strategies) strategies = await api("/api/frame-orders").catch(() => []);
+    const sel = document.getElementById("order-by");
+    if (sel && sel.options.length === 1) sel.insertAdjacentHTML("beforeend", strategies.map((s) => `<option value="${esc(s.key)}">${esc(s.name)}</option>`).join(""));
+    if (S.orderBy) sel.value = S.orderBy;
+  }
+  async function getOrders() {
+    const st = S, btn = document.getElementById("order-go"), by = document.getElementById("order-by").value;
+    if (S.spec.frames.length < 2) { S.orders = null; renderOrder(); return toast("Add at least two frames to order", true); }
+    S.orderBy = by; btn.disabled = true; btn.textContent = "Working…";
+    try {
+      const frames = S.spec.frames.map((f) => f.box);
+      const r = await api(`/api/${state.slug}/tour/${S.id}/orders`, { method: "POST", body: { frames, aspect: S.aspect, key: by === "auto" ? null : by } });
+      if (S !== st) return;
+      S.orders = { res: r, boxes: frames, set: setKey(S.spec.frames), by };
+    } catch (e) { toast(e.message, true); }
+    btn.disabled = false; btn.textContent = "Get orders"; renderOrder();
+  }
+  function useOrder(k) {
+    const o = S.orders?.res.options[k]; if (!o) return;
+    const pool = [...S.spec.frames], picked = [];
+    for (const i of o.order) {  // match by box, so a frame dragged since asking still lands in the right place
+      const at = pool.findIndex((f) => boxKey(f.box) === boxKey(S.orders.boxes[i]));
+      if (at < 0) return toast("The frames changed: Get orders again", true);
+      picked.push(pool.splice(at, 1)[0]);
+    }
+    S.spec.frames = picked; S.spec.order = "keep"; S.sel = null;
+    changed();
+    toast(`${o.name}: the strip is in that order now. Update preview to see it.`);
+    getOrders();  // show how the new order rates (it's yours now)
+  }
+  function diagram(order, boxes) {  // the photo's shape, numbered dots at the frames' centres, arrows between them
+    const W = S.info.asset.width, H = S.info.asset.height, w = 104, h = Math.max(40, Math.round(w * H / W));
+    const pts = order.map((i) => { const b = boxes[i]; return [((b[0] + b[2]) / 2) / W * w, ((b[1] + b[3]) / 2) / H * h]; });
+    const line = pts.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ");
+    return `<svg class="odiag" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="3"/>
+      <defs><marker id="oarr" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L6,3 L0,6 z"/></marker></defs>
+      <polyline points="${line}" marker-mid="url(#oarr)" marker-end="url(#oarr)"/>
+      ${pts.map((p, n) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="5"/><text x="${p[0].toFixed(1)}" y="${(p[1] + 2.8).toFixed(1)}">${n + 1}</text>`).join("")}</svg>`;
+  }
+  // what a quality score is made of, in plain words (PLAN_005 section 3)
+  function scoreWhy(p) {
+    if (!p || p.q >= 100 && p.T <= 1.0001) return "nothing to improve";
+    const bits = [];
+    bits.push(p.X ? `crosses itself ${p.X}×` : "no crossings");
+    bits.push(p.T <= 1.02 ? "shortest travel" : `${Math.round((p.T - 1) * 100)}% more travel than the shortest`);
+    if (p.B > 0) bits.push("doubles back");
+    if (p.J > 0.5) bits.push("one long jump");
+    if (p.Zc > 0.25) bits.push("zooms in and out");
+    return bits.join(" · ");
+  }
+  const scoreBar = (q) => `<span class="oq"><span class="obar"><i style="width:${Math.round(q)}%"></i></span> score ${Math.round(q)}</span>`;
+  function renderOrder() {
+    const out = document.getElementById("order-out"), note = document.getElementById("order-note"); if (!out) return;
+    document.getElementById("order-legacy").hidden = S.spec.order !== "auto";
+    if (!S.orders) { out.innerHTML = ""; note.textContent = S.spec.frames.length < 2 ? "Two or more frames can be ordered." : ""; return; }
+    const stale = S.orders.set !== setKey(S.spec.frames), r = S.orders.res;
+    const cur = r.current, m = cur.matches[0];
+    note.textContent = stale ? "The frames changed since: Get orders again (the scores below are for the frames as they were)." :
+      "Scores are 0 to 100: higher is a smoother camera path (short travel, no crossings, no doubling back).";
+    // your order first, scored the same way, so it compares directly with the ideas
+    const mine = `<div class="ocard mine${stale ? " stale" : ""}">${diagram(cur.order, S.orders.boxes)}
+        <span class="obody"><b>Your order</b>${m ? `<span class="muted">Matches ${esc(m.name)} (${m.agreement}%)</span>` : ""}
+          <span class="oreason">${esc(scoreWhy(cur.parts))}</span>${scoreBar(cur.quality)}</span></div>`;
+    out.innerHTML = mine + (!r.options.length ? `<p class="hint">No strong pattern here: your own order, or Smooth path, is a good choice.</p>`
+      : r.options.map((o, k) => `<button type="button" class="ocard" data-order="${k}" ${stale ? "disabled" : ""}>
+          ${diagram(o.order, S.orders.boxes)}
+          <span class="obody"><b>${esc(o.name)}</b>${o.also.length ? `<span class="muted">Also: ${esc(o.also.join(", "))}</span>` : ""}
+            <span class="oreason">${esc(o.reason)}</span>
+            <span class="owhy muted">${esc(scoreWhy(o.parts))}</span>
+            ${scoreBar(o.quality)}${o.quality > cur.quality + 0.5 ? `<span class="obetter">+${Math.round(o.quality - cur.quality)} on yours</span>` : ""}
+            <span class="ouse">${o.agreement >= 99 ? "In use (your order)" : "Use this order"}</span></span></button>`).join(""));
   }
 
   function renderStrip() {

@@ -434,20 +434,31 @@ SWEEP_WORDS = {"sweep_lr": "left-to-right", "sweep_rl": "right-to-left", "sweep_
                "sweep_axis": "along-the-line"}
 
 
-def reason(key: str, d: dict) -> str:
+SWEEP_WAY = {"sweep_lr": "left to right", "sweep_rl": "right to left", "sweep_tb": "top to bottom", "sweep_bt": "bottom to top",
+             "sweep_tl_br": "top left to bottom right", "sweep_br_tl": "bottom right to top left",
+             "sweep_tr_bl": "top right to bottom left", "sweep_bl_tr": "bottom left to top right", "sweep_axis": "along the frames' main line"}
+
+
+def reason(key: str, d: dict, fit: float = 1.0) -> str:
+    """Why this order, in plain words. A pattern ("a line", "a ring") is only claimed when the layout fits it."""
     fam = STRATEGIES[key][0]
+    strong = fit >= 0.5
     if fam == "sweep":
-        return f"Your frames lie along a line: a {SWEEP_WORDS[key]} sweep never doubles back."
+        words = SWEEP_WORDS[key]
+        return (f"Your frames lie along a line: a {words} sweep never doubles back." if strong else
+                f"One direction across the photo, {SWEEP_WAY[key]}: the camera never turns back on itself for long.")
     if fam == "orbit":
-        return f"The frames sit on a ring: the camera circles once, {'clockwise' if key == 'orbit_cw' else 'anticlockwise'}."
+        way = "clockwise" if key == "orbit_cw" else "anticlockwise"
+        return f"The frames sit on a ring: the camera circles once, {way}." if strong else f"The camera goes round the frames once, {way}."
     if fam == "zoom_out":
         return ("Each frame holds the last: zooming out builds to the reveal." if d["nesting"] >= 0.5 else
                 "From the smallest detail to the widest view: it builds to the reveal.")
     if fam == "spiral":
-        return "The frames grow away from the smallest one: spiralling out widens step by step."
+        return ("The frames grow away from the smallest one: spiralling out widens step by step." if strong else
+                "From the smallest frame outwards, turning as it goes.")
     if fam == "coverage":
         return "It starts with the widest frame, then each one shows the most new ground."
-    return "The shortest, smoothest camera path: no crossings and little doubling back."
+    return "The shortest camera path through your frames, without crossing itself."
 
 
 def match(boxes: Sequence[Sequence[float]], width: float, height: float, aspect: float = 16 / 9,
@@ -464,12 +475,14 @@ def match(boxes: Sequence[Sequence[float]], width: float, height: float, aspect:
     rows = []
     for k, (fam, name, fn) in STRATEGIES.items():
         o = fn(fs)
-        q = fs.quality(o)["q"]
-        rows.append({"key": k, "family": fam, "name": name, "order": o, "quality": q, "fit": round(f[fam], 3),
+        qd = fs.quality(o)
+        q = qd["q"]
+        rows.append({"key": k, "family": fam, "name": name, "order": o, "quality": q, "parts": qd, "fit": round(f[fam], 3),
                      "score": round(0.6 * f[fam] + 0.4 * q / 100, 4), "agreement": round(100 * agreement(cur, o))})
     for r in rows:
-        r["reason"] = reason(r["key"], d)
-    current_q = fs.quality(cur)["q"]
+        r["reason"] = reason(r["key"], d, r["fit"])
+    cur_parts = fs.quality(cur)
+    current_q = cur_parts["q"]
     # "your order matches ...": one per family (its closest variant), only families that suit the layout, at most 2
     close: dict[str, dict] = {}
     for r in rows:
@@ -481,7 +494,8 @@ def match(boxes: Sequence[Sequence[float]], width: float, height: float, aspect:
     if key is not None:
         if key not in STRATEGIES:
             raise ValueError(f"unknown order '{key}'")
-        return {"current": {"quality": current_q, "matches": matches}, "options": [r | {"also": []} for r in rows if r["key"] == key],
+        return {"current": {"quality": current_q, "parts": cur_parts, "order": cur, "matches": matches},
+                "options": [r | {"also": []} for r in rows if r["key"] == key],
                 "descriptors": d}
     # each family's best variant: highest quality; ties: the table's reading order
     best: dict[str, dict] = {}
@@ -502,4 +516,5 @@ def match(boxes: Sequence[Sequence[float]], width: float, height: float, aspect:
         if any(a == "Smooth path" for a in o["also"]):
             o["reason"] += " It's also the smoothest path."
     options = [o for o in options if o["score"] >= MIN_SCORE][:top]
-    return {"current": {"quality": current_q, "matches": matches}, "options": options, "descriptors": d}
+    return {"current": {"quality": current_q, "parts": cur_parts, "order": cur, "matches": matches}, "options": options,
+            "descriptors": d}

@@ -644,3 +644,23 @@ p.warn { color: #d9a03a; }
 @media (max-width: 640px) {
   .page-head > .where { display: none; }  /* the folder's full path: the project picker above names it */
 }
+/* frame order ideas (studio.js, PLAN_005) */
+.order-ask { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+.order-ask select { flex: 1; min-width: 0; }
+#order-out { display: grid; gap: 8px; }
+.ocard { display: flex; gap: 10px; align-items: flex-start; text-align: left; width: 100%; padding: 8px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--panel); color: var(--ink); font: inherit; cursor: pointer; }
+.ocard:hover:not(:disabled) { border-color: var(--accent); }
+.ocard:disabled, .ocard.stale { opacity: .5; cursor: default; }
+.ocard.mine { cursor: default; background: var(--panel-2); border-style: dashed; }
+.obody { display: grid; gap: 3px; min-width: 0; flex: 1; }
+.oreason, .owhy { font-size: 12.5px; } .owhy { font-size: 12px; }
+.oq { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.obar { flex: 0 0 70px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.obar i { display: block; height: 100%; background: var(--keep); }
+.obetter { font-size: 12px; color: var(--keep); }
+.ouse { font-size: 12.5px; color: var(--accent); font-weight: 600; }
+.odiag { flex: none; } .odiag rect { fill: var(--panel-2); stroke: var(--line); }
+.odiag polyline { fill: none; stroke: var(--accent); stroke-width: 1.4; opacity: .8; }
+.odiag marker path { fill: var(--accent); }
+.odiag circle { fill: var(--accent); } .odiag text { fill: #fff; font: 700 7px system-ui, sans-serif; text-anchor: middle; }

@@ -58,6 +58,20 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
   pointers. Fixed on the way: pressing the selected frame re-selected it, which redrew it and lost every drag (mouse too).
 - Web app manifest and icons are open before sign-in (browsers fetch them without the cookie).
 
+## Key design points (frame order, PLAN_005)
+- `streams/frame_order.py`: `FrameSet` (canonical order by box, centres/sizes over the photo's longer side, travel =
+  `vwn_length` of the views showing the boxes), 15 strategies in `STRATEGIES` (key -> family, name, function), path
+  quality `quality()` (Q from T travel/shortest, X crossings, B sharp turns + against-the-line moves scaled by
+  elongation, K turning, J largest hop, Zc zoom churn; `Q_WEIGHTS`), `match()` (descriptors -> fits per family, each
+  family's best variant by Q, score 0.6 F + 0.4 Q/100, same orders merged, >= 0.35, top 3, reasons that claim a
+  pattern only when its fit >= 0.5, the user's order scored with its parts and up to 2 matches). Smooth = Held-Karp
+  (<= 12 frames) or nearest neighbour, then 2-opt on travel + 0.15 turning + 2 per crossing.
+- `GET /api/frame-orders`, `POST /api/{slug}/tour/{id}/orders {frames, aspect, key}`; editor: Order drop-down (Auto:
+  top 3 picks, each strategy), Get orders (on demand; stale when the frame set changes), cards with an SVG map, score
+  bar and breakdown, Your order first; tapping one reorders `spec.frames` matched by box, `order: keep`, saved.
+- Rests are found by `social/carousel.dwells()` (same centre, reached linearly: holds and push-ins); the carousel and
+  the music sync share it (before, only exact holds counted, so push-in tours had no stops to sync or cut).
+
 ## Key design points (Instagram post kit, PLAN_004 I1)
 - `social/post.py` + `social/places.py` + `static/post.js`; endpoints `GET/PUT /api/{slug}/post/{stream}/{export_id}` and
   `.../cover?t=` (one frame, FFmpeg). The kit: ffprobe of the export -> `checks()` (shape via `ASPECTS` within 2%,
@@ -222,6 +236,7 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
 | `ui/server.py` | FastAPI app (127.0.0.1): inputs registry, assets/inspector, thumbs and seekable proxies, decisions, runs, videos, exports, outputs (stale-render check), directions, folder browser, guarded edits, jobs + SSE; path-traversal guard; pages sent with `no-cache` |
 | `core/cancel.py` | Cancelling a running job: thread-local token, `Cancelled` (BaseException), `check()` |
 | `ui/uistate.py` | Editor state kept on the laptop for every device (tray, versions, tour photos, direction) |
+| `streams/frame_order.py` | Deterministic frame orders for tours: strategies, path quality, the matcher (PLAN_005) |
 | `ui/uploads.py` | Photos and videos sent from the phone: resumable pieces, checks, no overwrites, duplicates skipped, capture-date report |
 | `social/post.py`, `social/places.py`, `social/osm.py`, `social/words.py`, `social/carousel.py`, `social/music.py`, `social/music_get.py`, `social/sync.py` | Instagram post kit: format checks, offline place from GPS, folder place suggestions, OpenStreetMap exact place (on request), caption/hashtag suggestions, AI caption options, carousel photos, music versions, finding and downloading licensed music, drafts, cover frame |
 | `ui/remote.py` | Phone access (PLAN_003 R1): `RemoteStore` (pairing token and sessions as SHA-256 hashes in `%LOCALAPPDATA%\SSShots\remote.json`, 30-day sliding sessions, 5 wrong codes per 15 min), device names, `tailscale_name()`, pairing QR (segno) |
