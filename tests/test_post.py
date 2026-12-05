@@ -6,6 +6,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
@@ -313,7 +314,9 @@ def test_music_licences_and_pace(tmp_path):
     lic = music.licences(readme)
     assert set(lic) == {"a.mp3", "b.mp3"} and music.needs_credit(lic["a.mp3"]) and not music.needs_credit(lic["b.mp3"])
     assert lic["b.mp3"]["credit"] == "" and music.licences(tmp_path / "none.md") == {}
-    assert music.pace_of_track(80, 1.5) == "calm" and music.pace_of_track(125, 3) == "lively" and music.pace_of_track(96, 5.2) == "steady"
+    assert music.pace_of_track(80, 1.5) == "calm" and music.pace_of_track(120.2, 2.7) == "calm"      # sparse: calm at any tempo
+    assert music.pace_of_track(95.7, 5.2) == "steady" and music.pace_of_track(110, 5.38) == "steady"
+    assert music.pace_of_track(127.6, 6.22) == "lively" and music.pace_of_track(140, 3.5) == "lively"
     slow = {"bpm": 160.0, "pace": "calm", "duration_s": 200.0, "start_s": 1.0}   # double time of 80 feels like 80
     assert music.score(slow, "calm", 30)[0] < music.score(slow | {"bpm": 120.0}, "calm", 30)[0]
     s, why = music.score(slow | {"duration_s": 20.0}, "calm", 30)
@@ -441,3 +444,39 @@ def test_music_find_and_get_endpoints(analyzed, monkeypatch):
         import shutil
 
         shutil.rmtree(mdir, ignore_errors=True)
+
+
+def test_tour_sync_puts_moves_on_beats():
+    from ssshots.social import sync
+
+    fps = 30
+    keys = [{"f": 0, "cx": 100, "cy": 100, "w": 500, "ease": "linear"}, {"f": 50, "cx": 100, "cy": 100, "w": 500, "ease": "linear"},
+            {"f": 95, "cx": 900, "cy": 600, "w": 400, "ease": "vwn"}, {"f": 160, "cx": 900, "cy": 600, "w": 400, "ease": "linear"},
+            {"f": 230, "cx": 2000, "cy": 1500, "w": 4000, "ease": "vwn"}, {"f": 300, "cx": 2000, "cy": 1500, "w": 4000, "ease": "linear"}]
+    plan = {"meta": {"fps": fps, "width": 1080, "height": 1920, "params": {}},
+            "video_track": [{"id": "tour-0", "src": "x", "kind": "photo", "start_f": 0, "dur_f": 300, "camera": keys,
+                             "mattes": [{"f0": 90, "f1": 165, "fade_f": 8, "box": [0, 0, 1, 1]}], "dissolves": [{"f": 95, "fade_f": 6}]}],
+            "audio_tracks": []}
+    assert sync.anchors(plan) == [0, 50, 95, 160, 230, 300]
+    beat = 0.6  # 100 BPM
+    music = {"beats": [round(0.3 + i * beat, 4) for i in range(40)], "downbeats": [round(0.3 + i * 4 * beat, 4) for i in range(10)],
+             "tempo_bpm": 100.0, "duration_s": 24.3}
+    out, rep = sync.sync(plan, Path("C:/music/x.mp3"), music)
+    it = out["video_track"][0]
+    start = out["audio_tracks"][0]["src_in_s"]
+    beats_f = (np.asarray(music["beats"]) - start) * fps
+    for a in sync.anchors(out)[1:]:
+        assert np.min(np.abs(beats_f - a)) <= 1.0                 # every move starts and ends on a beat (within a frame)
+    assert rep["on_beat"] == rep["anchors"] and rep["max_shift_ms"] <= 300 + 34
+    assert [k["f"] for k in it["camera"]] == sorted({k["f"] for k in it["camera"]})   # still in order, no two on one frame
+    assert it["dur_f"] == it["camera"][-1]["f"]
+    assert it["mattes"][0]["f0"] < it["camera"][2]["f"] < it["mattes"][0]["f1"]       # the matte still spans the hold
+    assert it["dissolves"][0]["f"] == it["camera"][2]["f"]
+    a = out["audio_tracks"][0]
+    assert a["role"] == "music" and a["src"].endswith("x.mp3") and a["dur_f"] == it["dur_f"] and start in music["downbeats"]
+    assert out["meta"]["params"]["audio_mode"] == "music" and plan["video_track"][0]["camera"][1]["f"] == 50  # input unchanged
+    # a gap is never squeezed below half its length, and nothing moves more than half a beat
+    pts = [0, 10, 12, 40]
+    new = sync.snap(pts, np.arange(0, 100, 18.0), 9.0)
+    assert all(b - a >= 0.5 * (q - p) - 1e-9 for (a, b), (p, q) in zip(zip(new, new[1:]), zip(pts, pts[1:])))
+    assert all(abs(n - p) <= 9.0 + 1e-9 or n == p for n, p in zip(new, pts))

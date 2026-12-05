@@ -30,7 +30,7 @@ from ..core.config import load_style
 from ..core.io import atomic_write_text
 from ..core.workspace import Workspace
 
-KINDS = ("analyze", "plan", "preview", "render", "eval", "doctor", "suggest", "caption", "director", "post_words")
+KINDS = ("analyze", "plan", "preview", "render", "eval", "doctor", "suggest", "caption", "director", "post_words", "post_sync")
 FINISHED = ("done", "failed", "cancelled", "interrupted")
 KEEP = 200  # finished jobs kept on disk (oldest removed first)
 LOG_KEEP = 2000  # log lines kept per job (the last ones)
@@ -352,6 +352,8 @@ class JobManager:
             res = ops.caption(ws, p["photo"], p.get("boxes") or [], progress=progress)
         elif job.kind == "post_words":
             res = ops.post_words(ws, p.get("stream", ""), p.get("export", ""), model=p.get("model"), progress=progress)
+        elif job.kind == "post_sync":
+            res = ops.post_sync(ws, p.get("stream", ""), p.get("export", ""), track=p.get("track") or None, progress=progress)
         elif job.kind == "suggest":
             res = ops.suggest(ws, style, p.get("photos") or [], progress=progress)
         elif job.kind == "preview":

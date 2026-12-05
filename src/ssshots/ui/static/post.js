@@ -82,6 +82,8 @@ export function createPost({ api, esc, toast, state, submitJob, waitJob, shared 
               <div><b>A track that fits, from your music</b>
                 <p class="hint">Matched to the video's pace; baked in at Instagram's loudness. Only tracks with a licence in
                   <code>music/README.md</code>; a credit the licence asks for goes into the caption.</p>
+                ${stream === "detail_tour" ? `<div class="row"><button type="button" class="primary" id="pk-auto">✨ Pick a track and sync it</button>
+                  <span class="hint">The best licensed track for this video's pace; the camera arrives at and leaves every detail on a beat (a new render, about a minute).</span></div>` : ""}
                 <div class="row"><button type="button" id="pk-shelf">Suggest tracks</button>
                   <button type="button" id="pk-find-open">Find more music…</button></div>
                 <div id="pk-find" hidden>
@@ -306,7 +308,8 @@ export function createPost({ api, esc, toast, state, submitJob, waitJob, shared 
   // ---- music: pick the version to post; make a silent copy or bake in a track ----
   function bindMusic(main, save) {
     const q = (s) => main.querySelector(s), { k, stream, id } = P;
-    const label = (v) => v.kind === "silent" ? "Silent copy (add a track in Instagram)" : `With ${v.title || v.track}`;
+    const label = (v) => v.kind === "silent" ? "Silent copy (add a track in Instagram)"
+      : v.kind === "synced" ? `Synced to ${v.title || v.track}` : `With ${v.title || v.track}`;
     const showVersions = () => {
       q("#pk-ver").innerHTML = `<option value="">The export as it is${k.info.acodec ? " (its own sound)" : " (no sound)"}</option>`
         + P.versions.map((v) => `<option value="${esc(v.file)}" ${v.file === P.video ? "selected" : ""}>${esc(label(v))}</option>`).join("");
@@ -353,7 +356,8 @@ export function createPost({ api, esc, toast, state, submitJob, waitJob, shared 
               <div><b>${esc(x.licence?.title || x.name)}</b><span class="muted"> · ${esc(x.error || (x.why || []).join(" · "))}</span>
                 ${x.licence ? `<span class="muted"> · ${esc(x.licence.licence)}</span>` : `<span class="warn-text"> · no licence in music/README.md: add one to use it</span>`}</div>
               <audio controls preload="none" src="/api/music/file?name=${encodeURIComponent(x.name)}"></audio>
-              ${x.licence && !x.error ? `<button type="button" data-track="${i}">${i === r.tracks.indexOf(usable[0]) ? "Use the best fit" : "Use this"}</button>` : ""}</div>`).join("")
+              ${x.licence && !x.error ? `<div class="row"><button type="button" data-track="${i}">${i === r.tracks.indexOf(usable[0]) ? "Use the best fit" : "Use this"}</button>
+                ${stream === "detail_tour" ? `<button type="button" data-sync="${i}" title="Re-times the tour so the camera moves on the beats (a new render)">Sync to this</button>` : ""}</div>` : ""}</div>`).join("")
             : `<p class="hint">No tracks yet. Put royalty-free tracks in the <code>music</code> folder and add each one's licence to <code>music/README.md</code>.</p>`);
       } catch (err) { toast(err.message, true); }
       btn.disabled = false; btn.textContent = "Suggest tracks again";
@@ -391,7 +395,23 @@ export function createPost({ api, esc, toast, state, submitJob, waitJob, shared 
       } catch (err) { b.disabled = false; b.textContent = err.status === 409 ? "Already in your music" : "Add to my music"; toast(err.message, true); }
     });
 
+    const syncTo = async (btn, track) => {  // a job: the render takes about a minute
+      const st = P, old = btn.textContent;
+      btn.disabled = true; btn.textContent = "Syncing… (a new render, about a minute)";
+      try {
+        const job = await waitJob((await submitJob("post_sync", { stream, export: id, ...(track ? { track } : {}) }, { profile: false })).id);
+        if (job.status !== "done") throw new Error(job.error || "The sync didn't finish");
+        const fresh = await api(`/api/${state.slug}/post/${stream}/${id}`);
+        if (P !== st) return;
+        P.versions = fresh.versions; const v = P.versions[P.versions.length - 1];
+        choose(v.file);
+        toast(`Synced to “${v.title || v.track}”: ${v.sync.on_beat} of ${v.sync.anchors} moments on a beat`);
+      } catch (err) { toast(err.message, true); }
+      btn.disabled = false; btn.textContent = old;
+    };
+    q("#pk-auto")?.addEventListener("click", (e) => syncTo(e.currentTarget, null));
     q("#pk-tracks").addEventListener("click", (e) => {
+      const s = e.target.closest("[data-sync]"); if (s) { syncTo(s, P.shelf.tracks[+s.dataset.sync].name); return; }
       const b = e.target.closest("[data-track]"); if (!b) return;
       make(b, { track: P.shelf.tracks[+b.dataset.track].name }, "Adding it… (a few seconds)");
     });

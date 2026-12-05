@@ -18,7 +18,7 @@ Read `reference.md` (next to this file) for the exact specs and API facts before
 | Place | `assets.json` -> `gps` of the chosen photo; else places of other photos in the folder with GPS (closest in time), offered for the user to pick; else the user types it | No AI guessing of places (user's decision). Nothing is filled in without GPS or the user's pick. |
 | Caption | the template (story, place, month) or the AI options (`post_words` job: story / detail / question, from the photo and frame names only) | Hook in the first 125 characters, plain voice, no invented facts; the model never writes the place line. Max 2200 characters. |
 | Hashtags | the place (city, region, landmark) + the subject + the style (photowalk, travel photography) | 3-5, every one true to the post. Instagram now caps posts at 5. No 30-tag blocks, no #follow4follow. |
-| Music | the kit's Music section: a silent copy for a trending track added in Instagram, or a track from `music/` matched to the video's pace and baked in (`social/music.py`) | Only tracks with a row in `music/README.md`; CC BY credit goes into the caption automatically. The API cannot add Instagram-library music. |
+| Music | the kit's Music section: a silent copy for a trending track added in Instagram, or a track from `music/` matched to the video's pace and baked in (`social/music.py`), for tours synced so the camera moves on the beats (`social/sync.py`) | Only tracks with a row in `music/README.md`; CC BY credit goes into the caption automatically. The API cannot add Instagram-library music. |
 
 ## Rules that must hold
 

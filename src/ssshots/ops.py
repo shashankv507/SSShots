@@ -214,6 +214,54 @@ def post_words(ws: Workspace, stream: str, export_id: str, *, model: str | None 
     return OpResult(res, rec.path, summary)
 
 
+def post_sync(ws: Workspace, stream: str, export_id: str, *, track: str | None = None,
+              progress=lambda m: None) -> OpResult:
+    """A detail tour export synced to music (PLAN_004 I4): the best licensed track in music/ for the video's pace
+    (or `track`), the camera arriving at and leaving every detail on a beat, rendered with the track mixed in at
+    -14 LUFS. Written to `out/<slug>/instagram/music/` and listed as a music version of the export (not an export)."""
+    from .analyzers.music import analyze_music
+    from .core.io import read_json, write_json
+    from .core.schema import EditPlan
+    from .renderers.render_plan import render_plan
+    from .social import music, post, sync
+
+    if stream != "detail_tour":
+        raise ValueError("Syncing to music is for detail tours (a montage is cut to its music when it's planned)")
+    e = next((e for e in exports(ws) if e["stream"] == stream and e["id"] == export_id), None)
+    if e is None or not e["plan"]:
+        raise ValueError("This export isn't there any more, or didn't keep its plan: export it again")
+    plan = read_json(e["plan"])
+    if plan.get("audio_tracks"):
+        raise ValueError("This video already has sound")
+    mdir = ws.project_dir / "music"
+    seconds = post.probe(e["video"])["seconds"]
+    pace, per_min = music.pace_of_video(plan, seconds)
+    with recorded(runs_dir(ws), "post-sync", ws.input_dir, {"export": f"{stream}/{export_id}", "track": track}, progress) as rec:
+        with rec.stage("choose music"):
+            shelf = [t for t in music.shelf(mdir, ws.cache(), pace, seconds) if t["licence"] and "error" not in t]
+            pick = next((t for t in shelf if t["name"] == track), None) if track else (shelf[0] if shelf else None)
+            if pick is None:
+                raise ValueError(f"{track} isn't a licensed track in music/" if track else
+                                 "No licensed tracks in music/: add some (Find more music) first")
+            rec.log(f"video pace {pace} ({per_min} views a minute): {pick['name']} ({pick['bpm']} BPM, {pick['pace']})")
+        with rec.stage("sync"):
+            synced, rep = sync.sync(plan, (mdir / pick["name"]).resolve(), analyze_music(mdir / pick["name"], ws.cache()))
+            p = EditPlan.model_validate(synced)  # the same checks as any plan
+            rec.log(f"{rep['on_beat']}/{rep['anchors']} moments on a beat; moved at most {rep['max_shift_ms']} ms; "
+                    f"{rep['seconds_before']} s -> {rep['seconds_after']} s")
+        out = music.version_path(ws.out_dir / "instagram" / "music", stream, export_id, f"{Path(pick['name']).stem}_synced")
+        with rec.stage("render"):
+            render_plan(ws, p, out, quality=18, progress=rec.log)
+        write_json(out.with_name(out.stem + "_plan.json"), synced)
+        v = {"kind": "synced", "track": pick["name"], "title": pick["licence"]["title"], "credit": pick.get("credit", ""),
+             "file": str(out.relative_to(ws.out_dir)).replace("\\", "/"), "pace": pace, "sync": rep}
+        music.add_version(ws.out_dir, stream, export_id, v)
+        summary = {"track": pick["name"], "pace": pace, "on_beat": f"{rep['on_beat']}/{rep['anchors']}",
+                   "max_shift_ms": rep["max_shift_ms"], "seconds": rep["seconds_after"], "file": v["file"]}
+        rec.data["summary"] = summary
+    return OpResult(v, rec.path, summary)
+
+
 HISTORY_KEEP = 3  # previews and other working renders; final exports are kept until the user deletes them
 
 

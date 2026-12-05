@@ -369,3 +369,18 @@
   at its source by id, checks the file, saves it under a new name and writes its licence row inside the README's
   table. Tests: 2 new (18 in test_post pass); phone-size run with real searches into the scratch project's music.
   Full suite not rerun (memory was short and the last run was stopped for it).
+
+<!-- 2026-12-05T12:59:59+05:30 [implementation] [working-on] PLAN_004 I4 tours synced to music; end-to-end test -->
+- With the user's permission closed their app (idle; its two processes only) to free the GPU. Full suite on the
+  GPU: 275 passed (154 + 121).
+- Built the sync the user asked for: social/sync.py + job post_sync re-time a tour so the camera arrives at and
+  leaves every detail on a beat of the track picked for the video's pace, then render it with the music
+  (-14 LUFS) as a "synced" version; "Pick a track and sync it" and "Sync to this" in the kit.
+- New end-to-end test tests/test_e2e_post.py: one photo -> analysis -> 9:16 tour (AI frames) -> export -> track
+  picked for the pace among three synthetic tracks -> synced (>= 80% of moves within a frame of a beat) -> 1080x1920
+  H.264+AAC at -14 LUFS, offered in the kit. Passes (3 min).
+- Real run on sample DSC06179 (scratch copy, 7 saved frames): calm pace -> "Screen Saver" -> 16/17 moments on a
+  beat, max move 247 ms, 48.2 s, -14.0 LUFS. Fixed on the way: pace from busyness too (the first run took Carefree
+  because sparse 120 BPM Screen Saver read "lively"; music_feel v2), a synced file named like the plain music
+  version, and the start-beat chooser preferring starts where the track ran out of beats (unit test caught it).
+  Group 2 rerun after the fixes: 121 passed.

@@ -78,14 +78,20 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
   `music/README.md`'s table (file in backticks; CC BY or a credit cell = credit needed); tracks without a row are
   listed but refused (409).
 - Feel per track (cached `music_feel`): tempo and first downbeat from `analyzers/music.py`, busyness = librosa onsets
-  per second over 120 s; pace calm (<90 BPM and <2.5 onsets/s), lively (>=118 BPM, or >6 onsets/s at >=100 BPM),
-  else steady. Video pace = tour stops or montage shots per minute (<10 calm, >24 lively). Score = tempo gap to the
+  per second over 120 s; pace calm (<3 onsets/s, or <90 BPM and <4), lively (>=135 BPM, or >5.8 onsets/s at
+  >=105 BPM), else steady (`music_feel` v2; v1 used tempo alone and called sparse 120 BPM "Screen Saver" lively). Video pace = tour stops or montage shots per minute (<10 calm, >24 lively). Score = tempo gap to the
   pace's typical tempo (half/double time allowed) + pace mismatch + shorter-than-video.
 - Versions: silent = `-c:v copy -an`; with music = video copied, track from its first downbeat (<15 s), afade in
   0.4 s / out 2 s, loudnorm -14 LUFS TP -1.5, the video's own sound at 0.35 under it (amix). Measured 0.9 s for a
   16.5 s tour, -14.1 LUFS. Listed in `instagram/music/<stream>_<id>.json`; the draft keeps the chosen `video`.
 - The chosen version drives the page's player, Download and Share; its credit goes into the copied caption (not the
   carousel's).
+- `social/sync.py` + job `post_sync` (`ops.post_sync`, tours only): anchors = every hold's edges + item edges from the
+  export plan; each snaps to the nearest beat within half a beat, keeping order and >= 50% of every gap; frames
+  between anchors map piecewise-linearly (camera keys, mattes f0/f1, dissolves f, dur_f). The music start is the one
+  of the first 8 downbeats with the least total shift, an anchor left off a beat costing a full beat. The track goes
+  into the plan's `audio_tracks` (role music, absolute path, fades 0.4/2 s, `audio_mode=music`) and `render_plan`
+  renders to `instagram/music/<stream>_<id>__<track>_synced.mp4` (+ `_plan.json`); listed as a `synced` version.
 - `social/music_get.py` (`GET /api/music/find`, `POST /api/music/get`): incompetech `pieces.json` (cached 7 days;
   pace -> feel words + BPM range; dark moods only when searched; nearest 3 min first) and Openverse audio with
   `source=jamendo&license=by,cc0&length=medium,long` (single words: Openverse matches all words). Get re-looks the
@@ -217,7 +223,7 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
 | `core/cancel.py` | Cancelling a running job: thread-local token, `Cancelled` (BaseException), `check()` |
 | `ui/uistate.py` | Editor state kept on the laptop for every device (tray, versions, tour photos, direction) |
 | `ui/uploads.py` | Photos and videos sent from the phone: resumable pieces, checks, no overwrites, duplicates skipped, capture-date report |
-| `social/post.py`, `social/places.py`, `social/osm.py`, `social/words.py`, `social/carousel.py`, `social/music.py`, `social/music_get.py` | Instagram post kit: format checks, offline place from GPS, folder place suggestions, OpenStreetMap exact place (on request), caption/hashtag suggestions, AI caption options, carousel photos, music versions, finding and downloading licensed music, drafts, cover frame |
+| `social/post.py`, `social/places.py`, `social/osm.py`, `social/words.py`, `social/carousel.py`, `social/music.py`, `social/music_get.py`, `social/sync.py` | Instagram post kit: format checks, offline place from GPS, folder place suggestions, OpenStreetMap exact place (on request), caption/hashtag suggestions, AI caption options, carousel photos, music versions, finding and downloading licensed music, drafts, cover frame |
 | `ui/remote.py` | Phone access (PLAN_003 R1): `RemoteStore` (pairing token and sessions as SHA-256 hashes in `%LOCALAPPDATA%\SSShots\remote.json`, 30-day sliding sessions, 5 wrong codes per 15 min), device names, `tailscale_name()`, pairing QR (segno) |
 | `ui/folders.py` | Add folder: places, listing with time-limited recursive photo/clip counts, Windows' folder window (Tk in its own process) |
 | `ui/jobs.py` | Single-worker job queue (keeps one GPU model at a time) over `ops`, live logs incl. pipeline warnings |

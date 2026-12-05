@@ -22,7 +22,7 @@ from ..core.hashing import content_id
 
 AUDIO_EXTS = {".mp3", ".wav", ".m4a", ".flac", ".ogg", ".aac"}
 FEEL = "music_feel"
-FEEL_VERSION = 1
+FEEL_VERSION = 2  # 2: pace from busyness as well as tempo
 TARGET_LUFS = -14.0
 PACES = {"calm": 80.0, "steady": 100.0, "lively": 124.0}  # a typical tempo for each pace (BPM)
 
@@ -71,9 +71,12 @@ def feel(path: Path, cache: AnalyzerCache) -> dict:
 
 
 def pace_of_track(bpm: float, busy: float) -> str:
-    if bpm < 90 and busy < 2.5:
+    """Tempo alone misleads: a sparse 120 BPM track feels calm, a strummed 96 BPM one steady. Checked on incompetech
+    tracks against their own feel tags: Screen Saver (120 BPM, 2.7 onsets/s, "Calming") calm; Carefree (96, 5.2) and
+    Newer Wave (110, 5.4) steady; Laserpack (128, 6.2, "Driving") lively."""
+    if busy < 3.0 or (bpm < 90 and busy < 4.0):
         return "calm"
-    if bpm >= 118 or (busy > 6.0 and bpm >= 100):  # (strummed or picked tracks have many onsets at any tempo)
+    if bpm >= 135 or (busy > 5.8 and bpm >= 105):
         return "lively"
     return "steady"
 
@@ -155,3 +158,17 @@ def loudness(path: Path) -> float | None:
     err = ffmpeg(["-loglevel", "info", "-i", path, "-map", "0:a:0", "-af", "ebur128", "-f", "null", "-"])  # (summary is info)
     m = re.findall(r"I:\s+(-?\d+(?:\.\d+)?) LUFS", err)
     return float(m[-1]) if m else None
+
+
+def add_version(out_dir: Path, stream: str, export_id: str, v: dict) -> list[dict]:
+    """Record a music version of an export (replacing one with the same file); returns them all."""
+    import json
+    from datetime import datetime
+
+    meta = out_dir / "instagram" / "music" / f"{stream}_{export_id}.json"
+    have = json.loads(meta.read_text(encoding="utf-8")) if meta.exists() else []
+    v = v | {"made": datetime.now().isoformat(timespec="seconds")}
+    versions = [x for x in have if x["file"] != v["file"]] + [v]
+    meta.parent.mkdir(parents=True, exist_ok=True)
+    meta.write_text(json.dumps(versions, ensure_ascii=False, indent=1), encoding="utf-8")
+    return versions

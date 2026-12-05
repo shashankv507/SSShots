@@ -205,6 +205,10 @@ posting takes a few taps in Instagram.
   - *A trending track, in Instagram* (best for views): **Make a silent copy** (a video with its own sound; a tour has
     none), then in Instagram tap the music note and pick a track marked ↗. Instagram can also turn a video's own
     sound down. No program can see Instagram's trending list, so the pick is yours.
+  - **✨ Pick a track and sync it** (tours): takes the best licensed track for the video's pace and re-times the tour so
+    the camera arrives at and leaves every detail on a beat (each moment moves at most half a beat; the moves keep
+    their shape), then renders it with the track at -14 LUFS (about a minute, a job). **Sync to this** on a track
+    does the same with that track. The result is a new version of the video, not a new export.
   - *A track that fits, from your music*: **Suggest tracks** rates the tracks in `music/` against the video's pace
     (how often it changes view against each track's tempo and busyness); listen with ▶, then **Use this** bakes it in
     (seconds: the video isn't re-encoded; the track starts on its first downbeat, fades, at -14 LUFS like Instagram).

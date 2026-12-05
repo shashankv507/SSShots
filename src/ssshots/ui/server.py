@@ -668,9 +668,6 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None, *, remote_po
     @app.post("/api/{slug}/post/{stream}/{export_id}/music")
     async def post_music_make(slug: str, stream: str, export_id: str, body: dict = Body(...)) -> dict:
         """Make a version of the video: {"silent": true} (for a track added in Instagram) or {"track": "<file in music/>"}."""
-        from datetime import datetime as _dt
-
-        from ..core.io import write_json
         from ..social import music
 
         ws, e = _export(slug, stream, export_id)
@@ -692,11 +689,8 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None, *, remote_po
             out = music.version_path(out_dir, stream, export_id, name)
             await asyncio.to_thread(music.with_music, e["video"], track, out, info["seconds"], f["start_s"], bool(info["acodec"]))
             v = {"kind": "music", "track": name, "title": lic["title"], "credit": lic["credit"] if music.needs_credit(lic) else ""}
-        v |= {"file": str(out.relative_to(ws.out_dir)).replace("\\", "/"), "made": _dt.now().isoformat(timespec="seconds")}
-        meta = _music_meta(ws, stream, export_id)
-        versions = [x for x in (read_json(meta) if meta.exists() else []) if x["file"] != v["file"]] + [v]
-        write_json(meta, versions)
-        return v
+        v["file"] = str(out.relative_to(ws.out_dir)).replace("\\", "/")
+        return music.add_version(ws.out_dir, stream, export_id, v)[-1]
 
     @app.get("/api/music/find")
     async def music_find(source: str = "incompetech", q: str = "", pace: str = "steady") -> dict:
