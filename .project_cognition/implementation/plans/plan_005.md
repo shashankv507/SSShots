@@ -10,7 +10,7 @@ supersedes: none (separate from PLAN_004, whose I5 is deferred; PLAN_003 R5/R6 s
 ## Status (2026-12-05)
 | Phase | State |
 |---|---|
-| O1 Features, strategies, path quality | Not started |
+| O1 Features, strategies, path quality | **Built** (2026-12-05): `streams/frame_order.py`; 9 tests (each strategy, smooth path shortest and crossing-free incl. 14 frames, Q, determinism, shuffle-invariance over 12 shuffles x 4 layouts). Fixes on the way: centroid/axis in canonical order (orbit changed under shuffling); "against the main direction" scaled by elongation (a ring scored 79) |
 | O2 Matcher (fits, ranking, merging, reasons, top 3) | Not started |
 | O3 Endpoint + editor "Order ideas" panel | Not started |
 | O4 Docs, full suite | Not started |

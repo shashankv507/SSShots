@@ -399,3 +399,7 @@
 - UI per the user: an Order drop-down (Auto: top 3 picks, default; each strategy), orders on demand (Get orders), a
   click rearranges the tray so the next preview uses it. Shortest path (order: auto) removed from the menu (unused;
   one samples tour keeps it and renders as before until reordered).
+
+<!-- 2026-12-05T13:35:10+05:30 [implementation] [working-on] PLAN_005 O1 -->
+- O1 built: streams/frame_order.py (FrameSet: features, travel by vwn_length, 15 strategies in a table, path quality Q).
+  9 tests pass. Held-Karp exact up to 12 frames (0.1 s for 12), nearest neighbour + 2-opt beyond.
