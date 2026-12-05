@@ -377,7 +377,7 @@ The panel on the right has three tabs:
 - **Watch without rendering:** the yellow line is the camera path; the slider (or ▶) shows the real video frame at
   any moment under *What the camera sees*, and the tour length updates as you edit.
 - **Other choices:**
-  - **Order:** the frames play in the strip's order (drag them, or ← → on a phone). For ideas, choose in the Order list
+  - **Order** (*Frame* tab, under All frames): the frames play in the strip's order (drag them, or ← → on a phone). For ideas, choose in the Order list
     **Auto: top 3 picks** (the default) or one strategy (Zoom out, Sweep left to right / right to left / top to bottom /
     bottom to top / diagonally / along the frames' line, Orbit clockwise / anticlockwise, Spiral out, Smooth path,
     Coverage) and press **Get orders**. Each idea shows a small numbered map of the order, why it suits your frames,

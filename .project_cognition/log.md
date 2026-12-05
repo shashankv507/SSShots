@@ -419,3 +419,7 @@
 - Tests: frame_order 18 (incl. endpoints and "the next plan follows a picked order"); e2e passes. Phone-size run on a
   scratch copy: your order 63 -> Smooth path 79. Full suite on the GPU (user's app stopped, idle): group 1 154 passed;
   group 2 stopped by Claude Code for low memory about halfway, no failures up to there.
+
+<!-- 2026-12-05T14:12:22+05:30 [implementation] [working-on] Order moved to the Frame tab -->
+- At the user's suggestion the Order section moved from the Video tab to the Frame tab (under All frames, next to
+  the strip it rearranges). Checked at 412 px: shown on Frame, hidden on Video, Get orders works.

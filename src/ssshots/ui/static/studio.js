@@ -153,7 +153,14 @@ export function createStudio(h) {
             <label title="Blur everything outside the frame"><input type="radio" name="surround" value="blur"><span>Blur</span></label>
             <label title="Fill everything outside the frame with a colour"><input type="radio" name="surround" value="colour"><span>Colour</span></label></div>
             <input type="color" id="sur-colour" aria-label="Fill colour" title="Fill colour"></div>
-        </section></div>
+        </section>
+        <section id="order-sec"><h2>Order</h2>
+          <p class="small-note muted">The frames play in the strip's order. Ask for ideas whenever the frames change; picking one rearranges the strip.</p>
+          <p class="hint" id="order-legacy" hidden>This photo uses the shortest path, decided when exporting. Pick an order (or drag a frame) to use your own.</p>
+          <div class="order-ask"><select id="order-by" aria-label="Order ideas"><option value="auto">Auto: top 3 picks</option></select>
+            <button id="order-go">Get orders</button></div>
+          <p class="small-note" id="order-note"></p>
+          <div id="order-out"></div></section></div>
 
       <div class="side-pane" id="pane-video" role="tabpanel" aria-labelledby="tab-video">
         <section><h2>What the camera sees</h2><img id="preview" class="preview" alt="The video frame at the current position"></section>
@@ -180,13 +187,6 @@ export function createStudio(h) {
           <label for="reveal" class="field-label">Final reveal <strong id="v-reveal"></strong></label>
           <input type="range" id="reveal" min="2" max="20" step="0.5">
           <button class="link small-note" id="pace-reset" hidden>Back to the default pace</button></section>
-        <section id="order-sec"><h2>Order</h2>
-          <p class="small-note muted">The frames play in the strip's order. Ask for ideas whenever the frames change; picking one rearranges the strip.</p>
-          <p class="hint" id="order-legacy" hidden>This photo uses the shortest path, decided when exporting. Pick an order (or drag a frame) to use your own.</p>
-          <div class="order-ask"><select id="order-by" aria-label="Order ideas"><option value="auto">Auto: top 3 picks</option></select>
-            <button id="order-go">Get orders</button></div>
-          <p class="small-note" id="order-note"></p>
-          <div id="order-out"></div></section>
         <section id="photos"></section>
       </div>`;
     bindTabs(side);

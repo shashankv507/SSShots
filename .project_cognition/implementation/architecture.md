@@ -66,8 +66,8 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
   family's best variant by Q, score 0.6 F + 0.4 Q/100, same orders merged, >= 0.35, top 3, reasons that claim a
   pattern only when its fit >= 0.5, the user's order scored with its parts and up to 2 matches). Smooth = Held-Karp
   (<= 12 frames) or nearest neighbour, then 2-opt on travel + 0.15 turning + 2 per crossing.
-- `GET /api/frame-orders`, `POST /api/{slug}/tour/{id}/orders {frames, aspect, key}`; editor: Order drop-down (Auto:
-  top 3 picks, each strategy), Get orders (on demand; stale when the frame set changes), cards with an SVG map, score
+- `GET /api/frame-orders`, `POST /api/{slug}/tour/{id}/orders {frames, aspect, key}`; editor (Frame tab, under All frames;
+  moved there from the Video tab at the user's request): Order drop-down (Auto: top 3 picks, each strategy), Get orders (on demand; stale when the frame set changes), cards with an SVG map, score
   bar and breakdown, Your order first; tapping one reorders `spec.frames` matched by box, `order: keep`, saved.
 - Rests are found by `social/carousel.dwells()` (same centre, reached linearly: holds and push-ins); the carousel and
   the music sync share it (before, only exact holds counted, so push-in tours had no stops to sync or cut).
