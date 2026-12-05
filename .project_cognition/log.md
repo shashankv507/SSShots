@@ -315,3 +315,8 @@
 - Public skills checked (skills.sh): Instagram ones are scrapers or tied to paid posting services; not installed.
   find-skills installed at user level. Added project skills in .claude/skills: instagram-post (+ reference.md),
   ssshots-safe-run, phone-ui-check.
+
+<!-- 2026-12-05T10:42:56+05:30 [planning] [new-plan] PLAN_004: Instagram posts from SSShots -->
+- The user switched their account to Creator and asked for the plan and its execution. Created PLAN_004 (I0-I5): post
+  kit, AI caption/hashtags/carousel, exact place on request, music (trending-ready + vibe match), publish via
+  Meta's API. Problem statement v4. PLAN_003 stays open (R5/R6), its download part moves into I1.

@@ -1,9 +1,9 @@
 ---
-version: 3
-updated: 2026-12-02
-source: requirements.md + user requirements 2026-11-29 (UI) + 2026-12-02 (remote control from a phone)
+version: 4
+updated: 2026-12-05
+source: requirements.md + user requirements 2026-11-29 (UI) + 2026-12-02 (remote control from a phone) + 2026-12-05 (Instagram posts)
 ---
-# Problem Statement (v3)
+# Problem Statement (v4)
 
 Build a fully automated, locally runnable pipeline that takes a raw folder of travel photos and
 video clips and produces one or more edited videos, each following a distinct **Idea Stream**.
@@ -60,3 +60,15 @@ The pipeline keeps running fully automatically, and a local UI adds:
 - Media suited to mobile data: tiles, small previews, proxies, resumable downloads.
 - Out of scope for now: editing while the laptop is unreachable, rendering on the phone, a native app.
 - Full requirements: the 2026-12-02 draft, summarised in PLAN_003.
+
+## Added in v4 (2026-12-05): posting to Instagram
+- A finished video (or a tour's frames as photos) becomes an Instagram post with the least hassle: the right format
+  (Reel 9:16, feed 4:5, carousel), a cover, the place where the photo was taken, a caption and 3-5 fitting hashtags,
+  and music, either a trending track the user adds in Instagram or a licensed track matched to the video's vibe.
+- Posting straight from SSShots through Meta's free Instagram API (the user's account is a Creator account); when
+  that isn't possible, a kit on the phone (copy caption, share to Instagram) does the rest in a few taps.
+- Exceptions to "nothing leaves the laptop", each only when the user asks: a photo's GPS position goes to
+  OpenStreetMap to find the exact place (per request, never automatically); a post goes to Instagram when the user
+  presses Publish for it. Captions and hashtags are written locally (the AI director); no paid services.
+- Never invent a place or a fact; a guessed place is shown as a guess until the user confirms it.
+

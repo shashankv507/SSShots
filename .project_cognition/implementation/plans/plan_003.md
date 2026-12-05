@@ -1,7 +1,7 @@
 ---
 id: PLAN_003
 created: 2026-12-02
-status: ACTIVE
+status: OPEN (R5, R6 not started; runs alongside PLAN_004)
 based_on: problem_statement v3
 supersedes: PLAN_002
 ---

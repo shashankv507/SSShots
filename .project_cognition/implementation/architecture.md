@@ -1,6 +1,6 @@
 ---
-active_plan: plan_003
-updated: 2026-12-02
+active_plan: plan_004
+updated: 2026-12-05
 state: plan-002-built-and-extended
 ---
 # Architecture: Current State
