@@ -210,8 +210,14 @@ posting takes a few taps in Instagram.
     (seconds: the video isn't re-encoded; the track starts on its first downbeat, fades, at -14 LUFS like Instagram).
     A video's own sound stays under the music. Only tracks with a row in `music/README.md` can be used, and when the
     licence asks for a credit (CC BY), it's added to the copied caption.
-  - Add tracks: royalty-free sources such as Pixabay Music, the Free Music Archive (CC BY / CC0) or incompetech; put
-    the file in `music/` and add its row (file, title, source, licence, required credit) to `music/README.md`.
+  - **Find more music…** searches Kevin MacLeod's catalogue (incompetech: tempo and feel per track) or Jamendo, with
+    your words or, left empty, the video's pace; listen, then **Add to my music** downloads it into `music/` and
+    writes its licence row in `music/README.md` for you. Only tracks free to use in videos are offered: CC BY (credit
+    in the caption) or CC0; non-commercial (NC), no-derivatives (ND) and share-alike (SA) tracks are left out. Only
+    the words you type are sent. Some artists register their tracks for copyright matching, so Instagram may still
+    flag one: pick another if it does.
+  - You can also add tracks yourself: put the file in `music/` and add its row (file, title, source, licence,
+    required credit) to `music/README.md`.
 
 The draft (caption, hashtags, place, cover moment) is saved on the laptop in `out/<folder>-<hash>/instagram/`, so the
 phone and the laptop see the same one. Your edits (`overrides.yaml`) and exports are never changed by it.

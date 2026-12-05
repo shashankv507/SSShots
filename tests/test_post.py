@@ -362,3 +362,82 @@ def test_music_versions_endpoint(export):
 
         shutil.rmtree(mdir, ignore_errors=True)
         shutil.rmtree(ws.out_dir / "instagram" / "music", ignore_errors=True)
+
+
+def test_finding_music_only_usable_licences(tmp_path, monkeypatch):
+    from ssshots.social import music, music_get as mg
+
+    catalog = [
+        {"title": "Sunny Walk", "filename": "Sunny Walk.mp3", "length": "00:03:00", "bpm": "104", "feel": "Bright, Uplifting",
+         "instruments": "Guitar", "description": "A happy stroll."},
+        {"title": "Night Fog", "filename": "Night Fog.mp3", "length": "00:03:00", "bpm": "100", "feel": "Dark, Eerie",
+         "instruments": "Synth", "description": "Spooky."},
+        {"title": "Tiny Loop", "filename": "Tiny Loop.mp3", "length": "00:00:08", "bpm": "100", "feel": "Bright", "instruments": "", "description": ""},
+        {"title": "Slow Piano", "filename": "Slow Piano.mp3", "length": "00:02:40", "bpm": "70", "feel": "Calming, Relaxed",
+         "instruments": "Piano", "description": ""}]
+    got = mg.search_incompetech(catalog, "", "steady")
+    assert [x["title"] for x in got][0] == "Sunny Walk" and "Night Fog" not in [x["title"] for x in got]   # no dark moods unasked
+    assert "Tiny Loop" not in [x["title"] for x in got]                                                    # too short
+    assert [x["title"] for x in mg.search_incompetech(catalog, "spooky", "steady")] == ["Night Fog"]       # unless searched
+    assert mg.search_incompetech(catalog, "", "calm")[0]["title"] == "Slow Piano"
+    assert got[0]["credit"].startswith('"Sunny Walk" Kevin MacLeod (incompetech.com)') and got[0]["licence"] == "CC BY 4.0"
+
+    ok = {"id": "0" * 8 + "-0000-0000-0000-" + "0" * 12, "license": "by", "license_version": "3.0", "duration": 200000,
+          "url": "https://prod-1.storage.jamendo.com/?trackid=1&format=mp32", "title": "T", "creator": "C",
+          "attribution": '"T" by C is licensed under CC BY 3.0.', "foreign_landing_url": "https://www.jamendo.com/track/1"}
+    assert mg._openverse_item(ok)["licence"] == "CC BY 3.0"
+    assert mg._openverse_item(ok | {"license": "by-nc"}) is None          # non-commercial: left out
+    assert mg._openverse_item(ok | {"license": "by-nd"}) is None
+    assert mg._openverse_item(ok | {"url": "https://elsewhere.example/x.mp3"}) is None
+    assert mg._openverse_item(ok | {"license": "cc0"})["credit"] == ""
+    with pytest.raises(ValueError):
+        mg.jamendo_by_id("../../etc")
+
+    # a download is checked, kept under a new name, and its licence row goes into the table
+    tone = tmp_path / "tone.mp3"
+    ffmpeg(["-f", "lavfi", "-i", "sine=frequency=440:duration=25", "-c:a", "libmp3lame", tone])
+    mdir = tmp_path / "music"
+    mdir.mkdir()
+    (mdir / "README.md").write_text("# music/\n\n| File | Title / artist | Source | Licence | Required credit |\n|---|---|---|---|---|\n"
+                                    "| `old.mp3` | \"Old\" by X | x | CC0 1.0 | — |\n\nAdd a row here for every new track.\n", encoding="utf-8")
+    (mdir / "sunny_walk_kevin_macleod.mp3").write_bytes(b"taken")
+    monkeypatch.setattr(mg, "_open", lambda url, max_bytes=None: tone.read_bytes())
+    r = mg.download(got[0], mdir)
+    assert r["file"] == "sunny_walk_kevin_macleod_2.mp3" and (mdir / "sunny_walk_kevin_macleod.mp3").read_bytes() == b"taken"
+    text = (mdir / "README.md").read_text(encoding="utf-8")
+    assert text.index("`sunny_walk_kevin_macleod_2.mp3`") < text.index("Add a row here")   # inside the table
+    assert music.licences(mdir / "README.md")["sunny_walk_kevin_macleod_2.mp3"]["licence"] == "CC BY 4.0"
+    monkeypatch.setattr(mg, "_open", lambda url, max_bytes=None: b"<html>not audio</html>")
+    with pytest.raises(mg.SourceError, match="wasn't an audio file"):
+        mg.download(got[0], mdir)
+    assert not list(mdir.glob("*.part"))
+
+
+def test_music_find_and_get_endpoints(analyzed, monkeypatch):
+    from ssshots.social import music_get as mg
+
+    ws, _, _ = analyzed
+    c = TestClient(create_app(ws.project_dir, [ws.input_dir]), base_url="http://127.0.0.1:8765", headers={"X-SSShots": "1"})
+    item = {"source": "incompetech", "id": "Sunny Walk.mp3", "title": "Sunny Walk", "creator": "Kevin MacLeod", "licence": "CC BY 4.0",
+            "credit": "c", "page": "p", "listen": "l", "seconds": 180, "bpm": 104, "tags": [], "about": "", "instruments": ""}
+    monkeypatch.setattr(mg, "search", lambda source, q, pace, cache: [item] if source == "incompetech" else (_ for _ in ()).throw(ValueError("source")))
+    assert c.get("/api/music/find", params={"source": "incompetech"}).json()["items"][0]["title"] == "Sunny Walk"
+    assert c.get("/api/music/find", params={"source": "elsewhere"}).status_code == 400
+    sent = []
+    monkeypatch.setattr(mg, "lookup", lambda source, i, cache: sent.append((source, i)) or item)
+    monkeypatch.setattr(mg, "download", lambda it, d: {"file": "sunny.mp3", "title": it["title"]})
+    mdir = ws.project_dir / "music"
+    mdir.mkdir(exist_ok=True)
+    readme = mdir / "README.md"
+    try:
+        r = c.post("/api/music/get", json={"source": "incompetech", "id": "Sunny Walk.mp3", "licence": "made up"})
+        assert r.json()["file"] == "sunny.mp3" and sent == [("incompetech", "Sunny Walk.mp3")]  # looked up again, by id
+        readme.write_text('| File | T | S | L | C |\n|---|---|---|---|---|\n| `sunny.mp3` | "Sunny Walk" by Kevin MacLeod | p | CC BY 4.0 | c |\n', encoding="utf-8")
+        r = c.post("/api/music/get", json={"source": "incompetech", "id": "Sunny Walk.mp3"})
+        assert r.status_code == 409 and "sunny.mp3" in r.json()["detail"]
+        monkeypatch.setattr(mg, "lookup", lambda *a: (_ for _ in ()).throw(mg.SourceError("down")))
+        assert c.post("/api/music/get", json={"source": "jamendo", "id": "x"}).status_code == 502
+    finally:
+        import shutil
+
+        shutil.rmtree(mdir, ignore_errors=True)

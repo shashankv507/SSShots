@@ -698,6 +698,39 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None, *, remote_po
         write_json(meta, versions)
         return v
 
+    @app.get("/api/music/find")
+    async def music_find(source: str = "incompetech", q: str = "", pace: str = "steady") -> dict:
+        """Search a music source (only on the user's search; only CC BY / CC0 tracks)."""
+        from ..social import music_get
+
+        try:
+            items = await asyncio.to_thread(music_get.search, source, q[:80], pace, reg.project_dir / ".cache" / "music_catalog")
+        except music_get.SourceError as e:
+            raise HTTPException(502, str(e)) from e
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        return {"source": source, "items": items}
+
+    @app.post("/api/music/get")
+    async def music_get_track(body: dict = Body(...)) -> dict:
+        """Download one track into music/ and record its licence (looked up again at the source, by id)."""
+        from ..social import music, music_get
+
+        mdir = reg.project_dir / "music"
+        try:
+            it = await asyncio.to_thread(music_get.lookup, str(body.get("source", "")), str(body.get("id", "")),
+                                         reg.project_dir / ".cache" / "music_catalog")
+            have = music.licences(mdir / "README.md")
+            who = f'"{it["title"]}" by {it["creator"]}'.lower()  # the same form as the rows in music/README.md
+            same = next((f for f, row in have.items() if row["title"].lower() == who), None)
+            if same:
+                raise HTTPException(409, f"Already in your music: {same}")
+            return await asyncio.to_thread(music_get.download, it, mdir)
+        except music_get.SourceError as e:
+            raise HTTPException(502, str(e)) from e
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+
     @app.get("/api/music/file")
     def music_file(name: str):
         """A track from music/, to listen to before choosing it."""

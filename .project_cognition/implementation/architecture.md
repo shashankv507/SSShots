@@ -86,6 +86,11 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
   16.5 s tour, -14.1 LUFS. Listed in `instagram/music/<stream>_<id>.json`; the draft keeps the chosen `video`.
 - The chosen version drives the page's player, Download and Share; its credit goes into the copied caption (not the
   carousel's).
+- `social/music_get.py` (`GET /api/music/find`, `POST /api/music/get`): incompetech `pieces.json` (cached 7 days;
+  pace -> feel words + BPM range; dark moods only when searched; nearest 3 min first) and Openverse audio with
+  `source=jamendo&license=by,cc0&length=medium,long` (single words: Openverse matches all words). Get re-looks the
+  track up at the source by id (licence/credit never from the page), refuses a title already in the README (409),
+  downloads (<= 60 MB, FFprobe: audio, 20 s-15 min) to a new name and inserts the row inside the README's table.
 
 ## Key design points (AI captions and carousel, PLAN_004 I2)
 - `social/words.py` + job kind `post_words` (`ops.post_words`): facts = frame names parsed from the export plan's
@@ -212,7 +217,7 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
 | `core/cancel.py` | Cancelling a running job: thread-local token, `Cancelled` (BaseException), `check()` |
 | `ui/uistate.py` | Editor state kept on the laptop for every device (tray, versions, tour photos, direction) |
 | `ui/uploads.py` | Photos and videos sent from the phone: resumable pieces, checks, no overwrites, duplicates skipped, capture-date report |
-| `social/post.py`, `social/places.py`, `social/osm.py`, `social/words.py`, `social/carousel.py`, `social/music.py` | Instagram post kit: format checks, offline place from GPS, folder place suggestions, OpenStreetMap exact place (on request), caption/hashtag suggestions, AI caption options, carousel photos, music versions, drafts, cover frame |
+| `social/post.py`, `social/places.py`, `social/osm.py`, `social/words.py`, `social/carousel.py`, `social/music.py`, `social/music_get.py` | Instagram post kit: format checks, offline place from GPS, folder place suggestions, OpenStreetMap exact place (on request), caption/hashtag suggestions, AI caption options, carousel photos, music versions, finding and downloading licensed music, drafts, cover frame |
 | `ui/remote.py` | Phone access (PLAN_003 R1): `RemoteStore` (pairing token and sessions as SHA-256 hashes in `%LOCALAPPDATA%\SSShots\remote.json`, 30-day sliding sessions, 5 wrong codes per 15 min), device names, `tailscale_name()`, pairing QR (segno) |
 | `ui/folders.py` | Add folder: places, listing with time-limited recursive photo/clip counts, Windows' folder window (Tk in its own process) |
 | `ui/jobs.py` | Single-worker job queue (keeps one GPU model at a time) over `ops`, live logs incl. pipeline warnings |

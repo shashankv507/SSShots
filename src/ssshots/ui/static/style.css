@@ -237,6 +237,7 @@ dialog.picker[aria-busy=true] .dirs { opacity: .5; }
 .track { border-top: 1px solid var(--line); padding: 8px 0; display: grid; gap: 6px; }
 .track audio { width: 100%; height: 36px; }
 .track.off { opacity: .6; } .warn-text { color: var(--warn); }
+#pk-find { margin-top: 8px; } #pk-find .row input { flex: 1; min-width: 0; } #pk-find .row { flex-wrap: wrap; }
 @media (max-width: 800px) { .music-ways { grid-template-columns: 1fr; } }
 .slides { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin: 8px 0; }
 .slide { position: relative; display: block; border-radius: 6px; overflow: hidden; background: #000; aspect-ratio: 4 / 5; cursor: pointer; }

@@ -82,7 +82,17 @@ export function createPost({ api, esc, toast, state, submitJob, waitJob, shared 
               <div><b>A track that fits, from your music</b>
                 <p class="hint">Matched to the video's pace; baked in at Instagram's loudness. Only tracks with a licence in
                   <code>music/README.md</code>; a credit the licence asks for goes into the caption.</p>
-                <button type="button" id="pk-shelf">Suggest tracks</button>
+                <div class="row"><button type="button" id="pk-shelf">Suggest tracks</button>
+                  <button type="button" id="pk-find-open">Find more music…</button></div>
+                <div id="pk-find" hidden>
+                  <div class="row"><select id="pk-src" aria-label="Where to search">
+                      <option value="incompetech">Kevin MacLeod (incompetech)</option><option value="jamendo">Jamendo</option></select>
+                    <input id="pk-q" type="text" maxlength="80" placeholder="mood or instrument: guitar, piano, happy…">
+                    <button type="button" id="pk-go">Search</button></div>
+                  <p class="hint">Only tracks free to use in videos: CC BY (the credit goes into your caption) or CC0. Searching
+                    sends only the words you type; empty matches the video's pace. Some artists register their music for
+                    copyright matching, so Instagram may still flag a track: if it does, pick another.</p>
+                  <div id="pk-found"></div></div>
                 <div id="pk-tracks"></div></div>
             </div>
           </section>
@@ -348,6 +358,39 @@ export function createPost({ api, esc, toast, state, submitJob, waitJob, shared 
       } catch (err) { toast(err.message, true); }
       btn.disabled = false; btn.textContent = "Suggest tracks again";
     });
+    // ---- find and download more music (incompetech, Jamendo) ----
+    let found = [];
+    const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+    q("#pk-find-open").addEventListener("click", () => { const f = q("#pk-find"); f.hidden = !f.hidden; if (!f.hidden) q("#pk-q").focus(); });
+    const go = async () => {
+      const btn = q("#pk-go"), src = q("#pk-src").value;
+      btn.disabled = true; btn.textContent = "Searching…";
+      try {
+        const pace = P.shelf?.pace || "steady";
+        const r = await api(`/api/music/find?source=${src}&pace=${pace}&q=${encodeURIComponent(q("#pk-q").value.trim())}`);
+        found = r.items;
+        q("#pk-found").innerHTML = found.length ? found.map((x, i) => `<div class="track">
+            <div><b>${esc(x.title)}</b><span class="muted"> · ${esc(x.creator)} · ${x.bpm ? `${esc(x.bpm)} BPM · ` : ""}${mmss(x.seconds)}${x.tags.length ? ` · ${esc(x.tags.slice(0, 4).join(", "))}` : ""} · ${esc(x.licence)}</span></div>
+            <audio controls preload="none" src="${esc(x.listen)}"></audio>
+            <button type="button" data-get="${i}">Add to my music</button></div>`).join("")
+          : `<p class="hint">Nothing found: try other words${src === "jamendo" ? " (Jamendo matches every word you type)" : ""}.</p>`;
+      } catch (err) { toast(err.message, true); }
+      btn.disabled = false; btn.textContent = "Search";
+    };
+    q("#pk-go").addEventListener("click", go);
+    q("#pk-q").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } });
+    q("#pk-found").addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-get]"); if (!b) return;
+      const x = found[+b.dataset.get];
+      b.disabled = true; b.textContent = "Downloading…";
+      try {
+        const r = await api("/api/music/get", { method: "POST", body: { source: x.source, id: x.id } });
+        b.textContent = "Added ✓";
+        toast(`“${r.title}” is in your music, with its licence recorded`);
+        q("#pk-shelf").click();  // show it among the suggestions
+      } catch (err) { b.disabled = false; b.textContent = err.status === 409 ? "Already in your music" : "Add to my music"; toast(err.message, true); }
+    });
+
     q("#pk-tracks").addEventListener("click", (e) => {
       const b = e.target.closest("[data-track]"); if (!b) return;
       make(b, { track: P.shelf.tracks[+b.dataset.track].name }, "Adding it… (a few seconds)");

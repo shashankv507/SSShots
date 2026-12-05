@@ -361,3 +361,11 @@
   phone-size run. The user's own Suggest captions job worked (3 options, none dropped).
 - Full suite not completed this round: GPU busy with the user's warm director, and the CPU run was stopped by
   Claude Code for low memory (3.7 of 15.7 GB free) at ~60% of group 1, no failures up to there.
+
+<!-- 2026-12-05T12:25:32+05:30 [implementation] [working-on] PLAN_004 I4 music download -->
+- The user asked for the music download part too. Added Find more music in the post kit: incompetech's public
+  catalogue (pieces.json, 1443 tracks with BPM and feel, CC BY 4.0) and Jamendo through Openverse (CC BY/CC0 only;
+  NC, ND, SA left out; Pixabay and YouTube's library have no download API). Add to my music re-looks the track up
+  at its source by id, checks the file, saves it under a new name and writes its licence row inside the README's
+  table. Tests: 2 new (18 in test_post pass); phone-size run with real searches into the scratch project's music.
+  Full suite not rerun (memory was short and the last run was stopped for it).

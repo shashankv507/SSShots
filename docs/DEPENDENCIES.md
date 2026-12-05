@@ -127,4 +127,5 @@ Why CLIP **B-32** rather than B-16: LAION publishes its aesthetic head only for 
 
 | Service | When | What is sent |
 |---|---|---|
+| incompetech (`incompetech.com`: its catalogue, cached a week, and the track you add); Openverse (`api.openverse.org`) for Jamendo tracks | **Find more music…** / **Add to my music** in the Instagram post kit | The words you search for; then the chosen track is downloaded. |
 | OpenStreetMap Nominatim (`nominatim.openstreetmap.org`) and Photon (`photon.komoot.io`); Overpass if Photon fails | **Find exact place** in the Instagram post kit | Only a position rounded to ~10 m. Answers are cached in `.cache/places/`. Map data © OpenStreetMap contributors (ODbL). |
