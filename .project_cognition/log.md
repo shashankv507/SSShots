@@ -387,3 +387,6 @@
 
 <!-- 2026-12-05T13:02:06+05:30 [planning] [working-on] PLAN_004 I5 deferred -->
 - The user deferred publishing via the Meta API: posting goes through the Share button. PLAN_004 I1-I4 built.
+
+<!-- 2026-12-05T13:11:02+05:30 [verification] [working-on] share to Instagram confirmed on the phone -->
+- The user confirmed Share to Instagram works on their S25 Ultra (the Web Share assumption in PLAN_004).
