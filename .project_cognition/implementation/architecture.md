@@ -1,5 +1,5 @@
 ---
-active_plan: plan_004
+active_plan: plan_005
 updated: 2026-12-05
 state: plan-002-built-and-extended
 ---

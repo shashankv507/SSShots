@@ -390,3 +390,7 @@
 
 <!-- 2026-12-05T13:11:02+05:30 [verification] [working-on] share to Instagram confirmed on the phone -->
 - The user confirmed Share to Instagram works on their S25 Ultra (the Web Share assumption in PLAN_004).
+
+<!-- 2026-12-05T13:17:56+05:30 [planning] [new-plan] PLAN_005: deterministic frame order for detail tours -->
+- The user gave the full design for deterministic frame orders (strategies, path-quality score, matcher, top 3,
+  editor panel). Code facts checked. Created PLAN_005 (O1-O4), separate from PLAN_004 (I5 deferred).

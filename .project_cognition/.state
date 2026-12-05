@@ -1,1 +1,1 @@
-{ "phase": "implementation", "command": "working-on", "note": "PLAN_004 I1-I4 built, I5 deferred; open: PLAN_003 R5/R6", "timestamp": "2026-12-05T13:02:06+05:30" }
+{ "phase": "planning", "command": "new-plan", "note": "PLAN_005 deterministic frame order; starting O1", "timestamp": "2026-12-05T13:17:56+05:30" }
