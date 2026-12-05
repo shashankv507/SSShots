@@ -403,3 +403,7 @@
 <!-- 2026-12-05T13:35:10+05:30 [implementation] [working-on] PLAN_005 O1 -->
 - O1 built: streams/frame_order.py (FrameSet: features, travel by vwn_length, 15 strategies in a table, path quality Q).
   9 tests pass. Held-Karp exact up to 12 frames (0.1 s for 12), nearest neighbour + 2-opt beyond.
+
+<!-- 2026-12-05T13:37:08+05:30 [implementation] [working-on] PLAN_005 O2 -->
+- O2 built: match() (descriptors, fits, best variant per family, 0.6 F + 0.4 Q, merging, reasons, top 3, your-order
+  matches). Gate met; 16 tests pass.

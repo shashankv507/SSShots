@@ -343,3 +343,163 @@ def order_by(key: str, boxes: Sequence[Sequence[float]], width: float, height: f
     if key not in STRATEGIES:
         raise ValueError(f"unknown order '{key}'; choose from {', '.join(STRATEGIES)}")
     return STRATEGIES[key][2](FrameSet(boxes, width, height, aspect))
+
+
+# --- the matcher (PLAN_005 section 4) --------------------------------------------------------------------------------
+FAMILY_PRIORITY = ["zoom_out", "sweep", "orbit", "spiral", "coverage", "smooth"]  # ties between families
+MIN_SCORE = 0.35
+MATCH_AGREEMENT = 0.8  # "your order matches ..." from this Kendall agreement
+SMOOTH_BASELINE = 0.5
+
+
+def _spearman(a: Sequence[float], b: Sequence[float]) -> float:
+    def ranks(v):
+        order = sorted(range(len(v)), key=lambda i: (_r(v[i]), i))
+        r = [0.0] * len(v)
+        k = 0
+        while k < len(order):  # average ranks for ties
+            j = k
+            while j + 1 < len(order) and _r(v[order[j + 1]]) == _r(v[order[k]]):
+                j += 1
+            for m in range(k, j + 1):
+                r[order[m]] = (k + j) / 2
+            k = j + 1
+        return np.array(r)
+    ra, rb = ranks(a), ranks(b)
+    if ra.std() < 1e-12 or rb.std() < 1e-12:
+        return 0.0
+    return float(np.corrcoef(ra, rb)[0, 1])
+
+
+def descriptors(fs: FrameSet) -> dict:
+    """The layout's shape, from frame sizes and positions (PLAN_005 section 1)."""
+    c = fs.canon
+    zs = [fs.frames[i].z for i in c]
+    pairs = [(a, b) for k, a in enumerate(c) for b in c[k + 1:]]
+
+    def inside(small, big) -> float:
+        x0, y0, x1, y1 = fs.frames[small].box
+        X0, Y0, X1, Y1 = fs.frames[big].box
+        ix, iy = max(0.0, min(x1, X1) - max(x0, X0)), max(0.0, min(y1, Y1) - max(y0, Y0))
+        return ix * iy / max((x1 - x0) * (y1 - y0), 1e-9)
+
+    def small_big(a, b):
+        return (a, b) if fs.frames[a].s <= fs.frames[b].s else (b, a)
+
+    nesting = float(np.mean([inside(*small_big(a, b)) >= 0.9 for a, b in pairs])) if pairs else 0.0
+    overlap = float(np.mean([inside(*small_big(a, b)) for a, b in pairs])) if pairs else 0.0
+    g = fs.centroid
+    r = np.array([np.linalg.norm(fs.centre(i) - g) for i in c])
+    cv = float(r.std() / r.mean()) if len(r) and r.mean() > 0.02 else math.inf
+    ang = sorted(math.atan2(*(fs.centre(i) - g)[::-1]) % (2 * math.pi) for i in c)
+    gap = max(((ang[(k + 1) % len(ang)] - ang[k]) % (2 * math.pi) for k in range(len(ang))), default=2 * math.pi) if len(ang) > 1 else 2 * math.pi
+    focus = min(c, key=lambda i: (_r(fs.frames[i].s), _r(np.linalg.norm(fs.centre(i) - g)), fs.key(i)))
+    dist = [float(np.linalg.norm(fs.centre(i) - fs.centre(focus))) for i in c]
+    return {"n": fs.n, "spread": max(zs) - min(zs) if zs else 0.0, "nesting": nesting, "overlap": overlap,
+            "elongation": fs.elongation, "radius_cv": cv, "coverage_deg": math.degrees(2 * math.pi - gap) if fs.n > 1 else 0.0,
+            "spiral": _spearman(dist, [fs.frames[i].s for i in c]) if fs.n >= 4 else 0.0,
+            "radius_spread": (max(dist) - min(d for d in dist if d > 0)) / max(dist) if fs.n > 2 and max(dist) > 0 and any(d > 0 for d in dist) else 0.0}
+
+
+def _clip(x: float) -> float:
+    return max(0.0, min(1.0, x))
+
+
+def fits(d: dict) -> dict[str, float]:
+    """How well each family suits the layout, 0-1 (PLAN_005 section 4; thresholds pinned by the layout tests)."""
+    n = d["n"]
+    return {
+        "zoom_out": _clip(0.7 * d["nesting"] + 0.3 * min(1.0, d["spread"] / 1.5)) if n >= 2 else 0.0,
+        "sweep": _clip((d["elongation"] - 0.75) / 0.2) if n >= 3 else 0.0,
+        "orbit": _clip(1 - d["radius_cv"] / 0.3) * _clip((d["coverage_deg"] - 180) / 120) if n >= 4 else 0.0,
+        # (sizes must really differ: a few percent lining up with distance by chance isn't a spiral)
+        "spiral": _clip((d["spiral"] - 0.5) / 0.4) * _clip(d["radius_spread"] / 0.5) * _clip(d["spread"] / 0.7) if n >= 5 else 0.0,
+        "coverage": _clip(0.8 * min(1.0, d["spread"] / 1.5) * (1 - d["overlap"])) if n >= 3 else 0.0,
+        "smooth": SMOOTH_BASELINE,
+    }
+
+
+def agreement(a: Sequence[int], b: Sequence[int]) -> float:
+    """Kendall agreement of two orders of the same frames: 1 = the same order, 0 = reversed."""
+    pos = {f: k for k, f in enumerate(b)}
+    pairs = [(x, y) for k, x in enumerate(a) for y in a[k + 1:]]
+    if not pairs:
+        return 1.0
+    return sum(1 for x, y in pairs if pos[x] < pos[y]) / len(pairs)
+
+
+SWEEP_WORDS = {"sweep_lr": "left-to-right", "sweep_rl": "right-to-left", "sweep_tb": "top-to-bottom", "sweep_bt": "bottom-to-top",
+               "sweep_tl_br": "diagonal (top left to bottom right)", "sweep_br_tl": "diagonal (bottom right to top left)",
+               "sweep_tr_bl": "diagonal (top right to bottom left)", "sweep_bl_tr": "diagonal (bottom left to top right)",
+               "sweep_axis": "along-the-line"}
+
+
+def reason(key: str, d: dict) -> str:
+    fam = STRATEGIES[key][0]
+    if fam == "sweep":
+        return f"Your frames lie along a line: a {SWEEP_WORDS[key]} sweep never doubles back."
+    if fam == "orbit":
+        return f"The frames sit on a ring: the camera circles once, {'clockwise' if key == 'orbit_cw' else 'anticlockwise'}."
+    if fam == "zoom_out":
+        return ("Each frame holds the last: zooming out builds to the reveal." if d["nesting"] >= 0.5 else
+                "From the smallest detail to the widest view: it builds to the reveal.")
+    if fam == "spiral":
+        return "The frames grow away from the smallest one: spiralling out widens step by step."
+    if fam == "coverage":
+        return "It starts with the widest frame, then each one shows the most new ground."
+    return "The shortest, smoothest camera path: no crossings and little doubling back."
+
+
+def match(boxes: Sequence[Sequence[float]], width: float, height: float, aspect: float = 16 / 9,
+          current: Sequence[int] | None = None, top: int = 3, key: str | None = None) -> dict:
+    """Score the frames against every strategy (PLAN_005 section 4).
+
+    Returns {current: {quality, matches}, options: [...]}: up to `top` options scoring at least MIN_SCORE, best first,
+    each {key, family, name, reason, order, quality, fit, score, agreement, also}. With `key`, just that strategy.
+    `current` is the user's order (default: the order of `boxes`)."""
+    fs = FrameSet(boxes, width, height, aspect)
+    cur = list(current) if current is not None else list(range(fs.n))
+    d = descriptors(fs)
+    f = fits(d)
+    rows = []
+    for k, (fam, name, fn) in STRATEGIES.items():
+        o = fn(fs)
+        q = fs.quality(o)["q"]
+        rows.append({"key": k, "family": fam, "name": name, "order": o, "quality": q, "fit": round(f[fam], 3),
+                     "score": round(0.6 * f[fam] + 0.4 * q / 100, 4), "agreement": round(100 * agreement(cur, o))})
+    for r in rows:
+        r["reason"] = reason(r["key"], d)
+    current_q = fs.quality(cur)["q"]
+    # "your order matches ...": one per family (its closest variant), only families that suit the layout, at most 2
+    close: dict[str, dict] = {}
+    for r in rows:
+        if r["agreement"] >= 100 * MATCH_AGREEMENT and (f[r["family"]] >= 0.3 or r["family"] == "smooth"):
+            if r["family"] not in close or r["agreement"] > close[r["family"]]["agreement"]:
+                close[r["family"]] = r
+    matches = [{"key": r["key"], "name": r["name"], "agreement": r["agreement"]}
+               for r in sorted(close.values(), key=lambda r: (-r["agreement"], -r["score"], list(STRATEGIES).index(r["key"])))][:2]
+    if key is not None:
+        if key not in STRATEGIES:
+            raise ValueError(f"unknown order '{key}'")
+        return {"current": {"quality": current_q, "matches": matches}, "options": [r | {"also": []} for r in rows if r["key"] == key],
+                "descriptors": d}
+    # each family's best variant: highest quality; ties: the table's reading order
+    best: dict[str, dict] = {}
+    for r in rows:
+        b = best.get(r["family"])
+        if b is None or r["quality"] > b["quality"] + 1e-9:
+            best[r["family"]] = r
+    ranked = sorted(best.values(), key=lambda r: (-r["score"], FAMILY_PRIORITY.index(r["family"])))
+    options: list[dict] = []
+    for r in ranked:  # merge strategies that give the same order into the better-ranked one
+        same = next((o for o in options if o["order"] == r["order"]), None)
+        if same is not None:
+            if r["family"] == "smooth" or r["fit"] >= 0.5:
+                same["also"].append(r["name"])
+            continue
+        options.append(r | {"also": []})
+    for o in options:
+        if any(a == "Smooth path" for a in o["also"]):
+            o["reason"] += " It's also the smoothest path."
+    options = [o for o in options if o["score"] >= MIN_SCORE][:top]
+    return {"current": {"quality": current_q, "matches": matches}, "options": options, "descriptors": d}

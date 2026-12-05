@@ -7,7 +7,7 @@ import random
 
 import pytest
 
-from ssshots.streams.frame_order import STRATEGIES, FrameSet, order_by
+from ssshots.streams.frame_order import STRATEGIES, FrameSet, agreement, match, order_by
 
 W, H = 6000, 4000
 
@@ -101,3 +101,53 @@ def test_identical_boxes_and_edge_cases():
     assert order_by("smooth", [box(1000, 1000, 400)], W, H) == [0] and order_by("orbit_cw", [], W, H) == []
     with pytest.raises(ValueError):
         order_by("random", ROW, W, H)
+
+
+# --- O2: the matcher -------------------------------------------------------------------------------------------------
+SPIRAL = [box(3000, 2000, 300)] + [box(3000 + r * math.cos(a), 2000 + r * math.sin(a), 300 + r / 2)
+                                    for r, a in [(600, 0.0), (800, 1.6), (1000, 3.1), (1200, 4.7), (1500, 0.8), (1700, 2.4)]]
+
+
+@pytest.mark.parametrize("name,family", [("row", "sweep"), ("ring", "orbit"), ("nested", "zoom_out"), ("scatter", "smooth")])
+def test_known_layouts_rank_the_expected_strategy_first(name, family):
+    m = match(LAYOUTS[name], W, H)
+    assert m["options"][0]["family"] == family, [(o["key"], o["score"]) for o in m["options"]]
+    assert 1 <= len(m["options"]) <= 3 and all(o["score"] >= 0.35 for o in m["options"])
+    assert all(o["reason"] and o["reason"][0].isupper() for o in m["options"])          # plain words, a sentence
+    assert len({tuple(o["order"]) for o in m["options"]}) == len(m["options"])            # no two options alike
+
+
+def test_spiral_layout_and_reasons():
+    m = match(SPIRAL, W, H)
+    assert m["options"][0]["key"] == "spiral_out"
+    row = match(ROW, W, H)["options"][0]
+    assert row["key"] == "sweep_lr" and "Smooth path" in row["also"] and "smoothest" in row["reason"]
+    assert "line" in row["reason"] and "ring" in match(RING, W, H)["options"][0]["reason"]
+    assert "holds the last" in match(NESTED, W, H)["options"][0]["reason"]
+
+
+def test_matcher_is_stable_and_shuffle_proof():
+    for frames in [*LAYOUTS.values(), SPIRAL]:
+        a, b = match(frames, W, H), match(frames, W, H)
+        assert a == b
+        idx = list(range(len(frames)))
+        random.Random(7).shuffle(idx)
+        shuffled = [frames[i] for i in idx]
+        c = match(shuffled, W, H, current=[idx.index(k) for k in range(len(frames))])  # the same current order
+        assert [o["key"] for o in c["options"]] == [o["key"] for o in a["options"]]
+        assert [boxes_in(o["order"], shuffled) for o in c["options"]] == [boxes_in(o["order"], frames) for o in a["options"]]
+        assert c["current"]["quality"] == a["current"]["quality"]
+
+
+def test_your_order_and_single_strategy():
+    m = match(ROW, W, H, current=[0, 1, 2, 3, 4])
+    assert m["current"]["quality"] > 90 and m["current"]["matches"][0]["key"] == "sweep_lr"
+    assert len(m["current"]["matches"]) <= 2                                            # not every tie listed
+    zig = match(ROW, W, H, current=[0, 4, 1, 3, 2])
+    assert zig["current"]["quality"] < 60 and zig["current"]["matches"] == []
+    assert agreement([0, 1, 2], [0, 1, 2]) == 1.0 and agreement([0, 1, 2], [2, 1, 0]) == 0.0
+    one = match(RING, W, H, key="orbit_ccw")
+    assert [o["key"] for o in one["options"]] == ["orbit_ccw"] and one["options"][0]["order"] == FrameSet(RING, W, H).orbit(False)
+    with pytest.raises(ValueError):
+        match(RING, W, H, key="nope")
+    assert match([box(1000, 1000, 400)], W, H)["current"]["quality"] == 100.0
