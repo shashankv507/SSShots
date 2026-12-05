@@ -7,7 +7,7 @@ state: plan-002-built-and-extended
 
 **Status:** PLAN_001 (MVP) and PLAN_002 (UI-1..UI-4) are built, then extended at the user's request: workflow-based UI,
 tour controls, video formats, AI director, directions, frame sizes, whole-photo framing, exports, folder dialog.
-**Next:** PLAN_003, remote control from a phone, with uploads from the phone (R1 phone sign-in, R2 job queue, R3 phone layout, R4 uploads from the phone built; R5 light media and downloads next). **Open:** gate G1 (the user's labels). Gate G2 was met on real photos. User guide: `docs/USAGE.md`.
+**Now:** PLAN_004, Instagram posts (I1 post kit built). **Also open:** PLAN_003, remote control from a phone, with uploads from the phone (R1 phone sign-in, R2 job queue, R3 phone layout, R4 uploads from the phone built; R5 light media and downloads next). **Open:** gate G1 (the user's labels). Gate G2 was met on real photos. User guide: `docs/USAGE.md`.
 
 ## Key design points (AI director, directions, frame sizes)
 - **One approach, many directions.** A direction is a text file of parts; `parse_brief` gives each step only its own parts.
@@ -57,6 +57,21 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
   flicks); a second finger anywhere puts the frame back and lets OSD pinch. Handles get a 44 px grab area on coarse
   pointers. Fixed on the way: pressing the selected frame re-selected it, which redrew it and lost every drag (mouse too).
 - Web app manifest and icons are open before sign-in (browsers fetch them without the cookie).
+
+## Key design points (Instagram post kit, PLAN_004 I1)
+- `social/post.py` + `social/places.py` + `static/post.js`; endpoints `GET/PUT /api/{slug}/post/{stream}/{export_id}` and
+  `.../cover?t=` (one frame, FFmpeg). The kit: ffprobe of the export -> `checks()` (shape via `ASPECTS` within 2%,
+  3 s-15 min, >3 min warn, 1080 short side, 23-60 fps, H.264/AAC, 300 MB API limit) with verdict reel/feed/wide.
+- Place: `places.nearest()` = k-d tree on unit vectors over `reverse_geocoder`'s rg_cities1000.csv (loaded once, ~1 s),
+  country names from `social/countries.py`; "near" past 2 km, no town past 25 km. Tours use the first photo with GPS,
+  montages the most common place. Month only when `time_confidence >= 0.5`.
+- Caption template = tour story + "📍 place · Month YYYY"; hashtags = place parts + #photowalk #travelphotography, max 5
+  (Instagram's app limit since Dec 2025). Drafts in `out/<slug>/instagram/<stream>_<id>.json`, validated
+  (`clean_draft`: 2200 chars, 5 tags, tag syntax); the page autosaves (600 ms) and never touches overrides.yaml.
+- Share: two taps (download via `phoneplay.fetchVideo`, reusing a played copy; then `navigator.share({files})`, since
+  the share sheet needs a fresh tap); the caption goes to the clipboard first (Instagram ignores shared text).
+- 9:16 version: the page queues plan (`photos`, `set.aspect=9:16`; montage: its last plan settings) + render, then opens
+  the new export's kit. "Fit frames for 9:16 first" sets the editor's format and tour set.
 
 ## Key design points (uploads from the phone, PLAN_003 R4)
 - `ui/uploads.py` + `static/upload.js`. Protocol: `POST /api/{slug}/uploads` {name, size, modified} gives an id derived
@@ -159,6 +174,7 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
 | `core/cancel.py` | Cancelling a running job: thread-local token, `Cancelled` (BaseException), `check()` |
 | `ui/uistate.py` | Editor state kept on the laptop for every device (tray, versions, tour photos, direction) |
 | `ui/uploads.py` | Photos and videos sent from the phone: resumable pieces, checks, no overwrites, duplicates skipped, capture-date report |
+| `social/post.py`, `social/places.py` | Instagram post kit: format checks, offline place from GPS, caption/hashtag suggestions, drafts, cover frame |
 | `ui/remote.py` | Phone access (PLAN_003 R1): `RemoteStore` (pairing token and sessions as SHA-256 hashes in `%LOCALAPPDATA%\SSShots\remote.json`, 30-day sliding sessions, 5 wrong codes per 15 min), device names, `tailscale_name()`, pairing QR (segno) |
 | `ui/folders.py` | Add folder: places, listing with time-limited recursive photo/clip counts, Windows' folder window (Tk in its own process) |
 | `ui/jobs.py` | Single-worker job queue (keeps one GPU model at a time) over `ops`, live logs incl. pipeline warnings |

@@ -11,7 +11,7 @@ supersedes: none (runs alongside PLAN_003, whose R5/R6 stay open)
 | Phase | State |
 |---|---|
 | I0 Decisions | **Done** (2026-12-05): Creator account; exact place only on request; music both ways, chosen per post |
-| I1 Post kit | In progress |
+| I1 Post kit | **Built** (2026-12-05): gate K met in tests (6) and a phone-size browser run (open from Videos, place, 5-tag cap, autosaved draft restored after reload, Get video ready then Share with the 91 MB file and the caption on the clipboard, 9:16 version queues plan+render). Waiting for the user's phone: Instagram in Android's share sheet |
 | I2 AI caption, hashtags, carousel | Not started |
 | I3 Exact place on request | Not started |
 | I4 Music: trending-ready and vibe match | Not started |

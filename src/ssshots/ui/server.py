@@ -31,6 +31,7 @@ from ..core.schema import MediaIndex, MediaKind
 from ..core.workspace import Workspace
 from ..ingest import proxies
 from . import edits, folders, remote, studio, tune, uistate, uploads
+from ..social import post
 from .jobs import FINISHED, KINDS, JobManager
 
 STATIC = Path(__file__).parent / "static"
@@ -583,6 +584,39 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None, *, remote_po
         except PermissionError as e:
             raise HTTPException(409, "The video is open somewhere (a player or an export): close it and try again") from e
         return {"deleted": export_id}
+
+    # --- Instagram post kit (PLAN_004 I1) -------------------------------------------------------------------
+    def _export(slug: str, stream: str, export_id: str):
+        from ..ops import exports as all_exports
+
+        if stream not in STREAMS or not post.EXPORT_ID.fullmatch(export_id):
+            raise HTTPException(400, "not an export")
+        ws = reg.get(slug)
+        e = next((e for e in all_exports(ws) if e["stream"] == stream and e["id"] == export_id), None)
+        if e is None:
+            raise HTTPException(404, "This video isn't in the exports any more")
+        return ws, e
+
+    @app.get("/api/{slug}/post/{stream}/{export_id}")
+    def post_kit(slug: str, stream: str, export_id: str) -> dict:
+        ws, e = _export(slug, stream, export_id)
+        return post.kit(ws, e, _index(ws), load_overrides(ws.overrides_path))
+
+    @app.put("/api/{slug}/post/{stream}/{export_id}")
+    def post_save(slug: str, stream: str, export_id: str, body: dict = Body(...)) -> dict:
+        ws, e = _export(slug, stream, export_id)
+        try:
+            d = post.clean_draft(body, post.probe(e["video"])["seconds"])
+        except ValueError as err:
+            raise HTTPException(400, str(err)) from err
+        post.save_draft(ws.out_dir, stream, export_id, d)
+        return d
+
+    @app.get("/api/{slug}/post/{stream}/{export_id}/cover")
+    def post_cover(slug: str, stream: str, export_id: str, t: float = 0.0):
+        _ws, e = _export(slug, stream, export_id)
+        return Response(post.cover_jpeg(e["video"], t, post.probe(e["video"])["seconds"]), media_type="image/jpeg",
+                        headers={"Cache-Control": "max-age=3600"})
 
     @app.get("/api/{slug}/file")
     def out_file(slug: str, path: str):

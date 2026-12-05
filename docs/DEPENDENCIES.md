@@ -45,6 +45,7 @@ Python **3.12** (via `uv python install 3.12`). Install: `uv sync --extra ml`.
 | ruamel-yaml | 0.19.1 | Local UI: edits `overrides.yaml` / `labels.yaml` without losing your comments |
 | bitsandbytes | 0.50.2 | Loads the AI director's model in 4 bits so it fits the 4 GB GPU |
 | accelerate | 1.16.0 | Places the 4-bit model on the GPU while loading |
+| reverse_geocoder | 1.5.1 | Instagram post kit: the nearest town to a photo's GPS, offline. Only its bundled GeoNames table (places of 1000+ people) is used (LGPL-2.1; data CC BY 4.0, geonames.org). Country names: `social/countries.py`, from GeoNames too |
 
 ### AI/audio (`ml` extra)
 

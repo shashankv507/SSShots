@@ -1,0 +1,181 @@
+// Instagram post kit for one export (PLAN_004 I1): format check (and a 9:16 version), cover, place, caption,
+// up to five hashtags, then Copy caption + Share to Instagram (phone) or Download. The draft is saved on the laptop
+// (out/<project>/instagram/), so the phone and the laptop see the same one. Nothing is posted from here.
+
+import { fetchVideo } from "./phoneplay.js";
+
+const TAG = /^#[\p{L}\p{N}][\p{L}\p{N}_]{0,99}$/u;
+
+export function createPost({ api, esc, toast, state, submitJob, waitJob, shared }) {
+  let P = null;  // the open kit
+
+  const tagOf = (text) => {
+    const words = String(text).match(/[\p{L}\p{N}]+/gu) || [];
+    return words.length ? "#" + words.map((w) => (w === w.toLowerCase() ? w[0].toUpperCase() + w.slice(1) : w)).join("") : "";
+  };
+  const postText = () => [P.caption.trim(), P.tags.join(" ")].filter(Boolean).join("\n\n");
+  const file = (p) => `/api/${state.slug}/file?path=${encodeURIComponent(p)}`;
+
+  async function view(main, stream, id) {
+    const k = await api(`/api/${state.slug}/post/${stream}/${id}`);
+    const d = k.draft || {};
+    P = { k, stream, id, caption: d.caption ?? k.suggested.caption, tags: d.hashtags ?? k.suggested.hashtags,
+          place: d.place ?? k.place, cover: d.cover_t ?? Math.min(1, k.info.seconds / 2), blob: null, timer: 0 };
+    const sec = k.info.seconds, mark = { ok: "✓", warn: "!", bad: "✗" };
+    const canShare = !!(navigator.canShare && navigator.canShare({ files: [new File([""], "v.mp4", { type: "video/mp4" })] }));
+    main.innerHTML = `<a class="crumb" href="#/videos">‹ Videos</a>
+      <div class="page-head"><h1>Instagram post</h1><span class="muted">${esc(k.title)} · ${esc(k.info.width)}×${esc(k.info.height)} · ${esc(sec)} s</span></div>
+      <div class="post-grid">
+        <div class="post-media"><video controls preload="metadata" poster="/api/${state.slug}/post/${stream}/${id}/cover?t=${P.cover}" src="${file(k.file)}#t=${P.cover}"></video></div>
+        <div class="post-side">
+          <section class="post-sec"><h2>Format</h2>
+            <ul class="checks">${k.check.items.map((c) => `<li class="${c.state}"><b>${mark[c.state]}</b> ${esc(c.text)}</li>`).join("")}</ul>
+            ${k.check.verdict !== "reel" ? `<div class="row"><button class="primary" id="pk-916">Make a 9:16 version</button>
+              ${stream === "detail_tour" && k.photos.length ? `<button id="pk-916-edit" title="Opens the tour editor in 9:16, so you can fit the frames first">Fit frames for 9:16 first</button>` : ""}</div>` : ""}
+          </section>
+          <section class="post-sec"><h2>Cover</h2>
+            <div class="cover-row"><img id="pk-cover" alt="Cover" src="">
+              <div><label>Moment <input id="pk-t" type="range" min="0" max="${sec}" step="0.1" value="${P.cover}"></label>
+                <p class="muted small-note" id="pk-tv"></p>
+                <a class="button" id="pk-cover-dl" download="cover.jpg" href="">Save cover</a>
+                <p class="hint">Instagram: <em>Edit cover → Add from camera roll</em>, or pick the same moment there.</p></div></div>
+          </section>
+          <section class="post-sec"><h2>Place</h2>
+            <input id="pk-place" type="text" maxlength="200" placeholder="Where was it? (e.g. Hampi, Karnataka)" value="${esc(P.place?.label || "")}">
+            <p class="hint">${k.gps ? `From the GPS of ${stream === "detail_tour" ? "the photo" : "the photos"}, found on this laptop (nothing sent anywhere).` : `No GPS in ${stream === "detail_tour" ? "the photo" : "these photos and clips"}: type the place.`}
+              In Instagram, tap <em>Add location</em> and pick it.</p>
+          </section>
+          <section class="post-sec"><h2>Caption</h2>
+            <textarea id="pk-caption" rows="6" maxlength="${k.limits.caption}" placeholder="What should people know? The first line is what they see before “more”.">${esc(P.caption)}</textarea>
+            <p class="muted small-note" id="pk-count"></p>
+          </section>
+          <section class="post-sec"><h2>Hashtags <span class="muted" id="pk-tagn"></span></h2>
+            <div class="chips" id="pk-tags"></div>
+            <input id="pk-tag-add" type="text" placeholder="Add a hashtag and press Enter" autocapitalize="off">
+            <div class="chips tag-sugg" id="pk-sugg"></div>
+            <p class="hint">Instagram allows ${k.limits.tags}. Pick ones that describe this post: the place first.</p>
+          </section>
+          ${k.info.acodec ? "" : `<section class="post-sec"><h2>Music</h2><p class="hint">The video has no sound. In Instagram, tap the music note:
+            a trending track (marked ↗) helps views; or pick one that fits the mood.</p></section>`}
+          <div class="post-actions">
+            <button id="pk-copy">Copy caption</button>
+            ${canShare ? `<button class="primary" id="pk-share">Get video ready (${esc(k.info.mb)} MB)</button>` : ""}
+            <a class="button ${canShare ? "" : "primary"}" href="${file(k.file)}" download="${esc(k.download)}">Download video</a>
+          </div>
+          <p class="hint" id="pk-saved"></p>
+        </div>
+      </div>`;
+    window.scrollTo(0, 0);
+    const q = (s) => main.querySelector(s);
+    const coverUrl = () => `/api/${state.slug}/post/${stream}/${id}/cover?t=${P.cover}`;
+    const showCover = () => { q("#pk-cover").src = coverUrl(); q("#pk-cover-dl").href = coverUrl(); q("#pk-tv").textContent = `${(+P.cover).toFixed(1)} s`; };
+    const count = () => {
+      const n = P.caption.length, first = P.caption.split("\n")[0];
+      q("#pk-count").textContent = `${n} / ${k.limits.caption}${first.length > k.limits.hook ? ` · the first line is ${first.length} characters: people see ${k.limits.hook} before “more”` : ""}`;
+    };
+    const renderTags = () => {
+      q("#pk-tagn").textContent = `${P.tags.length} / ${k.limits.tags}`;
+      q("#pk-tags").innerHTML = P.tags.map((t, i) => `<span class="chip">${esc(t)} <button type="button" data-rm="${i}" aria-label="Remove ${esc(t)}">×</button></span>`).join("");
+      const placeTags = (P.place?.label || "").replace(/^near /, "").split(",").map(tagOf);
+      const sugg = [...new Set([...placeTags, ...k.suggested.hashtags])].filter((t) => t && !P.tags.some((x) => x.toLowerCase() === t.toLowerCase()));
+      q("#pk-sugg").innerHTML = P.tags.length < k.limits.tags ? sugg.map((t) => `<button type="button" class="chip add" data-add="${esc(t)}">+ ${esc(t)}</button>`).join("") : "";
+      q("#pk-tag-add").disabled = P.tags.length >= k.limits.tags;
+    };
+    const save = () => {
+      clearTimeout(P.timer);
+      const st = P;
+      P.timer = setTimeout(async () => {
+        try {
+          await api(`/api/${state.slug}/post/${stream}/${id}`, { method: "PUT", body: { caption: st.caption, hashtags: st.tags, place: st.place, cover_t: st.cover } });
+          if (P === st) q("#pk-saved").textContent = "Draft saved on the laptop";
+        } catch (e) { toast(e.message, true); }
+      }, 600);
+    };
+    const addTag = (raw) => {
+      let t = raw.trim().replace(/\s+/g, "");
+      if (!t) return;
+      if (!t.startsWith("#")) t = "#" + t;
+      if (!TAG.test(t)) return toast(`${t}: letters, digits and _ only`, true);
+      if (P.tags.length >= k.limits.tags) return toast(`Instagram allows ${k.limits.tags} hashtags`, true);
+      if (!P.tags.some((x) => x.toLowerCase() === t.toLowerCase())) P.tags.push(t);
+      renderTags(); save();
+    };
+    showCover(); count(); renderTags();
+
+    q("#pk-t").addEventListener("input", (e) => { P.cover = +e.target.value; q("#pk-tv").textContent = `${P.cover.toFixed(1)} s`; });
+    q("#pk-t").addEventListener("change", () => { showCover(); const v = q(".post-media video"); if (v && v.src && !v.src.startsWith("blob:")) v.currentTime = P.cover; save(); });
+    q("#pk-caption").addEventListener("input", (e) => { P.caption = e.target.value; count(); save(); });
+    q("#pk-place").addEventListener("input", (e) => {
+      const label = e.target.value.trim(), old = P.place?.label || "";
+      P.place = label ? (label === k.place?.label ? k.place : { label, source: "typed" }) : null;
+      // keep the caption's place line in step with the field
+      if (old && P.caption.includes(`📍 ${old}`)) P.caption = P.caption.replace(`📍 ${old}`, label ? `📍 ${label}` : "").trim();
+      else if (!old && label && !P.caption.includes("📍")) P.caption = [P.caption.trim(), `📍 ${label}`].filter(Boolean).join("\n\n");
+      q("#pk-caption").value = P.caption; count(); renderTags(); save();
+    });
+    q("#pk-tags").addEventListener("click", (e) => { const b = e.target.closest("[data-rm]"); if (b) { P.tags.splice(+b.dataset.rm, 1); renderTags(); save(); } });
+    q("#pk-sugg").addEventListener("click", (e) => { const b = e.target.closest("[data-add]"); if (b) addTag(b.dataset.add); });
+    q("#pk-tag-add").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); addTag(e.target.value); e.target.value = ""; } });
+    q("#pk-copy").addEventListener("click", () => copy(postText()));
+    q("#pk-share")?.addEventListener("click", (e) => share(e.currentTarget));
+    q("#pk-916")?.addEventListener("click", (e) => remake(e.currentTarget));
+    q("#pk-916-edit")?.addEventListener("click", () => {
+      localStorage.setItem("ssshots.aspect", "9:16"); shared.set("tour_set", k.photos);
+      location.hash = `#/edit/tour/${k.photos[0]}`;
+    });
+  }
+
+  async function copy(text) {
+    try { await navigator.clipboard.writeText(text); }
+    catch {  // older browsers / no permission: the textarea way
+      const t = document.createElement("textarea"); t.value = text; document.body.append(t); t.select();
+      document.execCommand("copy"); t.remove();
+    }
+    toast("Caption and hashtags copied: paste them in Instagram");
+  }
+
+  // Two taps: the download can take a while, and the browser only lets a tap open the share sheet straight away.
+  async function share(btn) {
+    const st = P;
+    if (!st.blob) {
+      btn.disabled = true;
+      try {
+        st.blob = await fetchVideo(file(st.k.file), (got, total) => {
+          btn.textContent = total ? `Getting video ${Math.floor((got / total) * 100)}%…` : `Getting video ${(got / 1e6).toFixed(1)} MB…`;
+        });
+        btn.textContent = "Share to Instagram";
+      } catch (e) { btn.textContent = "Get video ready (try again)"; toast(e.message, true); }
+      btn.disabled = false;
+      return;
+    }
+    const f = new File([st.blob], st.k.download, { type: "video/mp4" });
+    try {
+      await navigator.clipboard.writeText(postText()).catch(() => {});
+      toast("Caption copied: paste it in Instagram");
+      await navigator.share({ files: [f] });
+    } catch (e) { if (e.name !== "AbortError") toast(`Couldn't share: ${e.message}. Use Download video instead.`, true); }
+  }
+
+  async function remake(btn) {
+    const { k, stream } = P;
+    const tour = stream === "detail_tour";
+    if (!confirm(`Make a 9:16 version of this ${tour ? "tour" : "montage"}? It's planned and exported again (a few minutes) and becomes the ${tour ? "tour" : "montage"} in progress; this export stays. ${tour ? "Frames keep their shape, with your surround around them; to fit them to 9:16, use “Fit frames for 9:16 first”." : ""}`)) return;
+    btn.disabled = true; btn.textContent = "Making the 9:16 version…";
+    let params = { stream, set: { aspect: "9:16" } };
+    if (tour) params.photos = k.photos.map((x) => x.slice(0, 12));
+    else {
+      const card = (await api(`/api/${state.slug}/videos`)).find((v) => v.stream === stream);
+      const ps = card?.plan_settings || {};
+      params = { stream, set: { ...(ps.set || {}), aspect: "9:16" }, ...(ps.style ? { style: ps.style } : {}) };
+    }
+    const before = new Set((await api(`/api/${state.slug}/exports`)).map((x) => `${x.stream}/${x.id}`));
+    const j = await waitJob((await submitJob("plan", params, { profile: false })).id);
+    const r = j.status === "done" ? await waitJob((await submitJob("render", { stream })).id) : j;
+    if (r.status !== "done") { btn.disabled = false; btn.textContent = "Make a 9:16 version"; return; }
+    const made = (await api(`/api/${state.slug}/exports`)).find((x) => x.stream === stream && !before.has(`${x.stream}/${x.id}`));
+    toast("The 9:16 version is ready");
+    if (made && location.hash.startsWith("#/post/")) location.hash = `#/post/${made.stream}/${made.id}`;
+  }
+
+  return { view };
+}

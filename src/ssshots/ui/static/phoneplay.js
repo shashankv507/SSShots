@@ -39,6 +39,12 @@ async function download(url, onProgress, isWanted) {
   return blobUrl;
 }
 
+// The whole video as a Blob (for sharing it to another app), reusing a copy already downloaded for playing.
+export async function fetchVideo(url, onProgress = () => {}) {
+  const blobUrl = await download(url, onProgress, () => true);
+  return (await fetch(blobUrl)).blob();
+}
+
 function adopt(video) {
   const raw = video.getAttribute("src") || "";
   if (!LAPTOP.test(raw) || video.dataset.dl === "on") return;

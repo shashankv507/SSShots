@@ -1238,6 +1238,16 @@ wheels = [
 ]
 
 [[package]]
+name = "reverse-geocoder"
+version = "1.5.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+    { name = "scipy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/0b/0f/b7d5d4b36553731f11983e19e1813a1059ad0732c5162c01b3220c927d31/reverse_geocoder-1.5.1.tar.gz", hash = "sha256:2a2e781b5f69376d922b78fe8978f1350c84fce0ddb07e02c834ecf98b57c75c", size = 2246559, upload-time = "2016-09-15T16:46:46.277Z" }
+
+[[package]]
 name = "rich"
 version = "15.0.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1418,6 +1428,7 @@ dependencies = [
     { name = "pillow-heif" },
     { name = "pydantic" },
     { name = "pyyaml" },
+    { name = "reverse-geocoder" },
     { name = "rich" },
     { name = "ruamel-yaml" },
     { name = "scipy" },
@@ -1459,6 +1470,7 @@ requires-dist = [
     { name = "pillow-heif", specifier = ">=0.20" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pyyaml", specifier = ">=6.0" },
+    { name = "reverse-geocoder", specifier = ">=1.5.1" },
     { name = "rich", specifier = ">=13.9" },
     { name = "ruamel-yaml", specifier = ">=0.19.1" },
     { name = "scipy", specifier = ">=1.13" },

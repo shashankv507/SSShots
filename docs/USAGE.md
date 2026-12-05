@@ -167,6 +167,31 @@ tours (of one or several photos) and many montages.
 - An export that failed or is still running isn't listed. The newest export of each kind is stored twice (as
   `final.mp4` and in `history/`).
 
+### Instagram posts
+
+**Instagram** on an export opens its post kit. Nothing is posted from SSShots yet: the kit gets everything ready so
+posting takes a few taps in Instagram.
+
+- **Format** checks the video against Instagram's limits (shape, length 3 s-15 min, size, frame rate). Instagram posts
+  videos as Reels, so a 16:9 video shows small with wide bars: **Make a 9:16 version** plans and exports the same
+  photos (or montage) again in 9:16, and opens the new export's kit. For a tour, **Fit frames for 9:16 first** opens
+  the editor in 9:16 so you can reshape the frames before exporting.
+- **Cover**: slide to the moment you want, then **Save cover** (in Instagram: *Edit cover → Add from camera roll*).
+- **Place**: from the photo's GPS, looked up on the laptop (nothing is sent anywhere): the nearest town, region and
+  country ("near ..." when the nearest named place is over 2 km away). Type a better name if you like; in Instagram
+  tap *Add location* and pick it.
+- **Caption**: starts with the tour's story (if you chose one), the place and the month. The first line is what people
+  see before "more" (about 125 characters).
+- **Hashtags**: up to 5 (Instagram's limit): the place first, then #photowalk and #travelphotography. Tap a suggestion
+  to add it, × to remove one, or type your own.
+- **Copy caption** copies the caption with the hashtags. On the phone, **Get video ready** downloads the video, then
+  **Share to Instagram** opens Android's share sheet (choose Instagram, then *Reel*): the caption is already copied,
+  so paste it. **Download video** works everywhere.
+- Music: a tour has no sound; add a track in Instagram (trending tracks are marked ↗).
+
+The draft (caption, hashtags, place, cover moment) is saved on the laptop in `out/<folder>-<hash>/instagram/`, so the
+phone and the laptop see the same one. Your edits (`overrides.yaml`) and exports are never changed by it.
+
 ### Settings
 
 Every setting, grouped as **Quality filter, Detail Tour, Smart Montage, Montage sound, Output & general**.
@@ -334,6 +359,7 @@ The panel on the right has three tabs:
 │   ├── models/                     small model files (LAION aesthetic head)
 │   └── assets/<id[:2]>/<id>/       per file: metadata, measurements, embeddings, preview copies, 6144 px photo master
 ├── out/<folder>-<hash>/ui_state/   the editors' suggestions, versions, tour photos, direction (shared by every device)
+├── out/<folder>-<hash>/instagram/  Instagram post drafts, one per export (caption, hashtags, place, cover moment)
 ├── Pictures/SSShots from phone/    projects made from photos and videos sent from the phone (one folder each)
 ├── out/_jobs/                      the UI's job queue: one record per job (the last 200 finished are kept)
 └── out/<folder>-<hash>/            one per input folder

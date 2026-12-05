@@ -7,6 +7,7 @@ import { createTimeline } from "./timeline.js";
 import { createShared } from "./shared.js";
 import { createUpload } from "./upload.js";
 import { enablePhonePlay } from "./phoneplay.js";
+import { createPost } from "./post.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 let shared, upload;  // editor state kept on the laptop (shared.js), made once api() exists; sending from the phone
@@ -280,16 +281,16 @@ async function selectJob(id) {
 connectJobs();
 
 // ---------- router -----------------------------------------------------------------------------------
-let studio, tune, timeline;
+let studio, tune, timeline, post;
 const views = { videos: viewVideos, runs: viewRuns, media: viewMedia, decisions: viewDecisions, outputs: viewOutputs, status: viewStatus, phone: viewPhone,
                 edit: (what, id) => (what === "tour" ? studio.view(main, id) : timeline.view(main, "smart_montage")),
                 tour: (id) => studio.view(main, id), tune: (sec) => tune.view(main, sec),  // older links
                 timeline: (st) => (st === "detail_tour" ? viewVideos() : timeline.view(main, "smart_montage")),
-                compare: (st) => timeline.compare(main, st) };
+                compare: (st) => timeline.compare(main, st), post: (st, id) => post.view(main, st, id) };
 async function route() {
   const [name, ...rest] = (location.hash.replace(/^#\//, "") || "videos").split("/");
   const ctx = name === "edit" ? rest[0] : name === "tour" ? "tour" : name === "timeline" ? "montage" : name;  // which editor, if any
-  const section = ["edit", "tour", "timeline", "compare"].includes(name) ? "videos" : name;
+  const section = ["edit", "tour", "timeline", "compare", "post"].includes(name) ? "videos" : name;
   document.querySelectorAll("#nav a, #more a, #tabbar a").forEach((a) => a.classList.toggle("active", a.dataset.view === section || a.dataset.view === name));
   $("#more").classList.toggle("active", !!document.querySelector("#more a.active")); $("#more").open = false;
   if (ctx !== "tour") studio?.leave();
@@ -665,7 +666,8 @@ async function viewVideos() {
       <div class="vthumb"><video controls preload="${x.thumb ? "none" : "metadata"}" ${x.thumb ? `poster="/api/${state.slug}/thumb/${esc(x.thumb)}"` : ""} src="${file(x.file)}${x.thumb ? "" : "#t=1"}"></video></div>
       <div class="vbody"><h2>${esc(x.title)}</h2>${x.subtitle ? `<p class="muted">${esc(x.subtitle)}</p>` : ""}
         <p class="small-note">${x.seconds ? `${x.seconds} s · ` : ""}${x.size ? `${esc(x.size.replace("x", "×"))} · ` : ""}${x.mb} MB · ${when(x.exported)}</p>
-        <div class="row"><a class="button" href="${file(x.file)}" download="${esc(x.download)}">Download</a>
+        <div class="row"><a class="button primary" href="#/post/${esc(x.stream)}/${esc(x.id)}" title="Caption, place, hashtags, cover; then share to Instagram">Instagram</a>
+          <a class="button" href="${file(x.file)}" download="${esc(x.download)}">Download</a>
           <button data-del-export>Delete</button></div>
         <p class="links">${x.photos.length ? `<a href="#/edit/tour/${esc(x.photos[0])}" data-again title="Opens these photos with their frames as they are now">Edit these photos</a>` : ""}
           ${x.report ? `<a href="${file(x.report)}" target="_blank" rel="noopener">Report</a>` : ""}</p></div></article>`;
@@ -872,6 +874,7 @@ async function viewPhone() {
   studio = createStudio({ api, esc, toast, guard, submitJob, waitJob, state, shared });
   tune = createTune({ api, esc, toast, guard, submitJob, state });
   timeline = createTimeline({ api, esc, toast, guard, submitJob, waitJob, state });
+  post = createPost({ api, esc, toast, state, submitJob, waitJob, shared });
   try { state.config = await api("/api/config"); await loadInputs(); await refreshJobs(); } catch (e) { toast(e.message, true); }
   route();
 })();

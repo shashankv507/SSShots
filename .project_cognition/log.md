@@ -320,3 +320,11 @@
 - The user switched their account to Creator and asked for the plan and its execution. Created PLAN_004 (I0-I5): post
   kit, AI caption/hashtags/carousel, exact place on request, music (trending-ready + vibe match), publish via
   Meta's API. Problem statement v4. PLAN_003 stays open (R5/R6), its download part moves into I1.
+
+<!-- 2026-12-05T11:00:18+05:30 [implementation] [working-on] PLAN_004 I1 Instagram post kit built -->
+- I1 built: Instagram on every export opens a post kit (format check + "Make a 9:16 version", cover moment, place from
+  GPS offline via reverse_geocoder's GeoNames table, caption template, up to 5 hashtags, Copy caption, Get video ready
+  then Share to Instagram on the phone, Download). Drafts in out/<slug>/instagram/. Gate K: 6 tests; phone-size browser
+  run (share called with the 91 MB file, caption on the clipboard, draft restored after reload, 9:16 jobs queued).
+  A class clash (.sugg = the editor's suggestion boxes, pointer-events none) made hashtag chips untappable: renamed.
+  Full suite on the GPU (user's go-ahead): 261 passed.
