@@ -24,6 +24,7 @@ class QualityParams(_Strict):
     """Thresholds for Phase 2 quality filtering (tuned at gate G1)."""
 
     # photos
+    auto_upright: bool = True  # stand up photos stored sideways without an orientation tag (detected; you can undo)
     min_photo_px: int = 1_000_000
     photo_sharpness_min: float = 60.0  # p90 tile Laplacian variance on the 1024 px proxy
     photo_clip_max: float = 0.35  # max fraction of clipped (near-white or near-black) pixels

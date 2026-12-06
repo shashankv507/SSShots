@@ -522,10 +522,15 @@ async function openInspector(id) {
       <label title="Your own verdict, used to measure and tune the quality check (Settings)">Your verdict <select id="label">${["", "keep", "reject", "reject:blurry", "reject:too_shaky", "reject:pocket", "reject:duplicate_of", "reject:low_resolution", "reject:overexposed", "reject:underexposed"]
         .map((v) => `<option value="${v}" ${v === (d.label || "") ? "selected" : ""}>${v || "(no label)"}</option>`).join("")}</select></label>
     </div>
+    ${isVideo ? "" : `<div class="row" style="margin-top:8px">
+      <span title="Photos stored sideways without an orientation tag are stood upright automatically; you can turn any photo">Upright:
+        ${a.turn ? (a.turn_source === "auto" ? `turned ${a.turn === 270 ? "90° left" : a.turn === 90 ? "90° right" : "180°"} automatically` : `turned ${a.turn === 270 ? "90° left" : a.turn === 90 ? "90° right" : "180°"} by you`) : (a.turn_source === "user" ? "kept as stored, by you" : "as stored")}</span>
+      <button id="rot-left" title="Turn 90° to the left">⟲</button><button id="rot-right" title="Turn 90° to the right">⟳</button>
+      ${a.turn_source === "user" ? `<button id="rot-auto" class="ghost" title="Forget your turn and let SSShots decide">Automatic</button>` : ""}</div>`}
     <p class="muted" style="font-size:12px">Saved to <code>overrides.yaml</code> and <code>labels.yaml</code>; videos pick them up the next time they're made.</p>
     ${isVideo ? videoCharts(d) : photoFacts(d)}
     <h2>Metadata</h2>
-    <dl class="kv">${[["id", a.id], ["size", `${a.width}×${a.height}`], ["rotation", a.rotation], ["duration", a.duration_s && fmtS(a.duration_s)],
+    <dl class="kv">${[["id", a.id], ["size", `${a.width}×${a.height}`], ["rotation", a.rotation], ["upright turn", a.turn ? `${a.turn}° clockwise (${a.turn_source}${a.turn_confidence ? `, confidence ${a.turn_confidence}` : ""})` : null], ["duration", a.duration_s && fmtS(a.duration_s)],
       ["fps", a.fps], ["VFR", a.is_vfr], ["HDR", a.hdr], ["bit depth", a.bit_depth], ["audio", a.has_audio],
       ["captured (UTC)", a.time_utc], ["time source", `${a.time_source ?? ""} (confidence ${a.time_confidence ?? "?"})`],
       ["device", a.device_id], ["GPS", a.gps ? `${a.gps.lat.toFixed(5)}, ${a.gps.lon.toFixed(5)}` : null]]
@@ -559,6 +564,17 @@ async function openInspector(id) {
     await api(`/api/${state.slug}/labels`, { method: "POST", body: { path: a.path, label: e.target.value || null, mtime: cur.mtime } });
     toast(e.target.value ? `Labelled ${e.target.value}` : "Label removed");
   }));
+  const rotate = (turn) => guard(async () => {  // save the turn, then re-check so the photo's copies are made upright
+    const cur = await api(`/api/${state.slug}/overrides`);
+    await api(`/api/${state.slug}/rotate/${a.id}`, { method: "POST", body: { turn, mtime: cur.mtime } });
+    toast("Turning the photo…");
+    const j = await waitJob((await submitJob("analyze")).id);
+    if (j.status === "done") { route(); openInspector(id); }
+  });
+  const turned = (by) => ((a.turn || 0) + by + 360) % 360;
+  $("#rot-left", el)?.addEventListener("click", rotate(turned(-90)));
+  $("#rot-right", el)?.addEventListener("click", rotate(turned(90)));
+  $("#rot-auto", el)?.addEventListener("click", rotate(null));
   for (const key of ["ban", "pin"]) {
     $(`#${key}`, el).addEventListener("click", guard(async (e) => {
       const on = e.target.getAttribute("aria-pressed") !== "true";

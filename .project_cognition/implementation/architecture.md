@@ -227,6 +227,7 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
 | `analyzers/embeddings.py` | CLIP embeddings: 1 per photo, 1 per second of video (window = mean of its samples); aesthetic + interest |
 | `streams/smart_montage.py` | Candidates (kept windows + photos), clock offsets, moments, joint scoring, MMR selection with quotas and rules, ordering, items (photo drift, clip framing, stabilize flag) |
 | `renderers/segments.py` | Clip → intermediate: accurate seek, HDR tonemap, CFR, optional stabilisation, framing graph, exact frame count |
+| `analyzers/orientation.py` | Upright detection for photos with no EXIF orientation tag: `tinylens/image-orientation-small` (timm, CPU), asked at 4 turns, applied only at >= 0.85; `ingest/analyze._stand_upright` decides (user `rotate:` wins) right after metadata; `AnalyzerCache` keys a turned photo's copies as `<id>~t<turn>`; `open_display_rgb(turn=)` |
 | `analyzers/stabilize.py` | PLAN_006: L1-optimal camera paths (Grundmann et al. 2011), similarity model, crop-corner constraints, framing-deviation cost; `plan` = one HiGHS LP per shot, needed crop read off the path, accepted only on a clear gain; `pixel_warp` |
 | `renderers/stabilized.py` | PLAN_006: pass 1 grey frames → motion → `stabilize.plan`; pass 2 planar YUV444 decode → warpAffine per plane → piped into the encoder (no colour conversion, no temp file) |
 | `analyzers/music.py` | Track → beats (librosa, refined onto fine onsets), downbeat phase, tempo; cached by content id |

@@ -193,6 +193,25 @@ def delete_direction(project_dir: Path, name: str) -> None:
     (_directions_dir(project_dir) / f"{name}.txt").unlink(missing_ok=True)
 
 
+def set_rotate(path: Path, asset_id: str, turn: int | None, expected_mtime: str | int | None) -> str:
+    """Set (or with None, remove) one photo's turn under `rotate:`, keyed by a 12-char id prefix."""
+    _check(path, expected_mtime)
+    data = _load(path, OVERRIDES_HEADER)
+    key = asset_id[:12]
+    m = data.get("rotate")
+    if not isinstance(m, CommentedMap):
+        m = CommentedMap(dict(m or {}))
+        data["rotate"] = m
+    for k in [k for k in m if asset_id.startswith(str(k)) or str(k).startswith(key)]:
+        del m[k]
+    if turn is not None:
+        m[key] = int(turn)
+    if not m:
+        del data["rotate"]
+    Overrides.model_validate(_plain(data))
+    return _dump(path, data)
+
+
 def set_order(path: Path, order: list[str], expected_mtime: str | int | None) -> str:
     """Replace the top-level `order:` list (file id prefixes in the wanted montage sequence); empty removes it."""
     _check(path, expected_mtime)

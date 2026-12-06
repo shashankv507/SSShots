@@ -37,8 +37,9 @@ def to_srgb(im: Image.Image) -> Image.Image:
     return im.convert("RGB")
 
 
-def open_display_rgb(path: Path, max_side: int | None = None) -> Image.Image:
-    """Decode to display orientation, sRGB, RGB; downscale (Lanczos) so the long side <= max_side."""
+def open_display_rgb(path: Path, max_side: int | None = None, turn: int = 0) -> Image.Image:
+    """Decode to display orientation, sRGB, RGB; downscale (Lanczos) so the long side <= max_side.
+    `turn`: a further clockwise turn (0/90/180/270) for a photo stored sideways without an orientation tag."""
     register_heif()
     with Image.open(path) as im:
         if max_side and im.format == "JPEG":
@@ -49,6 +50,8 @@ def open_display_rgb(path: Path, max_side: int | None = None) -> Image.Image:
         if icc:
             im.info["icc_profile"] = icc
         im = to_srgb(im)
+    if turn % 360:
+        im = im.rotate(-(turn % 360), expand=True)  # PIL turns anticlockwise
     if max_side and max(im.size) > max_side:
         im.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
     return im

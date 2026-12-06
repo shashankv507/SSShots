@@ -439,3 +439,16 @@
 - Dry run (write=False): Cubbon 7/7 reject -> keep; samples 082238 reject -> keep. Renders checked visually.
 - Tests: test_stabilize.py (9); shaky fixture now +-160/+-100 px (twice the crop margin). Full suite on the GPU
   (user allowed): 163 + 139 passed.
+
+<!-- 2026-12-06T23:18:00+05:30 [implementation] [working-on] Sideways photos stood upright -->
+- User: the last photo of the Cubbon montage (42569.jpg) was sideways. Cause: the file is stored sideways with no
+  EXIF at all (forwarded), so there was nothing to apply. Face detection tried first and dropped (user: not reliable
+  without people; it also "found" faces in foliage at wrong turns).
+- Built: scene classifier tinylens/image-orientation-small (Apache-2.0, timm, CPU, no new dependency), only for
+  untagged photos, 4-turn agreement, >= 0.85. Applied early (user's request): after metadata, before the copies
+  (preview, thumb, master) are made; originals untouched. Turned copies cached apart (`<id>~t<turn>`). User control:
+  `rotate:` in overrides.yaml, rotate buttons + Automatic in the photo panel (re-checks the folder).
+- Checked: on tagged photos x4 turns, 10/196 single-shot answers wrong, all <= 0.83. Dry run: Cubbon 42569 turned
+  270 (0.926), nothing else in Cubbon, Phone 2026-12-02 or samples. Tests: test_orientation.py (5, one with the real
+  model); full suite 168 + 139 passed.
+- The running app has the old code: its index parser forbids the new fields, so the user restarts it before analysing.

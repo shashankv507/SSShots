@@ -9,6 +9,8 @@ Example `overrides.yaml`:
     duration:
       tour-0: 4.0                           # seconds, by plan item id
     order: ["b77e02", "3fa9c1"]            # optional explicit ordering of asset ids
+    rotate:
+      ab40cd: 270                           # turn a photo clockwise to stand it upright (0 undoes an automatic turn)
 
 Planners apply overrides last and record `reason: override:<kind>`.
 """
@@ -130,6 +132,24 @@ class Overrides(BaseModel):
     duration: dict[str, float] = {}
     order: list[str] = []
     tour: dict[str, TourSpec] = {}
+    rotate: dict[str, int] = {}  # photo id prefix -> clockwise turn (0/90/180/270); wins over upright detection
+
+    @field_validator("rotate")
+    @classmethod
+    def _rotate_ok(cls, v: dict[str, int]) -> dict[str, int]:
+        for key, turn in v.items():
+            if not _ID_RE.match(key):
+                raise ValueError(f"rotate key '{key}' must be an asset-id prefix (>= 6 hex chars)")
+            if turn not in (0, 90, 180, 270):
+                raise ValueError(f"rotate '{key}': {turn} is not one of 0, 90, 180, 270")
+        return v
+
+    def turn_for(self, asset: Asset) -> int | None:
+        """The user's turn for this photo, or None when they haven't set one."""
+        for prefix, turn in self.rotate.items():
+            if _match_id(prefix, asset.id):
+                return turn
+        return None
 
     @field_validator("tour")
     @classmethod

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -7,6 +8,8 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
+# the upright detector (an 87 MB model) stays off in tests unless a test turns it on (test_orientation.py)
+os.environ.setdefault("SSSHOTS_UPRIGHT_MODEL", "off")
 
 from fixtures.make import make_all  # noqa: E402
 

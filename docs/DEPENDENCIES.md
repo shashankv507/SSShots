@@ -88,6 +88,7 @@ Downloaded automatically on first use. No accounts or tokens are needed.
 | Florence-2-base | Object boxes for tour details (people, buildings…) | Hugging Face `florence-community/Florence-2-base` | ~0.46 GB | 0.61 GB (fp16) | `~/.cache/huggingface` | MIT |
 | CLIP ViT-B-32 (OpenAI weights) | Interest + aesthetic scoring, embeddings | Hugging Face `timm/vit_base_patch32_clip_224.openai` (via open_clip) | ~0.6 GB | 1.04 GB (with the aesthetic head) | `~/.cache/huggingface` | MIT |
 | LAION aesthetic predictor v1 (ViT-B/32 linear head) | Aesthetic score | GitHub `LAION-AI/aesthetic-predictor` | 3 KB | (part of CLIP) | `.cache/models/` | MIT |
+| tinylens image-orientation-small (DINOv2 ViT-S/14) | Stands up photos stored sideways without an orientation tag | Hugging Face `tinylens/image-orientation-small` (via timm) | 87 MB | none (CPU) | `~/.cache/huggingface` | Apache 2.0 |
 | Qwen3-VL-4B-Instruct (AI director, default) | Detail tour: proposes frames, finds what you ask for, searches a photo following a direction, names and ranks frames, makes versions | Hugging Face `Qwen/Qwen3-VL-4B-Instruct` | 8.9 GB | 3.3 GB (4-bit) | `~/.cache/huggingface` | Apache 2.0 |
 | Qwen3-VL-2B-Instruct (AI director, faster) | Same, lighter: simpler picks, repeats itself more | Hugging Face `Qwen/Qwen3-VL-2B-Instruct` | 4.3 GB | 1.8 GB (4-bit) | `~/.cache/huggingface` | Apache 2.0 |
 | Silero VAD | Speech segments | bundled in the `silero-vad` package | (none) | CPU | package | MIT |

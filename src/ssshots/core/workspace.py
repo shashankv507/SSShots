@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 import xxhash
@@ -29,6 +30,25 @@ def input_slug(input_dir: Path) -> str:
     resolved = str(input_dir.resolve()).lower()
     name = re.sub(r"[^A-Za-z0-9_-]+", "-", input_dir.resolve().name).strip("-") or "input"
     return f"{name[:40]}-{xxhash.xxh3_64_hexdigest(resolved.encode("utf-8"))[:6]}"
+
+
+def _turns(assets_path: Path) -> dict[str, int]:
+    """{asset id: turn} for photos stood upright (from the media index), cached by the index's mtime."""
+    try:
+        return dict(_turns_at(str(assets_path), assets_path.stat().st_mtime_ns))
+    except OSError:
+        return {}
+
+
+@lru_cache(maxsize=8)
+def _turns_at(path: str, _mtime: int) -> tuple[tuple[str, int], ...]:
+    import json
+
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ()
+    return tuple((a["id"], int(a["turn"])) for a in data.get("assets", []) if a.get("turn"))
 
 
 @dataclass
@@ -68,7 +88,7 @@ class Workspace:
         return FileRegistry(self.cache_dir / "files.json")
 
     def cache(self) -> AnalyzerCache:
-        return AnalyzerCache(self.cache_dir)
+        return AnalyzerCache(self.cache_dir, _turns(self.assets_path))
 
     def decision_log(self, stage: str, *, append: bool = False) -> DecisionLog:
         return DecisionLog(self.out_dir / "logs" / f"{stage}.jsonl", append=append)

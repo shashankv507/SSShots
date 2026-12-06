@@ -53,6 +53,7 @@ Tune against your own labels with the Settings screen or `ssshots eval quality -
 
 | Key | Default | Cost | What it does | When to change |
 |---|---|---|---|---|
+| `auto_upright` | `true` | 🧠 re-analysis | Stand up photos stored sideways or upside down that have no orientation tag (often photos forwarded through chat apps). A scene classifier decides, only when sure; you can turn any photo yourself in its panel (saved as `rotate:` in overrides.yaml). | A photo is turned wrongly (or use the rotate buttons). |
 | `min_photo_px` | `1000000` | ⚡ instant | Photos with fewer pixels are rejected (`low_resolution`). | Old/low-res cameras. |
 | `photo_sharpness_min` | `60.0` | ⚡ instant | Minimum 90th-percentile tile sharpness: below is `blurry`. Measuring the *sharpest* tiles keeps shallow-depth-of-field shots. | Labels disagree on blur. |
 | `photo_clip_max` | `0.35` | ⚡ instant | Max fraction of near-white / near-black pixels before `overexposed` / `underexposed`. | High-key or night photography. |

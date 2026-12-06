@@ -35,13 +35,21 @@ def params_hash(params: BaseModel | Mapping[str, Any] | None) -> str:
 
 
 class AnalyzerCache:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, turns: dict[str, int] | None = None):
         self.root = root
         self.hits = 0
         self.misses = 0
+        # photos stood upright by a turn (Asset.turn): everything cached about their pixels lives apart, keyed by the
+        # turn, so a turned photo never reuses copies or measurements made sideways (and undoing it finds the old ones)
+        self.turns: dict[str, int] = dict(turns or {})
 
     def asset_dir(self, asset_id: str) -> Path:
-        return self.root / "assets" / asset_id[:2] / asset_id
+        turn = self.turns.get(asset_id, 0)
+        return self.root / "assets" / asset_id[:2] / (f"{asset_id}~t{turn}" if turn else asset_id)
+
+    def unturned(self) -> AnalyzerCache:
+        """The same cache without turns: for facts about the file as stored (such as which way is up)."""
+        return AnalyzerCache(self.root)
 
     def path_for(self, asset_id: str, analyzer: str, version: int, params=None, ext: str = "json") -> Path:
         return self.asset_dir(asset_id) / f"{analyzer}@{version}-{params_hash(params)}.{ext}"

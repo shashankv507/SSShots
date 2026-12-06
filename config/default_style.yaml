@@ -14,6 +14,7 @@ seed: 0
 
 quality:                  # Phase 2 filters; tune with `ssshots eval quality`
   # photos
+  auto_upright: true            # stand up photos stored sideways without an orientation tag (you can undo)
   min_photo_px: 1000000
   photo_sharpness_min: 60.0     # p90 tile Laplacian variance on the 1024 px proxy
   photo_clip_max: 0.35          # max fraction of clipped pixels

@@ -63,6 +63,39 @@
           "title": "Rotation",
           "type": "integer"
         },
+        "turn": {
+          "default": 0,
+          "title": "Turn",
+          "type": "integer"
+        },
+        "turn_source": {
+          "anyOf": [
+            {
+              "enum": [
+                "auto",
+                "user"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Turn Source"
+        },
+        "turn_confidence": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Turn Confidence"
+        },
         "duration_s": {
           "anyOf": [
             {

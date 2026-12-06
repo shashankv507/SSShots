@@ -14,7 +14,7 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..analyzers import audio_basic, photo_quality, video_quality
+from ..analyzers import audio_basic, orientation, photo_quality, video_quality
 from ..core.config import StyleConfig
 from ..core.io import write_json
 from ..core.overrides import Overrides
@@ -88,6 +88,13 @@ def analyze(ws: Workspace, style: StyleConfig, overrides: Overrides | None = Non
     assets = [metadata.apply(a, meta[a.id], proxies.PROXY_FPS) for a in assets]
     lap("metadata")
 
+    # 1b. upright: the user's turn, else (photos without an orientation tag) the detector's ---------------
+    overrides = overrides or Overrides()
+    assets = _stand_upright(assets, ws, cache, overrides, q.auto_upright, progress)
+    cache.turns = {a.id: a.turn for a in assets if a.turn}
+    computed["orientation"] = sum(a.turn_source == "auto" for a in assets)
+    lap("orientation")
+
     # 2. proxies ---------------------------------------------------------------
     need = [a for a in assets if not a.reasons and not _proxies_exist(cache, a)]
     if need:
@@ -153,7 +160,6 @@ def analyze(ws: Workspace, style: StyleConfig, overrides: Overrides | None = Non
     lap("audio")
 
     # 6. verdicts, overrides, outputs -------------------------------------------
-    overrides = overrides or Overrides()
     final: list[Asset] = []
     windows_dir = ws.index_dir / "windows"
     audio_dir = ws.index_dir / "audio"
@@ -200,6 +206,39 @@ class _NullLog:
 
     def __exit__(self, *exc: object) -> None:
         pass
+
+
+def _stand_upright(assets: list[Asset], ws: Workspace, cache, overrides: Overrides, auto: bool,
+                   progress) -> list[Asset]:
+    """Set each photo's turn: the user's (`rotate:`) wins; otherwise, for a file with no EXIF orientation tag,
+    the upright detector's when it is confident. Width and height follow the turn."""
+    stored = cache.unturned()  # which way is up is a fact about the file as stored
+    out = []
+    asked = 0
+    for a in assets:
+        if a.kind is not MediaKind.image or a.reasons:
+            out.append(a)
+            continue
+        turn, source, conf = overrides.turn_for(a), "user", None
+        if turn is None:
+            turn, source = 0, None
+            if auto:
+                found = stored.get(a.id, orientation.ANALYZER, orientation.VERSION)
+                if found is None and not orientation.has_orientation_tag(ws.input_dir / a.path):
+                    if not asked:
+                        progress("upright check: photos without an orientation tag")
+                    asked += 1
+                    found = orientation.detect_file(ws.input_dir / a.path)
+                    if "error" not in found and not found.get("skipped"):
+                        stored.put(a.id, orientation.ANALYZER, orientation.VERSION, None, found)
+                if found and found.get("turn"):
+                    turn, source, conf = int(found["turn"]), "auto", found.get("confidence")
+        update: dict = {"turn": turn, "turn_source": source if turn or source == "user" else None,
+                        "turn_confidence": conf}
+        if turn in (90, 270) and a.width and a.height:
+            update.update(width=a.height, height=a.width)
+        out.append(a.model_copy(update=update))
+    return out
 
 
 def _proxies_exist(cache, a: Asset) -> bool:

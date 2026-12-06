@@ -84,10 +84,10 @@ def make_audio_proxy(src: Path, out: Path) -> None:
     tmp.replace(out)
 
 
-def make_photo_proxies(src: Path, analysis: Path, thumb: Path) -> None:
+def make_photo_proxies(src: Path, analysis: Path, thumb: Path, turn: int = 0) -> None:
     if analysis.exists() and thumb.exists():
         return
-    im = open_display_rgb(src, max_side=PHOTO_ANALYSIS_SIDE)
+    im = open_display_rgb(src, max_side=PHOTO_ANALYSIS_SIDE, turn=turn)
     im.save(analysis, quality=92)
     im.thumbnail((THUMB_SIDE, THUMB_SIDE))
     im.save(thumb, quality=85)
@@ -96,7 +96,7 @@ def make_photo_proxies(src: Path, analysis: Path, thumb: Path) -> None:
 def ensure_photo_master(cache: AnalyzerCache, asset: Asset, src: Path) -> Path:
     out = photo_master_path(cache, asset.id)
     if not out.exists():
-        im = open_display_rgb(src, max_side=MASTER_SIDE)
+        im = open_display_rgb(src, max_side=MASTER_SIDE, turn=asset.turn)
         tmp = out.with_name(out.stem + ".part.jpg")
         im.save(tmp, quality=97, subsampling=0)  # visually lossless, ~1/5 the size of PNG
         tmp.replace(out)
@@ -118,7 +118,7 @@ def build_all(assets: list[Asset], input_dir: Path, cache: AnalyzerCache, *,
 
     def photo_job(a: Asset) -> None:
         try:
-            make_photo_proxies(input_dir / a.path, photo_proxy_path(cache, a.id), thumb_path(cache, a.id))
+            make_photo_proxies(input_dir / a.path, photo_proxy_path(cache, a.id), thumb_path(cache, a.id), a.turn)
         except Exception as e:  # noqa: BLE001
             errors[a.id] = f"proxy_failed: {e}"[:300]
 

@@ -66,6 +66,9 @@ class Asset(_Model):
     width: int | None = None  # display width, after rotation
     height: int | None = None
     rotation: int = 0
+    turn: int = 0  # photos: extra clockwise turn on top of EXIF, to stand the photo upright (0/90/180/270)
+    turn_source: Literal["auto", "user"] | None = None  # auto: upright detection; user: overrides.yaml `rotate:`
+    turn_confidence: float | None = None  # auto: the detector's score
     duration_s: float | None = None
     fps: str | None = None  # rational string, e.g. "30000/1001"
     is_vfr: bool | None = None

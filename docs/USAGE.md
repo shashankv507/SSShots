@@ -442,6 +442,23 @@ see [DEPENDENCIES.md](DEPENDENCIES.md).
   Tick marks show scene cuts; brackets under the bar show the kept windows. Hover a cell for its numbers.
 - Filter chips at the top show one reason or kind at a time.
 
+## Sideways photos
+
+Cameras record which way is up in an EXIF *Orientation* tag, and SSShots follows it. Photos forwarded through chat
+apps (or saved by some editors) lose that tag, and one stored sideways then looks sideways everywhere.
+
+- **Automatic:** for a photo *without* an orientation tag, a scene classifier (sky, ground, trees, buildings, text,
+  people; not just faces) checks which way is up, asked four times with the photo turned each way. Only a confident,
+  consistent answer turns the photo. Tagged photos are never second-guessed.
+- **Early:** the turn is decided right after the file is read, before SSShots makes its copies (preview, thumbnail,
+  full-size master), so every check, tour and montage sees the photo upright. Your original file is never changed.
+- **Your call:** the photo's panel says *turned … automatically*; ⟲ / ⟳ turn it yourself (saved as `rotate:` in
+  `overrides.yaml`, and the photo is re-checked), **Automatic** forgets your turn. Videos made before pick up the
+  turn when they are planned again (**Update preview**). Frames you drew on a photo before turning it are not
+  turned with it: draw them again.
+- `quality.auto_upright: false` turns the automatic check off. The model (`tinylens/image-orientation-small`, 87 MB,
+  Apache-2.0) downloads to `~/.cache/huggingface` the first time a photo without a tag is checked.
+
 ## Shaky clips and stabilisation
 
 Handheld clips are steadied before they are judged, the way they will look in the video:
@@ -481,6 +498,7 @@ You have three levels of control, from lightest to heaviest:
 ```yaml
 ban: ["*IMG_0042*", "3fa9c1"]        # path globs or content-id prefixes (>= 6 hex characters): never use
 pin: ["3fa9c1@12.5-16.0", "b77e02"]   # montage: always include (a clip range, or a whole file/photo)
+rotate: {ab40cd: 270}                 # turn a photo clockwise to stand it upright (0 = keep as stored)
 order: ["b77e02", "3fa9c1"]            # montage: these files swap into each other's places in this sequence (Timeline drag)
 tour:                                 # Detail Tour choices per photo (the UI writes these for you)
   "4c3027cef26f":

@@ -768,6 +768,20 @@ def create_app(project_dir: Path, inputs: list[Path] | None = None, *, remote_po
             raise HTTPException(409, str(e)) from e
         return {"mtime": m}
 
+    @app.post("/api/{slug}/rotate/{asset_id}")
+    def rotate_set(slug: str, asset_id: str, body: dict = Body(...)) -> dict:
+        """Your turn for a photo (0/90/180/270 clockwise), or `turn: null` to go back to the automatic choice.
+        The photo is stood upright at the next analysis (the UI starts one)."""
+        ws = reg.get(slug)
+        turn = body.get("turn")
+        if turn is not None and turn not in (0, 90, 180, 270):
+            raise HTTPException(400, "turn must be 0, 90, 180, 270 or null")
+        try:
+            m = edits.set_rotate(ws.overrides_path, asset_id, turn, body.get("mtime"))
+        except edits.Conflict as e:
+            raise HTTPException(409, str(e)) from e
+        return {"mtime": m}
+
     @app.get("/api/{slug}/labels")
     def labels_get(slug: str) -> dict:
         return edits.read_text(reg.get(slug).input_dir / "labels.yaml")
