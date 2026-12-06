@@ -65,7 +65,9 @@ def videos(tex: Path) -> dict[str, list[str | Path]]:
         "steady.mp4": [*_loop(tex), *tone, *_graph(still, grain), "-map", "1:a", *X264, "-c:a", "aac",
                        "-shortest", "-metadata", "creation_time=2024-05-01T05:00:00Z"],
         "smooth_pan.mp4": [*_loop(tex), *_graph("crop=1280:720:x='200+60*t':y=200"), *X264],
-        "shaky.mp4": [*_loop(tex), "-vf", "crop=1280:720:x='400+24*(random(0)-0.5)*2':y='200+16*(random(1)-0.5)*2'",
+        # +-160 / +-100 px of random shake: twice the stabiliser's crop margin (12%: 77 / 43 px), so it stays shaky
+        # (at +-80 / +-50 px it is stabilised and kept)
+        "shaky.mp4": [*_loop(tex), "-vf", "crop=1280:720:x='400+160*(random(0)-0.5)*2':y='200+100*(random(1)-0.5)*2'",
                       *X264],
         "blurry.mp4": [*_loop(tex), *_graph(still, f"{grain},gblur=sigma=8"), *X264],
         "portrait.mp4": [*_loop(tex), *_graph("crop=720:1280:600:20"), *X264],

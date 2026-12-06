@@ -423,3 +423,19 @@
 <!-- 2026-12-05T14:12:22+05:30 [implementation] [working-on] Order moved to the Frame tab -->
 - At the user's suggestion the Order section moved from the Video tab to the Frame tab (under All frames, next to
   the strip it rearranges). Checked at 412 px: shown on Frame, hidden on Video, Get orders works.
+
+<!-- 2026-12-06T22:38:35+05:30 [planning] [new-plan] PLAN_006: video stabilisation (L1-optimal camera paths with crop constraint) + shake verdict judged after stabilisation -->
+## 2026-12-06
+- Created PLAN_006: all Cubbon Picnic phone clips were rejected as shaky (user labels: keep). Measured: fast shake
+  low, rejections came from slow sway; vidstab on them helped 10-20%. User: stabilisation is a must, research better.
+- PLAN_005 stays ACTIVE (O4 open); not superseded.
+
+<!-- 2026-12-06T22:38:35+05:30 [implementation] [working-on] PLAN_006 S1-S5 -->
+- Research: Gyroflow (needs gyro log), deep full-frame (too heavy), L1-optimal camera paths (chosen).
+- Built analyzers/stabilize.py, renderers/stabilized.py; verdict on shake after stabilisation, sway scores only;
+  config sway_sigma_s, sway_max, stabilize_max_crop; jitter_sigma_s 0.5 -> 0.15; VideoItem.stabilize_crop.
+- Found on the way: the solver bought margin by zooming through the scale term (bounded to +-2%); a ladder of
+  crops was slow (one solve with a framing-deviation cost instead); weights normalised to fps.
+- Dry run (write=False): Cubbon 7/7 reject -> keep; samples 082238 reject -> keep. Renders checked visually.
+- Tests: test_stabilize.py (9); shaky fixture now +-160/+-100 px (twice the crop margin). Full suite on the GPU
+  (user allowed): 163 + 139 passed.

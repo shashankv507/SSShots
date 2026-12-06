@@ -7,7 +7,7 @@ RTX 3050 Ti Laptop 4 GB, 20 threads); `uv.lock` pins the exact Python package se
 
 | Tool | Version verified | Install | Used for | Required |
 |---|---|---|---|---|
-| FFmpeg / FFprobe (Gyan **full** build) | 9.1 | `winget install Gyan.FFmpeg` | Probing, preview copies, HDR→SDR (`zscale`, `tonemap`), stabilisation (`vidstab`), encoding, assembly (`xfade`), loudness (`loudnorm`) | Yes. The "essentials" build lacks `zscale`/`vidstab`. |
+| FFmpeg / FFprobe (Gyan **full** build) | 9.1 | `winget install Gyan.FFmpeg` | Probing, preview copies, HDR→SDR (`zscale`, `tonemap`), encoding, assembly (`xfade`), loudness (`loudnorm`) | Yes. The "essentials" build lacks `zscale`. (Stabilisation is SSShots' own, with OpenCV and SciPy.) |
 | ExifTool | 13.64 | `winget install OliverBetz.ExifTool` | Capture time and time zone, device, GPS, orientation (batched) | Yes |
 | uv | 0.13.10 | `winget install astral-sh.uv` | Python 3.12 environment and packages | Yes |
 | yt-dlp | 2026.11.23 | `winget install yt-dlp.yt-dlp` | Optional: downloading licensed music | No |

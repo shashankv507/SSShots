@@ -412,6 +412,14 @@
           "title": "Stabilize",
           "type": "boolean"
         },
+        "stabilize_crop": {
+          "default": 0.0,
+          "description": "clips: most the stabiliser may crop (share of width and height); 0 with stabilize = the default 0.12",
+          "maximum": 0.3,
+          "minimum": 0,
+          "title": "Stabilize Crop",
+          "type": "number"
+        },
         "transition_in": {
           "$ref": "#/$defs/Transition",
           "default": {

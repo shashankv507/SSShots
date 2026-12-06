@@ -40,6 +40,10 @@ def _clear(a: Asset) -> Asset:
     return a.model_copy(update={"verdict": "keep", "reasons": []})
 
 
+def _aspect(a: Asset) -> float:
+    return (a.width / a.height) if a.width and a.height else 16 / 9
+
+
 def _video_metrics_job(proxy: str):
     return video_quality.video_metrics(Path(proxy))
 
@@ -130,7 +134,7 @@ def analyze(ws: Workspace, style: StyleConfig, overrides: Overrides | None = Non
                 cache.put_array(a.id, video_quality.ANALYZER, video_quality.VERSION, None, arr)
                 vmetrics[a.id] = arr
     computed["video_metrics"] = len(todo)
-    vresults = {a.id: video_quality.evaluate_video(a.id, vmetrics[a.id], a.proxy_map, q) for a in videos}
+    vresults = {a.id: video_quality.evaluate_video(a.id, vmetrics[a.id], a.proxy_map, q, _aspect(a)) for a in videos}
     lap("video_quality")
 
     # 5. audio -----------------------------------------------------------------

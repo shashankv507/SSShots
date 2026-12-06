@@ -59,8 +59,11 @@ Tune against your own labels with the Settings screen or `ssshots eval quality -
 | `dup_phash_max_distance` | `6` | ⚡ instant | Perceptual-hash distance under which two photos taken close in time count as a burst; the sharpest is kept. | Real bursts slip through (first sample set: one burst at distance 12). |
 | `dup_phash_strict_distance` | `3` | ⚡ instant | Same, for photos whose capture time is unreliable. | Rarely. |
 | `dup_max_seconds` | `10.0` | ⚡ instant | Max time between burst photos. | Slow bursts. |
-| `jitter_max` | `0.008` | ⚡ instant | Max camera shake (residual motion, fraction of the frame diagonal) before `too_shaky`. Intentional pans are not counted. | Labels say shaky clips are kept or fine clips rejected. |
-| `jitter_sigma_s` | `0.5` | ⚡ instant | Smoothing that separates intended camera motion from shake. Larger treats slower wobble as shake too. | Rarely. |
+| `jitter_max` | `0.008` | ⚡ instant | Max camera shake left *after stabilisation* (fast wobble, fraction of the frame diagonal) before `too_shaky`. Pans and following people are not counted. | Labels say shaky clips are kept or fine clips rejected. |
+| `jitter_sigma_s` | `0.15` | ⚡ instant | Time scale of shake: wobble faster than this counts as shake. Larger treats slower movement as shake too. | Rarely. |
+| `sway_sigma_s` | `0.5` | ⚡ instant | Time scale of sway: slower wandering of the camera, such as following people. Sway lowers a clip's steadiness score but never rejects it. | Rarely. |
+| `sway_max` | `0.04` | ⚡ instant | Sway (fraction of the frame diagonal) that halves a window's steadiness score, so steadier clips are picked first. | Swaying clips are picked over steady ones, or the other way round. |
+| `stabilize_max_crop` | `0.12` | ⚡ instant | How much of the frame's width and height the stabiliser may crop away to steady a clip (0.12 = zoom 1.14x). It uses only what clearly helps; steady clips are left alone. 0 turns stabilisation off. | Stabilised clips look too zoomed or soft (lower), or still shaky (higher). |
 | `min_tracking` | `0.5` | ⚡ instant | Share of a window's frames the camera-motion tracker must follow. Below it (fog, water, open sky) steadiness is unknown, so the window scores neutral (0.5) instead of "perfectly steady", and is marked `low_tracking`. | Rarely. |
 | `sharpness_rel_min` | `0.45` | ⚡ instant | A video window blurrier than this fraction of its clip's median is `blurry` (catches focus hunting, motion blur). | Labels. |
 | `video_sharpness_min` | `25.0` | ⚡ instant | Absolute sharpness floor for video (catches clips that are blurry throughout). | Labels. |

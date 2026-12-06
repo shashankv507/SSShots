@@ -12,7 +12,7 @@ Everything in this folder except this README and `labels.yaml` is git-ignored, s
 | 4 | A portrait (vertical) video | rotation metadata and 9:16 framing |
 | 5 | A clip that starts or ends in your pocket / pointing at the ground | pocket detection |
 | 6 | A slow intentional pan (landscape, street) | must be **kept** |
-| 7 | A shaky walking clip | must be **rejected** or trimmed |
+| 7 | A shaky walking clip | **stabilised** and kept if that steadies it; otherwise rejected or trimmed |
 | 8 | A burst of 5+ near-identical photos | duplicate grouping |
 | 9 | One genuinely blurry photo | blur filter |
 | 10 | One detail-rich photo of 24 MP or more (carvings, market, architecture) | Phase 3 detail tour |

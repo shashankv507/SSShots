@@ -173,7 +173,7 @@ export function createTimeline(h) {
       <p class="small-note">${esc(it.reason)}</p>
       <dl class="kv"><dt>timeline</dt><dd>${secs(it.start_f).toFixed(2)}–${secs(it.start_f + it.dur_f).toFixed(2)} s</dd>
         <dt>source</dt><dd>${esc(range)}</dd><dt>moment</dt><dd>${it.moment}</dd>
-        <dt>framing</dt><dd>${esc(it.framing)}${it.stabilize ? " · stabilised" : ""}</dd>
+        <dt>framing</dt><dd>${esc(it.framing)}${it.stabilize ? ` · stabilised${it.stabilize_crop ? ` (crops up to ${Math.round(it.stabilize_crop * 100)}%)` : ""}` : ""}</dd>
         ${Object.entries(s).filter(([k]) => k !== "moment").map(([k, v]) => `<dt>${esc(k)}</dt><dd class="mono">${typeof v === "number" ? +v.toFixed(3) : esc(v)}</dd>`).join("")}</dl>
       <div class="row" style="margin-top:10px">
         <button id="d-pin" class="toggle" aria-pressed="${it.pinned}" title="${it.kind === "clip" ? "Always include this part of the clip" : "Always include this photo"}">${it.pinned ? "✓ Always included" : "Always include"}</button>

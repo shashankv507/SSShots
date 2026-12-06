@@ -31,8 +31,11 @@ class QualityParams(_Strict):
     dup_phash_strict_distance: int = 3  # used when capture times are unreliable
     dup_max_seconds: float = 10.0
     # videos
-    jitter_max: float = 0.008  # residual RMS, fraction of frame diagonal
-    jitter_sigma_s: float = 0.5  # smoothing that separates intended motion from jitter
+    jitter_max: float = 0.008  # shake left after stabilisation, RMS, fraction of frame diagonal
+    jitter_sigma_s: float = 0.15  # time scale of shake: faster wobble than this counts as shake
+    sway_sigma_s: float = 0.5  # time scale of sway (following people, wandering): lowers steadiness, never rejects
+    sway_max: float = 0.04  # sway that halves a window's steadiness score
+    stabilize_max_crop: float = 0.12  # share of width and height the stabiliser may crop away (0.12 = zoom 1.14x); 0 = off
     min_tracking: float = 0.5  # below this share of trackable frames, steadiness is unknown: scored neutral (0.5)
     sharpness_rel_min: float = 0.45  # vs clip median
     video_sharpness_min: float = 25.0  # absolute floor, Laplacian variance on the 960 px proxy

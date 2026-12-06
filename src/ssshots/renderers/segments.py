@@ -1,8 +1,8 @@
 """Video clip segments (plan 4.7 / 4.8): cut from the original file into the common intermediate format.
 
 Per clip, one FFmpeg run from the *original* (never the proxy):
-  accurate input seek -> HDR tonemap (HLG/PQ) -> CFR at plan fps -> optional two-pass vidstab
-  -> framing (fill / blurfill / smartcrop / letterbox) -> padded to exactly dur_f frames
+  accurate input seek -> HDR tonemap (HLG/PQ) -> CFR at plan fps -> optional stabilisation (L1 camera path,
+  `renderers.stabilized`) -> framing (fill / blurfill / smartcrop / letterbox) -> padded to exactly dur_f frames
   -> yuv420p bt709, silent. Autorotation (display matrix) is applied by FFmpeg's decoder.
 """
 
@@ -15,6 +15,7 @@ from pathlib import Path
 from ..core.capabilities import HDR_CHAIN
 from ..core.ffmpeg import BT709_SETPARAMS, encoder_args, ffmpeg
 from ..core.schema import Asset, VideoItem
+from . import stabilized
 
 
 def _even(x: float) -> int:
@@ -58,19 +59,22 @@ def render_clip(asset: Asset, src: Path, item: VideoItem, w: int, h: int, fps: i
         pre.append(HDR_CHAIN)
     pre.append(f"fps={fps}")
     work = Path(tempfile.mkdtemp(prefix="seg_"))
+    tail = framing_graph(item, asset, w, h, "src", "framed") +         f";[framed]tpad=stop_mode=clone:stop_duration=2,format=yuv420p,{BT709_SETPARAMS}[v]"
+    tmp = out.with_name(out.stem + ".part.mp4")
+    out_args = ["-map", "[v]", "-an", "-frames:v", str(item.dur_f),
+                *encoder_args(cache_dir, quality=quality, intermediate=True), tmp.resolve()]
     try:
-        if item.stabilize:
-            ffmpeg([*seek, "-map", "0:v:0", "-an", "-vf",
-                    ",".join([*pre, "vidstabdetect=shakiness=6:accuracy=12:result=t.trf"]), "-f", "null", "-"],
-                   cwd=work)
-            pre.append("vidstabtransform=input=t.trf:smoothing=12:zoom=3:optzoom=0,unsharp=5:5:0.6")
-        graph = (f"[0:v:0]{','.join(pre)}[src];"
-                 + framing_graph(item, asset, w, h, "src", "framed")
-                 + f";[framed]tpad=stop_mode=clone:stop_duration=2,format=yuv420p,{BT709_SETPARAMS}[v]")
-        tmp = out.with_name(out.stem + ".part.mp4")
-        ffmpeg([*seek, "-map", "[v]", "-an", "-frames:v", str(item.dur_f),
-                *encoder_args(cache_dir, quality=quality, intermediate=True), tmp.resolve()],
-               filter_graph=graph, cwd=work)
+        plan = None
+        if item.stabilize and asset.width and asset.height:
+            plan = stabilized.measure_and_plan(seek, pre, asset.width, asset.height, fps, item.dur_f,
+                                               item.stabilize_crop or stabilized.DEFAULT_MAX_CROP)
+        if plan is not None and plan.crop > 0:
+            # the zoom softens a little: a light unsharp restores the look
+            sharpen = ",unsharp=5:5:0.5" if plan.crop >= 0.04 else ""
+            stabilized.render_stabilized(seek, pre, asset.width, asset.height, fps, item.dur_f, plan, out_args,
+                                         f"[0:v]setpts=PTS-STARTPTS{sharpen}[src];" + tail, work)
+        else:
+            ffmpeg([*seek, *out_args], filter_graph=f"[0:v:0]{','.join(pre)}[src];" + tail, cwd=work)
         tmp.replace(out)
     finally:
         shutil.rmtree(work, ignore_errors=True)

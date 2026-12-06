@@ -12,8 +12,11 @@ returns a per-frame matrix (columns in `COLS`):
   scene                       HSV histogram Bhattacharyya distance to the previous frame (0..1)
 
 `evaluate_video` (cheap) turns that into shots, start/stop trims, dark/pocket runs, scored
-candidate windows and verdicts. Camera motion is split into the *intended* path (Gaussian-smoothed
-trajectory) and *jitter* (the residual), so a smooth pan is kept while handheld shake is rejected.
+candidate windows and verdicts. Clips are judged as they will look in the video: each shot is first stabilised
+(`stabilize.plan`, the same L1 camera path the renderer applies), then its camera motion is split into the
+*intended* path (Gaussian-smoothed trajectory) and the residual. The residual over a short scale (`jitter_sigma_s`)
+is *shake*, which makes a clip `too_shaky`; over a longer scale (`sway_sigma_s`) it is *sway*, the hand following
+people or wandering, which only lowers a window's steadiness score.
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ import numpy as np
 from scipy.ndimage import gaussian_filter1d
 
 from ..core.config import QualityParams
+from . import stabilize
 from ..core.schema import Window
 from ..core.timebase import ProxyMap
 
@@ -142,7 +146,10 @@ def _window_stats(m: np.ndarray, tracks: dict[str, np.ndarray], dark: np.ndarray
     return {
         "sharp": round(sharp, 2),
         "sharp_rel": round(sharp / clip_sharp, 3) if clip_sharp > 0 else 0.0,
-        "jitter": round(_rms(tracks["jitter"][a:b]), 5),
+        "jitter": round(_rms(tracks["jitter"][a:b]), 5),  # shake left after stabilisation
+        "jitter_raw": round(_rms(tracks["jitter_raw"][a:b]), 5),  # shake as filmed
+        "sway": round(_rms(tracks["sway"][a:b]), 5),
+        "stab_crop": round(float(tracks["crop"][a:b].max()) if b > a else 0.0, 3),
         "pan_speed": round(float(np.percentile(tracks["speed"][a:b], 90)), 4),
         "subject_motion": round(float(np.mean(m[a:b, C["subject"]])), 5),
         "dark_frac": round(float(dark[a:b].mean()), 3),
@@ -161,7 +168,8 @@ def _reasons(s: dict[str, float], q: QualityParams) -> list[str]:
     return r
 
 
-def evaluate_video(asset_id: str, m: np.ndarray, proxy_map: ProxyMap, q: QualityParams) -> dict:
+def evaluate_video(asset_id: str, m: np.ndarray, proxy_map: ProxyMap, q: QualityParams, aspect: float = 16 / 9) -> dict:
+    """`aspect`: display width / height of the clip (the stabiliser's crop depends on it)."""
     fps = float(proxy_map.fps)
     n = len(m)
     to_src = proxy_map.proxy_frame_to_source
@@ -193,12 +201,20 @@ def evaluate_video(asset_id: str, m: np.ndarray, proxy_map: ProxyMap, q: Quality
 
     # Camera motion is only meaningful within a shot: the "motion" measured across a cut is
     # spurious, and smoothing must not blend two shots. Build the tracks shot by shot.
-    tracks = {"jitter": np.zeros(n), "speed": np.zeros(n)}
+    # Each shot is stabilised first, so it is judged as it will be rendered.
+    tracks = {k: np.zeros(n) for k in ("jitter", "jitter_raw", "sway", "speed", "crop")}
     for sa, sb in shots:
         seg = m[sa:sb].copy()
-        seg[0, [C["dx"], C["dy"]]] = 0.0
-        for k, v in motion_tracks(seg, fps, q.jitter_sigma_s).items():
-            tracks[k][sa:sb] = v
+        seg[0, [C["dx"], C["dy"], C["da"], C["ds"]]] = 0.0
+        tracks["jitter_raw"][sa:sb] = motion_tracks(seg, fps, q.jitter_sigma_s)["jitter"]
+        tracks["speed"][sa:sb] = motion_tracks(seg, fps, q.sway_sigma_s)["speed"]
+        p = stabilize.plan(seg[:, C["dx"]], seg[:, C["dy"]], seg[:, C["da"]], seg[:, C["ds"]], fps, aspect,
+                           max_crop=q.stabilize_max_crop, edge_s=q.trim_max_s)
+        out = seg.copy()
+        out[:, [C["dx"], C["dy"], C["da"], C["ds"]]] = p.motion
+        tracks["jitter"][sa:sb] = motion_tracks(out, fps, q.jitter_sigma_s)["jitter"]
+        tracks["sway"][sa:sb] = motion_tracks(out, fps, q.sway_sigma_s)["jitter"]
+        tracks["crop"][sa:sb] = p.crop
 
     # record-start/stop trims: first/last stretch where short-term jitter settles
     look = max(2, int(q.trim_settle_s * fps))
@@ -254,7 +270,10 @@ def evaluate_video(asset_id: str, m: np.ndarray, proxy_map: ProxyMap, q: Quality
             # share of frames whose camera motion could be measured: where the tracker had nothing to follow
             # (fog, water, open sky), jitter reads 0 by default; that is "unknown", not "perfectly steady"
             s["tracking"] = round(float(m[max(a, 1):b, C["motion_ok"]].mean()), 3)
-            steady = max(0.0, 1.0 - s["jitter"] / q.jitter_max)
+            # shake decides most of it; sway (following people, wandering) costs up to half at `sway_max`,
+            # and a clip that needed a crop to get there scores a little lower than one that was steady as filmed
+            steady = (max(0.0, 1.0 - s["jitter"] / q.jitter_max) * (1.0 - 0.5 * min(1.0, s["sway"] / q.sway_max))
+                      * (1.0 - 0.5 * s["stab_crop"]))
             if s["tracking"] < q.min_tracking:
                 steady, s["low_tracking"] = min(steady, 0.5), 1.0
             s["steady"] = round(steady, 3)
@@ -277,6 +296,9 @@ def evaluate_video(asset_id: str, m: np.ndarray, proxy_map: ProxyMap, q: Quality
     result["summary"] = {
         "windows": len(windows), "kept": len(kept),
         "jitter_rms": round(_rms(tracks["jitter"][usable[0]:usable[1]]), 5),
+        "jitter_raw_rms": round(_rms(tracks["jitter_raw"][usable[0]:usable[1]]), 5),
+        "sway_rms": round(_rms(tracks["sway"][usable[0]:usable[1]]), 5),
+        "stab_crop": round(float(tracks["crop"].max()) if n else 0.0, 3),
         "clip_sharp": round(clip_sharp, 2),
         "motion_ok_frac": round(float(m[:, C["motion_ok"]].mean()), 3),
         "low_tracking_windows": sum(1 for w in windows if w.scores.get("low_tracking")),

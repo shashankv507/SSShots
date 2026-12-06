@@ -21,8 +21,11 @@ quality:                  # Phase 2 filters; tune with `ssshots eval quality`
   dup_phash_strict_distance: 3  # when capture times are unreliable
   dup_max_seconds: 10.0
   # videos
-  jitter_max: 0.008             # residual camera jitter, fraction of frame diagonal
-  jitter_sigma_s: 0.5           # smoothing that separates intended pans from shake
+  jitter_max: 0.008             # shake left after stabilisation, fraction of frame diagonal (too_shaky above)
+  jitter_sigma_s: 0.15          # time scale of shake: faster wobble than this counts as shake
+  sway_sigma_s: 0.5             # time scale of sway (following people, wandering): lowers steadiness, never rejects
+  sway_max: 0.04                # sway that halves a window's steadiness score
+  stabilize_max_crop: 0.12      # share of width and height the stabiliser may crop away (zoom 1.14x); 0 = off
   min_tracking: 0.5             # share of frames the motion tracker must follow; below it steadiness counts as unknown
   sharpness_rel_min: 0.45       # frame sharpness relative to the clip median
   video_sharpness_min: 25.0     # absolute floor on the 960 px proxy

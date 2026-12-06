@@ -9,7 +9,8 @@ local models: no cloud, no subscriptions, no accounts.
   (swoop, glide or cut), then pulls back to reveal the whole photo, padded with blur where its shape differs from the
   video's. Choose the frames yourself, let the AI suggest them, or both; frames that would look soft are marked.
 - **Smart Mixed Montage:** picks the best, most varied shots from photos and video clips across the whole trip.
-  It skips shaky, blurry and pocket footage, cuts on the music's beat, keeps clip sound with J/L-cuts, dips the
+  It steadies handheld clips (L1-optimal camera paths, the method behind YouTube's stabiliser), skips footage that
+  stays shaky, blurry and pocket footage, cuts on the music's beat, keeps clip sound with J/L-cuts, dips the
   music under speech and ambient sound, and normalises loudness to −14 LUFS.
 
 **A local web UI** (`uv run ssshots ui`) covers the whole journey: add a folder, check its photos and clips, edit tours and

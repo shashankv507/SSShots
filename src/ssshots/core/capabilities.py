@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .tools import find_tool, run
 
-REQUIRED_FILTERS = ["zscale", "tonemap", "vidstabdetect", "vidstabtransform", "loudnorm",
+REQUIRED_FILTERS = ["zscale", "tonemap", "loudnorm",
                     "sidechaincompress", "xfade", "acrossfade", "concat"]
 OPTIONAL_FILTERS = ["libplacebo"]
 HDR_CHAIN = ("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,"

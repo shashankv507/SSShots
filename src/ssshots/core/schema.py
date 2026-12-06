@@ -192,6 +192,8 @@ class VideoItem(_Model):
     dissolves: list[Dissolve] = []  # photos: cut moves (see Dissolve)
     fill_colour: str | None = None  # photos: colour (not blurred photo) wherever the view goes past the photo
     stabilize: bool = False
+    stabilize_crop: float = Field(0.0, ge=0, le=0.3, description="clips: most the stabiliser may crop (share of width "
+                                  "and height); 0 with stabilize = the default 0.12")
     transition_in: Transition = Transition()
     reason: str = ""
     scores: dict[str, float] = {}

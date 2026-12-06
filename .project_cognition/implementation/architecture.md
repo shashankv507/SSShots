@@ -1,13 +1,13 @@
 ---
-active_plan: plan_005
-updated: 2026-12-05
+active_plan: plan_006
+updated: 2026-12-06
 state: plan-002-built-and-extended
 ---
 # Architecture: Current State
 
 **Status:** PLAN_001 (MVP) and PLAN_002 (UI-1..UI-4) are built, then extended at the user's request: workflow-based UI,
 tour controls, video formats, AI director, directions, frame sizes, whole-photo framing, exports, folder dialog.
-**Now:** PLAN_004, Instagram posts (I1 post kit, I3 place, I2 AI captions and carousel, I4 music built; I5 publishing deferred: posting via the phone's Share button). **Also open:** PLAN_003, remote control from a phone, with uploads from the phone (R1 phone sign-in, R2 job queue, R3 phone layout, R4 uploads from the phone built; R5 light media and downloads next). **Open:** gate G1 (the user's labels). Gate G2 was met on real photos. User guide: `docs/USAGE.md`.
+**Now:** PLAN_004, Instagram posts (I1 post kit, I3 place, I2 AI captions and carousel, I4 music built; I5 publishing deferred: posting via the phone's Share button). **Also open:** PLAN_003, remote control from a phone, with uploads from the phone (R1 phone sign-in, R2 job queue, R3 phone layout, R4 uploads from the phone built; R5 light media and downloads next). **Also:** PLAN_006, video stabilisation (built 2026-12-06). **Open:** gate G1 (the user's labels). Gate G2 was met on real photos. User guide: `docs/USAGE.md`.
 
 ## Key design points (AI director, directions, frame sizes)
 - **One approach, many directions.** A direction is a text file of parts; `parse_brief` gives each step only its own parts.
@@ -212,7 +212,7 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
 | `ingest/images.py` | HEIC registration, EXIF transpose, ICC → sRGB, fast JPEG draft decode |
 | `ingest/proxies.py` | Video proxy (960 px, 15 fps CFR, HDR tonemapped, bt709), 16 kHz WAV, 1024 px photo proxy + thumb, on-demand 6144 px master |
 | `analyzers/photo_quality.py` | Cached metrics (tile-p90 sharpness, clipping, pHash) → verdicts (low_resolution, blurry, over/underexposed, burst `duplicate_of`) |
-| `analyzers/video_quality.py` | Cached per-frame matrix (luma, edges, sharpness, LK+affine camera motion, subject motion, HSV-histogram scene distance) → shots, trims, pocket runs, 0.5 s cells, scored windows, verdicts |
+| `analyzers/video_quality.py` | Cached per-frame matrix (luma, edges, sharpness, LK+affine camera motion, subject motion, HSV-histogram scene distance) → shots, each shot stabilised first (PLAN_006), shake (0.15 s, rejects) and sway (0.5 s, scores only), trims, pocket runs, 0.5 s cells, scored windows, verdicts |
 | `analyzers/audio_basic.py` | 10 Hz RMS envelope, transient peaks, Silero VAD speech segments |
 | `ingest/analyze.py` | Orchestrator; `write=False` mode for sweeps |
 | `report/contact_sheet.py` + template | Self-contained HTML: thumbnails, verdict, reason chips, per-clip timeline (cells, trims, cuts, kept windows), filters |
@@ -226,7 +226,9 @@ tour controls, video formats, AI director, directions, frame sizes, whole-photo 
 | `core/ffmpeg.py` `FrameWriter` | Raw BGR pipe → H.264 with explicit BT.709 RGB→YUV |
 | `analyzers/embeddings.py` | CLIP embeddings: 1 per photo, 1 per second of video (window = mean of its samples); aesthetic + interest |
 | `streams/smart_montage.py` | Candidates (kept windows + photos), clock offsets, moments, joint scoring, MMR selection with quotas and rules, ordering, items (photo drift, clip framing, stabilize flag) |
-| `renderers/segments.py` | Clip → intermediate: accurate seek, HDR tonemap, CFR, two-pass vidstab, framing graph, exact frame count |
+| `renderers/segments.py` | Clip → intermediate: accurate seek, HDR tonemap, CFR, optional stabilisation, framing graph, exact frame count |
+| `analyzers/stabilize.py` | PLAN_006: L1-optimal camera paths (Grundmann et al. 2011), similarity model, crop-corner constraints, framing-deviation cost; `plan` = one HiGHS LP per shot, needed crop read off the path, accepted only on a clear gain; `pixel_warp` |
+| `renderers/stabilized.py` | PLAN_006: pass 1 grey frames → motion → `stabilize.plan`; pass 2 planar YUV444 decode → warpAffine per plane → piped into the encoder (no colour conversion, no temp file) |
 | `analyzers/music.py` | Track → beats (librosa, refined onto fine onsets), downbeat phase, tempo; cached by content id |
 | `analyzers/audio_tags.py` | PANNs CNN14 per-second AudioSet tags → ambient `interest` (featured minus nuisance classes) |
 | `streams/montage_audio.py` | `safe_span` (speech-safe cuts), `snap_to_beats`, `sync_items` (J/L-cuts, fades, dull-sound gain), `music_envelope` (ducking), `music_item` |

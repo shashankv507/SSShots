@@ -436,11 +436,27 @@ see [DEPENDENCIES.md](DEPENDENCIES.md).
   - green: usable;
   - grey: trimmed start/stop;
   - orange: blurry;
-  - red: shaky;
+  - red: shaky (judged after stabilisation: shake the stabiliser removes doesn't count);
   - dark: pocket.
 
   Tick marks show scene cuts; brackets under the bar show the kept windows. Hover a cell for its numbers.
 - Filter chips at the top show one reason or kind at a time.
+
+## Shaky clips and stabilisation
+
+Handheld clips are steadied before they are judged, the way they will look in the video:
+
+- **The stabiliser** works out the camera's path (the same motion tracker as the quality check), then finds a new,
+  smooth path for a slightly cropped window: still, steady-pan and eased segments, never a wobble (L1-optimal camera
+  paths, Grundmann et al. 2011, the method behind YouTube's stabiliser). The window never leaves the frame, so there
+  are no black or smeared edges. It crops at most `quality.stabilize_max_crop` (12%, a 1.14x zoom) and only as much as
+  pays off; clips that are steady already, or that it can't clearly improve, are left untouched.
+- **Shake** is the fast wobble left *after* stabilisation (`quality.jitter_max`). Only shake makes a clip `too shaky`.
+- **Sway** is slower movement: following people, a wandering hand. It is how phone videos are filmed, so it never
+  rejects a clip; it lowers the clip's steadiness score so steadier shots are picked first (`quality.sway_max`).
+- In a portrait clip there is little room sideways, so big sideways sway stays; the shake inside it is still removed.
+- In the montage, a stabilised shot shows ≋ in the timeline. Stabilising adds about 70% to that shot's render time.
+- Set `quality.stabilize_max_crop: 0` to turn it off; clips are then judged as filmed.
 
 ## Tuning the quality filter (gate G1)
 

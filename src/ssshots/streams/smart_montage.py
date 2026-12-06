@@ -443,13 +443,13 @@ def plan_smart_montage(ws: Workspace, style: StyleConfig, overrides: Overrides |
             if framing == "smartcrop":
                 sx, sy = _clip_salient_point(cache, c.asset, c.t0, c.t1)
                 cam = [CameraKey(f=0, cx=round(sx, 1), cy=round(sy, 1), w=min(c.asset.width, c.asset.height * aspect))]
-            jitter = c.scores.get("jitter", 0.0)
+            stab_crop = c.scores.get("stab_crop", 0.0)
             items.append(VideoItem(id=f"m{i:03d}", src=c.asset.id, kind="clip", start_f=start, dur_f=n,
                                    src_in_s=round(src_in, 3),
                                    framing=framing, camera=cam, transition_in=tr,
-                                   stabilize=jitter > 0.6 * style.quality.jitter_max,
+                                   stabilize=stab_crop > 0, stabilize_crop=round(stab_crop, 3),
                                    reason=why, scores={"quality": c.quality, "moment": c.moment + 1, **{k: c.scores[k] for k in
-                                                                                ("steady", "jitter", "sharp_rel") if k in c.scores}}))
+                                                                                ("steady", "jitter", "sway", "stab_crop", "sharp_rel") if k in c.scores}}))
         start += n
 
     # 5.2 / 5.5 audio items
